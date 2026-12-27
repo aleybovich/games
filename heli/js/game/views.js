@@ -6,6 +6,7 @@ import { makeModel, animateModel, wreckOf, setKillMarks } from '../engine/models
 import { trailShots, trailWreck, burnAt, smoulderAt, damageSmoke, rotorWash } from '../engine/fx.js';
 import { setWaterWash } from '../engine/water.js';
 import { boatWake } from '../engine/wake.js';
+import { drawTanker } from '../engine/tanker.js';
 import { totalKills } from '../model/career.js';
 import { game } from './state.js';
 
@@ -191,6 +192,7 @@ export function updateViews(pose, dt, time) {
   if (moving) { smokeRuins(pose, dt, eye); smokeFires(pose, dt, eye); }
   for (const ent of pose.ents) drawEntity(ent, dt, eye, moving);
   if (pose.wing) drawWing(pose.wing, dt, eye);
+  drawTanker(pose.heli, pose.tanker, game.map, eye, dt, time);
   for (const shot of pose.shots) drawShot(shot, dt);
   if (moving) trailShots(pose.shots, dt);
   for (const [id, view] of live) {

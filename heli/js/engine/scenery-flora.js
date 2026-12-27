@@ -29,6 +29,9 @@ uniform vec4 uFine;        // x, y: its fine parts shrink into their middles bet
 #ifdef RING
 // (a plant's own number, 0..1, rides in the fourth place of its matrix's first column: it stands where the ring's density is over it)
 uniform vec4 uThin;        // the ring's middle x, z; every plant stands within z metres of it, none beyond w
+uniform vec4 uFlat[FLAT_MOST];     // where crops lie flat: strips from x, y to z, w
+uniform float uFlatR[FLAT_MOST];   // how wide to each side
+uniform int uFlats;
 uniform vec4 uWind;        // the way the wind blows (x, z), how far its wave has run (radians), how far a metre-high stalk bends
 #endif
 varying vec3 vWorld;
@@ -64,6 +67,18 @@ void main(){
   float high=local.y-at.y;
   float wave=sin(uWind.z-dot(origin.xz,uWind.xy)*0.45)+0.4*sin(TIME*2.9+instanceMatrix[0].w*6.3);
   local.xz+=uWind.xy*(uWind.w*high*high*(0.5+0.5*wave));
+  // pressed down by wheels or by a helicopter: what stood lies on the ground, away from the middle of the strip
+  float flat_=0.0;
+  vec2 away=vec2(1.0,0.0);
+  for(int i=0;i<uFlats;i++){
+    vec2 q=origin.xz-uFlat[i].xy,s=uFlat[i].zw-uFlat[i].xy;
+    q-=s*clamp(dot(q,s)/max(dot(s,s),0.01),0.0,1.0);
+    float r=length(q),f=1.0-smoothstep(uFlatR[i]-0.5,uFlatR[i]+0.5,r);
+    if(f>flat_){flat_=f;away=q/max(r,0.01);}
+  }
+  float bent=flat_*1.45;
+  local.y=at.y+high*cos(bent)*(1.0-0.4*flat_);
+  local.xz+=away*(high*sin(bent)*0.7);
 #endif
   vec3 c=aColor.rgb*aColor.rgb*uFine.w;
 #ifdef USE_INSTANCING_COLOR
@@ -126,6 +141,18 @@ void main(){
   gl_FragColor=vec4(applyHaze(vColor*light,vWorld),1.0);
 }`;
 
+const FLAT_MOST = 12;
+const flatUniforms = { uFlat: { value: Array.from({ length: FLAT_MOST }, () => new THREE.Vector4()) }, uFlatR: { value: new Float32Array(FLAT_MOST) }, uFlats: { value: 0 } };
+/** Where the crops lie flat this frame: strips { ax, az, bx, bz, r }, the first `count` of them (model/tanker-act.js: laidFlat). */
+export function layCropsFlat(strips, count) {
+  flatUniforms.uFlats.value = Math.min(count, FLAT_MOST);
+  for (let i = 0; i < flatUniforms.uFlats.value; i++) {
+    const strip = strips[i];
+    flatUniforms.uFlat.value[i].set(strip.ax, strip.az, strip.bx, strip.bz);
+    flatUniforms.uFlatR.value[i] = strip.r;
+  }
+}
+
 /**
  * A material for the designer's plants. options: { fade: [in0, in1, out0, out1] metres from the eye, fine: [from, to]
  * (the fine parts shrink away between these), swayM (a tree's), tone (x on the colours), ring (the plants are a
@@ -147,6 +174,8 @@ export function makeFloraMaterial(options = {}) {
   const defines = {};
   if (options.ring) {
     defines.RING = 1;
+    defines.FLAT_MOST = FLAT_MOST;
+    Object.assign(uniforms, flatUniforms);
     uniforms.uThin = { value: new THREE.Vector4(0, 0, 1, 2) };
     uniforms.uWind = { value: new THREE.Vector4(1, 0, 0, 0) };
   }

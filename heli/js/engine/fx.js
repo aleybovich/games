@@ -829,6 +829,19 @@ export function rotorWash(x, y, z, agl, overWater, strength, dt) {
   }
 }
 
+/** What the wheels of a lorry raise off a field: x y z on the ground between them, vx vz how it drives, amount 0..1. */
+export function wheelDust(x, y, z, vx, vz, amount, dt) {
+  const n = howMany(22 * amount, dt);
+  for (let i = 0; i < n; i++) {
+    emitSmoke(x + spread(1.1), y + 0.3, z + spread(1.1), vx * 0.25 + spread(1), between(0.4, 1.4), vz * 0.25 + spread(1),
+      between(0.9, 1.6), between(1.4, 2.8), between(0.4, 0.52), 0.4 * amount, 1.6, between(1.8, 3.2), 0.6, 0, 1);
+  }
+}
+/** The halo of a lamp for this frame (r g b: its light). */
+export function lampHalo(x, y, z, radius, r, g, b) {
+  if (glows) addGlow(x, y, z, radius, r, g, b);
+}
+
 /* ---------- the frame ---------- */
 function launch(e) {
   const rocket = e.kind === 's8';

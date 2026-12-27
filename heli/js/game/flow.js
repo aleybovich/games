@@ -12,6 +12,7 @@ import { orderWing } from '../model/wingman.js';
 import { flyThere } from '../model/autopilot.js';
 import { newCampaign, nightOf, applyNight, saveCampaign } from '../model/campaign.js';
 import { recordSortie, saveCareer, saveSettings } from '../model/career.js';
+import { liftWords } from '../model/tanker.js';
 import { AIR, GROUND } from '../model/config.js';
 import { game } from './state.js';
 import { on, emit, msg, banner, flash } from './bus.js';
@@ -269,6 +270,12 @@ function onEvent(event) {
     }
     case 'auto': game.fast = 0;             // whoever gets the controls gets them at normal speed
       if (AUTO_TEXT[event.what]) msg(AUTO_TEXT[event.what], event.what === 'contact' ? 'good' : 'warn');
+      break;
+    case 'tanker':
+      if (event.what === 'here') msg('The fuel truck is here', 'good');      // (the rest the HUD's own line says: ui/hud.js)
+      if (event.what !== 'ready') break;
+      game.fast = 0;                        // it may lift: the clock runs as it should again
+      msg(liftWords(game.sim), 'good');
       break;
     case 'service': if (event.done) msg('Rearmed and refuelled. Good to go', 'good'); break;
     case 'objective': if (event.done) banner('Objective complete', game.sim.mission.objectives[event.index].text); break;

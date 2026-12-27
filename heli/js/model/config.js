@@ -187,7 +187,7 @@ export const FLIGHT = {
 /** The fuel truck that comes to a helicopter standing dry in a field (model/tanker.js). */
 export const TANKER = {
   CALL_AFTER_S: 1.5,             // standing dry this long calls it (the ground round about is worked out meanwhile)
-  RUN_M: 240, GONE_M: 330,       // it comes from this far, and is gone when it is this far off again
+  RUN_M: 240, GONE_M: 255,       // it comes from this far, and is gone when it is this far off again
   SPEED_MS: 11.5, BRAKE_MS2: 1.9, PULL_MS2: 1.4,
   BEND_R_M: 18,                  // its turning circle, of the middle of the rear axles
   TANK_SHARE: 0.4,               // what it gives: this share of a full tank ...

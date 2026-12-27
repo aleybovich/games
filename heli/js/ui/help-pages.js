@@ -18,11 +18,12 @@
 //   { stick: true }             the stick under the thumb
 // A callout with `only: 'touch'` or `only: 'keys'` is for those players alone.
 import {
-  GUN, AAM, ATGM, ROCKET, FLARE, FLARES, SAM, AIR, HELI, LOAD, MISSILE, AUTOLAND, BASE, REWIND, SOLID, DRONE as DRONES,
+  GUN, AAM, ATGM, ROCKET, FLARE, FLARES, SAM, AIR, HELI, LOAD, MISSILE, AUTOLAND, BASE, REWIND, SOLID, DRONE as DRONES, TANKER,
 } from '../model/config.js';
 import {
   gunKillSeconds, gunBurstSeconds, gunCoolSeconds, gunRangeForKill, weaveRangeM, rocketWindow, rocketSpan, blastReachM, radarDuckM,
 } from '../model/weapon-facts.js';
+import { stagesOf } from '../model/tanker-act.js';
 import { missionById } from '../model/missions.js';
 import { TREE_MOST_H, TREE_TOP } from '../model/plants.js';
 
@@ -43,6 +44,12 @@ const nearest = (value, step) => Math.round(value / step) * step;
 const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const count = n => WORDS[n] || String(n);
 
+/** From the call to the lift, as the words for it: the way of a truck on open ground, and the time its fuel runs. */
+function refuelWait() {
+  const { flowAt } = stagesOf({ come: { run: TANKER.RUN_M }, go: { run: TANKER.GONE_M }, strides: 6 });
+  const minutes = (TANKER.CALL_AFTER_S + flowAt + TANKER.FLOW_S + HELI.ROTOR_SPOOL_S) / 60;
+  return minutes < 1.25 ? 'a minute' : minutes < 1.75 ? 'a minute and a half' : 'two minutes';
+}
 /** Every figure the help prints, by name, as the words to print. */
 export function helpFacts() {
   const astern = rocketWindow(DRONE), headOn = rocketWindow(DRONE, true), jet = rocketSpan(JET);
@@ -72,6 +79,7 @@ export function helpFacts() {
     radarDuck: metres(downTo(radarDuckM(), 5)),
     lowFuel: Math.round(HELI.LOW_FUEL_L) + ' L',
     floor: metres(HELI.SAFE_FLOOR_M),
+    truckWait: refuelWait(),
     landReach: metres(AUTOLAND.RANGE_M), rearm: nearest(BASE.REARM_S, 5) + ' seconds',
     rewind: REWIND.SECONDS + ' seconds', rewindS: REWIND.SECONDS + ' s',
     crownCrash: nearest(SOLID.CROWN_CRASH_MS * 3.6, 5) + ' km/h',
@@ -384,6 +392,7 @@ function flyingPage(touch) {
         ['Trees and roofs', 'A tree brushed slower than {crownCrash} is a rotor strike: it costs hull and speed, the crew says so for as long as it lasts, and the leaves push the helicopter up, so let go of the lift and it climbs out. Faster than that, deep in a crown or against the trunk it is a crash. A flat roof will not hold the helicopter: wheels on one are a bump that costs hull, after which it hovers just over that roof.'],
         ['Taking off', 'Wait for the rotor to come up to speed: the words by the helicopter change from ROTOR STARTING to READY. Then hold ' + (touch ? '[▲].' : '[R].')],
         ['Landing and rearming', touch ? 'Tap [Land] within {landReach} of a base and the helicopter lands itself. About {rearm} on the pad puts back weapons, fuel and hull.' : 'Press [L] within {landReach} of a base and the helicopter lands itself. About {rearm} on the pad puts back weapons, fuel and hull.'],
+        ['Out of fuel', 'With dry tanks the rotor still carries you down: pick a flat field on our side of the front. A fuel truck drives out to you, and its driver brings the hose. The drones do not wait, but with none near ' + (touch ? '[Time ×4]' : '[C]') + ' shortens it. In about {truckWait} you have fuel for the nearest open base; climb while it runs and the driver unplugs at once. Over water or behind the enemy’s front nobody can come.'],
         ['The map', touch ? 'Tap the radar scope, or [Map] under it: contacts, bases and air defence. Tap one and [Fly there] or [Fly to intercept]: the helicopter flies there by itself, over whatever stands in the way, and marks the drone when it is near. Move the stick at any moment to take over. The game waits while the map is open.' : '[N], or a click on the radar scope: contacts, bases and air defence. Click one and [Fly there] or [Fly to intercept]: the helicopter flies there by itself, over whatever stands in the way, and marks the drone when it is near. Move the stick at any moment to take over. The game waits while the map is open.'],
         ['Your wingman', 'In the missions against drones another gunship like yours, called Two, flies with you, marked in blue. It waits for you to take off: once you are up it takes slow drones you are not busy with, lands to rearm, and comes back. It keeps to its share, so most of them are yours to stop. The button [Two] switches between hunting and staying by your side; on the map, pick a port, a bridge or a power plant (in the campaign also a base) and [Send Two] puts it on guard there, where it stops most of the slow drones that come for that place. The jets it leaves to your missiles. Its kills are its own: they help the mission, not your score.'],
         ['Long legs', touch ? 'With no enemy near, [Time ×4] runs the clock four times as fast. A second tap makes it ×8, a third one normal again. It stops by itself when something comes up.' : 'With no enemy near, [C] runs the clock four times as fast, pressed again ×8, and once more normal again. It stops by itself when something comes up.'],

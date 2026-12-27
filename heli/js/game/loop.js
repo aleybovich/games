@@ -7,6 +7,7 @@ import { updateSky } from '../engine/sky.js';
 import { updateScenery, sceneryFollows } from '../engine/scenery.js';
 import { simEvent, updateFx } from '../engine/fx.js';
 import { dimLamps } from '../engine/models.js';
+import { truckNoise } from '../engine/tanker.js';
 import { stepSim, quiet } from '../model/sim.js';
 import { record, poseAt } from '../model/rewind.js';
 import { missionById } from '../model/missions.js';
@@ -160,7 +161,7 @@ function draw(pose, moved, dt, blank) {
   updateSky();
   env.pixelRad = 1 / pixelScale();
   writeEnv(eye);
-  audio.frame(game, dt);
+  audio.frame(game, dt, truckNoise);
   if (!blank) renderFrame(game.time);
   hooks.hud();
   hooks.after(dt);

@@ -2,7 +2,9 @@
 // both the helicopter and whatever was hunting it in the picture, and the slow orbit behind the title.
 import { THREE } from '../engine/three.js';
 import { gfx, baseFov } from '../engine/gfx.js';
-import { clamp, lerp, angleDelta } from '../model/rng.js';
+import { awaitsFuel } from '../model/tanker.js';
+import { newAct, tankerAct } from '../model/tanker-act.js';
+import { clamp, lerp, angleDelta, smoothstep } from '../model/rng.js';
 import { CHASE, chaseHeliShare, chaseLookDown } from '../model/framing.js';
 import { game } from './state.js';
 import { on } from './bus.js';
@@ -25,9 +27,10 @@ const REPLAY_BACK_M = 34, REPLAY_UP_M = 9;
 const REPLAY_TURN_PER_S = 1.6;
 const THREAT_NEAR_M = 6000;
 const SHAKE_FADE_PER_S = 1.7;
+const VISIT_TURN_PER_S = 1.5, VISIT_NEAR_M = 30, VISIT_FAR_M = 75, VISIT_CLOSER = 0.85, VISIT_ROUND = 0.88;     // see visited()
 const ENEMY_SHOTS = { samRadar: true, samIr: true, r60ru: true };
 
-const view = { yaw: 0, pitch: 0, back: CHASE_BACK_M, rise: 0, ready: false, shake: 0, replayYaw: 0, orbit: 0 };
+const view = { yaw: 0, pitch: 0, back: CHASE_BACK_M, rise: 0, sideX: 0, sideZ: 0, ready: false, shake: 0, replayYaw: 0, orbit: 0 };
 // how far down the screen the flight screen keeps the helicopter's place (a share of its height): the layout says,
 // each time it is worked out; until it has, the lowest place there is
 let heliShare = 0;
@@ -72,25 +75,49 @@ function approachShare(heli) {
   return slow * low;
 }
 
-function chase(heli, dt) {
+/**
+ * While a fuel truck looks after the helicopter in a field (model/tanker.js) the chase view turns to it: first past
+ * the helicopter to where the truck comes from, then from behind the truck across the driver's way, both in the
+ * picture. Fills `visit` with the yaw to have, the place to look at beside the helicopter and how much nearer to be.
+ */
+const visit = { on: false, yaw: 0, x: 0, z: 0, near: 0 }, visitAct = newAct();
+function visited(heli, tanker) {
+  visit.on = Boolean(tanker && heli.alive && heli.landed && awaitsFuel({ heli, tanker }));
+  visit.x = visit.z = visit.near = 0;
+  visit.yaw = heli.yaw;
+  if (!visit.on) return;
+  const { truck } = tankerAct(tanker, game.map, visitAct), dx = truck.x - heli.x, dz = truck.z - heli.z;
+  visit.near = 1 - smoothstep(VISIT_NEAR_M, VISIT_FAR_M, Math.hypot(dx, dz));
+  const to = Math.atan2(dx, -dz);
+  visit.yaw = to + angleDelta(to, Math.PI - tanker.plan.turn) * VISIT_ROUND * visit.near;
+  visit.x = (tanker.plan.x - heli.x) * 0.5 * visit.near;
+  visit.z = (tanker.plan.z - heli.z) * 0.5 * visit.near;
+}
+function chase(heli, dt, tanker) {
   const fresh = !view.ready;           // no easing in from wherever another camera left off: the helicopter fills its place at once
   const rise = APPROACH_UP_M * approachShare(heli);
+  visited(heli, tanker);
   if (fresh) {
-    view.yaw = heli.yaw;
+    view.yaw = visit.yaw;
+    view.sideX = visit.x;
+    view.sideZ = visit.z;
     view.pitch = 0;
-    view.back = CHASE_BACK_M;
+    view.back = CHASE_BACK_M * (1 - (1 - VISIT_CLOSER) * visit.near);
     view.rise = rise;
     view.ready = true;
   }
   const ease = 1 - Math.exp(-dt * CHASE_TURN_PER_S);
-  view.yaw += angleDelta(view.yaw, heli.yaw) * ease;
+  const easeVisit = 1 - Math.exp(-dt * VISIT_TURN_PER_S);
+  view.yaw += angleDelta(view.yaw, visit.yaw) * (visit.on ? easeVisit : ease);
+  view.sideX += (visit.x - view.sideX) * easeVisit;
+  view.sideZ += (visit.z - view.sideZ) * easeVisit;
   view.pitch += (heli.pitch * CHASE_PITCH_SHARE - view.pitch) * ease;
   const speedShare = clamp(Math.abs(heli.speed) / TOP_SPEED_MS, 0, 1);
-  view.back += (CHASE_BACK_M + SPEED_PULLBACK_M * speedShare - view.back) * ease;
+  view.back += (CHASE_BACK_M * (1 - (1 - VISIT_CLOSER) * visit.near) + SPEED_PULLBACK_M * speedShare - view.back) * (visit.on ? easeVisit : ease);
   view.rise += (rise - view.rise) * (1 - Math.exp(-dt));          // slowly: the picture must not bob as the speed comes and goes
   const fx = Math.sin(view.yaw), fz = -Math.cos(view.yaw);
   const up = CHASE_UP_M + view.rise - Math.min(view.pitch, NOSE_UP_SINK_RAD) * view.back;
-  eye.set(heli.x - fx * view.back, heli.y + up, heli.z - fz * view.back);
+  eye.set(heli.x + view.sideX - fx * view.back, heli.y + up, heli.z + view.sideZ - fz * view.back);
   keepOffGround(eye);
   setFov(baseFov() + SPEED_FOV_DEG * speedShare, fresh ? 0 : dt);
   // the view is aimed so that the helicopter stands where the flight screen keeps a place clear for it, whatever
@@ -166,7 +193,7 @@ export function updateCamera(pose, dt, time) {
   if (game.mode === 'replay') replay(pose, dt);
   else if (game.mode === 'title' || game.mode === 'briefing') title(pose.heli, dt);
   else if (game.view === 'cockpit' && pose.heli.alive) seat(pose.heli, dt);
-  else chase(pose.heli, dt);
+  else chase(pose.heli, dt, pose.tanker);
   if (game.mode === 'flight') applyShake(dt, time);
   gfx.camera.updateMatrixWorld();
 }

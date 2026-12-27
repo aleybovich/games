@@ -10,6 +10,7 @@ import { gfx, IS_TOUCH } from '../engine/gfx.js';
 import { HELI, GUN, FLARE, FLIGHT, AIR, GROUND, MISSILE } from '../model/config.js';
 import { flightLayout, arrowPlace } from '../model/hud-layout.js';
 import { rocketImpactPoint, rocketAirShot } from '../model/weapons.js';
+import { tankerStage, fuelShare, secondsToTruck, liftWords } from '../model/tanker.js';
 import { STICK } from '../model/stick.js';
 import { game } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
@@ -46,7 +47,7 @@ const CARDINALS = ['N', '03', '06', 'E', '12', '15', 'S', '21', '24', 'W', '30',
 const WARNINGS = { pullup: 'PULL UP', missile: 'MISSILE', lock: 'RADAR LOCK', radar: 'RADAR', fuel: 'FUEL', gunhot: 'GUN HOT' };
 
 /* ---------- small caches, so that a frame makes no strings it made the frame before ---------- */
-const SLOTS = 128, FIXED_SLOTS = 40, LADDER_SLOT = 28;   // fixed slots 0..19 are named where used; the ladder has 24..32
+const SLOTS = 128, FIXED_SLOTS = 40, LADDER_SLOT = 28;   // fixed slots 0..21 are named where used; the ladder has 24..32
 const memoKey = new Float64Array(SLOTS).fill(NaN);
 const memoText = new Array(SLOTS).fill('');
 let nextSlot = FIXED_SLOTS;
@@ -1141,12 +1142,18 @@ function noteShows(heli) {
   if (!heli.alive || (!heli.landed && !heli.landing)) return false;
   return !(heli.landed && heli.baseId && heli.serviceOn);         // the context button counts the rearming
 }
+const TANKER_NOTES = { coming: 'FUEL TRUCK COMING', hose: 'FUEL TRUCK HERE', flow: 'REFUELLING', start: 'HOSE OUT' };
 /** By the helicopter (`layout.note`), while it stands on the ground or lets itself down: what it is doing, and what to press. */
 function paintNote(L, sim) {
   const heli = sim.heli, b = L.note;
   if (!noteShows(heli)) return;
   const cx = b.x + b.w / 2, row = 13 * labelZoom;
-  if (!heli.landed) {
+  const refuel = heli.landed ? tankerStage(sim) : '';
+  if (refuel && refuel !== 'ready' && !(refuel === 'start' && !heli.held)) {
+    const share = fuelShare(sim);
+    label(TANKER_NOTES[refuel], cx, b.y + row, C.blue, F.label, 'center');
+    if (share >= 0) bar(cx - 60, b.y + row + 7, 120, share, C.blue);
+  } else if (!heli.landed) {
     label('LANDING', cx, b.y + row, C.hud, F.label, 'center');
   } else if (heli.rotor < FLIGHT.TAKEOFF_ROTOR) {
     label('ROTOR STARTING', cx, b.y + row, C.blue, F.label, 'center');
@@ -1260,6 +1267,21 @@ function sinkingIntoGround(heli, map) {
 
 const fitted = { source: '', width: 0, lines: [] };
 const OBJECTIVE_ROWS = 2;
+/** What there is to say while a fuel truck looks after the helicopter in a field (model/tanker.js), or ''. */
+function tankerLine(sim) {
+  const stage = tankerStage(sim);
+  if (stage === 'ready') {
+    if (liftLine.tanker !== sim.tanker) { liftLine.tanker = sim.tanker; liftLine.text = liftWords(sim); }
+    return liftLine.text;
+  }
+  if (stage === 'coming') return memo(20, Math.ceil(secondsToTruck(sim)), asComing);
+  if (stage === 'flow') return memo(21, Math.round(fuelShare(sim) * 100), asRefuelling);
+  return TANKER_LINES[stage] || '';
+}
+const liftLine = { tanker: null, text: '' };
+const TANKER_LINES = { hose: 'The driver is bringing the hose', start: 'The hose is out. Engines starting' };
+const asComing = seconds => `A fuel truck is on its way: ${seconds} s`;
+const asRefuelling = share => `Refuelling ${share} %. Climb when you have enough`;
 /** The objective broken into rows that fit its line (the last cut short if it must be), worked out once per objective and width. */
 function fitLines(source, width, font) {
   if (fitted.source === source && fitted.width === width) return fitted.lines;
@@ -1307,7 +1329,7 @@ function paintObjective(L, sim) {
   const mission = sim.mission;
   if (!mission || !mission.objectives || messageUp()) return;
   const { auto } = sim.heli;
-  let line = auto ? autoLine(sim.heli) : null;
+  let line = tankerLine(sim) || (auto ? autoLine(sim.heli) : null);
   for (let i = 0; !line && i < mission.objectives.length; i++) {
     const objective = mission.objectives[i];
     if (!objective.done && !objective.failed) {
