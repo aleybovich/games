@@ -21,17 +21,28 @@ export const PLANT_KINDS = 7;
  * seen from above with the shade between them. rowM: how far apart its rows are; dark, furrow, bare: how dark the paint is between
  * them, how deep the furrow is to the light, how much soil shows; shade: how much darker the
  * paint is right under the drawn plants. stepM: a plant this often along a row; tall: a plant's height
- * against the designer's, least and most; wide: its width against its height's stretch.
+ * against the designer's, least and most; wide: its width against its height's stretch. canopyM: how high the crop stands as the
+ * closed surface it is from the air (canopy.js; 0: it has none); tileM: how wide the picture of it from above is that is laid along
+ * its rows (engine/crop-atlas.js), a whole number of rows; tramM: how far apart the sprayer's pairs of wheel tracks are (0: none show).
  */
 export const CROPS = [
-  { name: 'wheat', share: 25, colour: [0.78, 0.65, 0.35], rowM: 0.9, dark: 0.07, furrow: 0.08, bare: 0.04, shade: 0.12, stepM: 1.1, tall: [0.92, 1.10], wide: 1.0 },
-  { name: 'sunflower', share: 24, colour: [0.57, 0.53, 0.20], rowM: 1.4, dark: 0.20, furrow: 0.18, bare: 0.10, shade: 0.45, stepM: 0.62, tall: [0.86, 1.06], wide: 1.25 },
-  { name: 'corn', share: 15, colour: [0.40, 0.46, 0.22], rowM: 1.4, dark: 0.18, furrow: 0.20, bare: 0.10, shade: 0.42, stepM: 0.55, tall: [0.90, 1.12], wide: 1.1 },
-  { name: 'sugar beet', share: 9, colour: [0.36, 0.47, 0.22], rowM: 1.0, dark: 0.22, furrow: 0.16, bare: 0.25, shade: 0.30, stepM: 0.62, tall: [0.95, 1.25], wide: 1.15 },
-  { name: 'stubble', share: 11, colour: [0.79, 0.71, 0.47], rowM: 0.9, dark: 0.05, furrow: 0.10, bare: 0.18, shade: 0 },
-  { name: 'plough', share: 8, colour: [0.26, 0.22, 0.18], rowM: 1.8, dark: 0.10, furrow: 0.36, bare: 0, shade: 0 },
-  { name: 'fallow', share: 8, colour: [0.59, 0.58, 0.38], rowM: 2.6, dark: 0.03, furrow: 0.05, bare: 0.60, shade: 0 },
+  { name: 'wheat', share: 25, colour: [0.80, 0.63, 0.29], rowM: 0.9, dark: 0.07, furrow: 0.08, bare: 0.04, shade: 0.12, stepM: 1.1, tall: [0.92, 1.10], wide: 1.0, canopyM: 1.0, tileM: 10.8, tramM: 24 },
+  { name: 'sunflower', share: 24, colour: [0.62, 0.55, 0.13], rowM: 1.4, dark: 0.20, furrow: 0.18, bare: 0.10, shade: 0.45, stepM: 0.62, tall: [0.86, 1.06], wide: 1.25, canopyM: 2.0, tileM: 11.2, tramM: 0 },
+  { name: 'corn', share: 15, colour: [0.32, 0.42, 0.17], rowM: 1.4, dark: 0.18, furrow: 0.20, bare: 0.10, shade: 0.42, stepM: 0.55, tall: [0.90, 1.12], wide: 1.1, canopyM: 2.5, tileM: 11.2, tramM: 0 },
+  { name: 'sugar beet', share: 9, colour: [0.33, 0.47, 0.19], rowM: 1.0, dark: 0.22, furrow: 0.16, bare: 0.25, shade: 0.30, stepM: 0.62, tall: [0.95, 1.25], wide: 1.15, canopyM: 0.55, tileM: 10, tramM: 24 },
+  { name: 'stubble', share: 11, colour: [0.74, 0.65, 0.42], rowM: 0.9, dark: 0.05, furrow: 0.10, bare: 0.18, shade: 0, canopyM: 0, tileM: 14, tramM: 0 },
+  { name: 'plough', share: 8, colour: [0.27, 0.22, 0.17], rowM: 1.8, dark: 0.10, furrow: 0.36, bare: 0, shade: 0, canopyM: 0, tileM: 10.8, tramM: 0 },
+  { name: 'fallow', share: 8, colour: [0.54, 0.54, 0.33], rowM: 2.6, dark: 0.03, furrow: 0.05, bare: 0.60, shade: 0, canopyM: 0, tileM: 20.8, tramM: 0 },
 ];
+/** A pair of wheel tracks: each wheel this far from the pair's middle, and nothing grows within half that width of the wheel's. */
+export const TRAM_WHEEL_M = 0.95, TRAM_HALF_M = 0.32;
+/** True where a crop is driven down by the sprayer's wheels: across: the place across the rows. */
+export function onTram(crop, across) {
+  const every = CROPS[crop].tramM;
+  if (every === 0) return false;
+  const from = Math.abs(across - (Math.floor(across / every) + 0.5) * every);
+  return Math.abs(from - TRAM_WHEEL_M) < TRAM_HALF_M;
+}
 const PLOUGH = 5;
 // a field's hash byte is under CROP_TO[crop] and not under the one before; half a step off the bytes, so that no rounding can matter
 const CROP_TO = [];
@@ -52,7 +63,8 @@ const mean = [0, 1, 2].map(c => CROPS.reduce((sum, crop) => sum + crop.share / 1
 const ladder = (value, type) => CROPS.slice(0, -1).map((crop, k) => `if(crop<${f(k + 0.5)})return ${type}(${value(crop)});`).join('\n  ') + `\n  return ${type}(${value(CROPS[CROPS.length - 1])});`;
 /**
  * GLSL: cropAt(hash, pivots) is cropOf; fieldColor(crop) its paint (as light), fieldRows(crop) its rows (x: how far apart,
- * y: how dark between them, z: how deep the furrow, w: how much bare soil), fieldShade(crop) how much its plants shade the paint under them; FIELD_MEAN the mean of all fields.
+ * y: how dark between them, z: how deep the furrow, w: how much bare soil), fieldShade(crop) how much its plants shade the paint under them, fieldStand(crop)
+ * how it stands (x: its canopy's height, y: its picture's width on the ground, z: how far apart its wheel tracks are, 0: none); FIELD_MEAN the mean of all fields.
  */
 export const CROPS_GLSL = /* glsl */`
 const vec3 FIELD_MEAN=vec3(${mean.map(v => v.toFixed(4)).join(',')});
@@ -67,6 +79,9 @@ vec3 fieldColor(float crop){
 }
 float fieldShade(float crop){
   ${ladder(crop => f(crop.shade), 'float')}
+}
+vec3 fieldStand(float crop){
+  ${ladder(crop => [crop.canopyM, crop.tileM, crop.tramM].map(f).join(','), 'vec3')}
 }
 vec4 fieldRows(float crop){
   ${ladder(crop => [crop.rowM, crop.dark, crop.furrow, crop.bare].map(f).join(','), 'vec4')}
@@ -84,14 +99,16 @@ const EDGE_IN_M = 3.5;                // poppies and cornflowers grow this far i
 const CELL_M = 4;                     // the map is asked once for each square this wide
 const TRACK_M = 2.6;                  // no plant within this of the middle of a track (it is 3.4 m across)
 const MARGIN_M = 0.9;                 // nor within this of the next strip
-const HEADLAND_M = 1.2;               // nor within this of where a circle ends
+export const HEADLAND_M = 1.2;               // nor within this of where a circle ends
+const OPEN_MOST_M = 14;               // openM: beyond this it does not matter how far
+const MASK_M = 60;                    // and a share of the land cover over (or under) its limit counts as this many metres for a whole
 
 /**
  * createCrops({ map, ground, keptOut }) -> { fieldAt, plantsIn }. ground: the painted masks (ground.js); keptOut(x, z,
  * marginM): plants.js's, true on a road or railway and on the ground of a base or a landmark.
  */
 export function createCrops({ map, ground, keptOut }) {
-  const d = {}, here = {}, at = {}, field = {}, box = {};
+  const d = {}, here = {}, at = {}, field = {}, box = {}, sides = {}, lane = {};
   const roads = map.roads || null;
   const { builtAt, wetAt } = ground;
   /** The canopy as it is painted: the shader lays its noise down twice (terrain.js: twice), where ground.js's mask has it once. */
@@ -184,6 +201,38 @@ export function createCrops({ map, ground, keptOut }) {
     batch.deep[i] = (h1 * 7.13 + h2 * 3.71) % 1;
   }
 
+  /**
+   * The ground a field's plants stand on, on its district's axes: out.u0..u1, v0..v1. The track along each side of the block, and
+   * the belt where there is one, and a margin beside the next strip are taken off. (Of an irrigated circle: its block.)
+   */
+  function boundsOf(d, field, cu, cv, out) {
+    const clearLow = belt => (belt ? BELT_HALF_M + 4 + TRACK_M : TRACK_M), clearHigh = belt => (belt ? BELT_HALF_M + 1 : TRACK_M);
+    out.u0 = field.bu + clearLow(beltOnLowU(d, cu, cv)); out.u1 = field.bu + d.blockU - clearHigh(beltOnLowU(d, cu + 1, cv));
+    out.v0 = field.bv + clearLow(beltOnLowV(d, cu, cv)); out.v1 = field.bv + d.blockV - clearHigh(beltOnLowV(d, cu, cv + 1));
+    const lo = field.lo + (field.strip > 0 ? MARGIN_M : 0), hi = field.hi - (field.strip < field.strips - 1 ? MARGIN_M : 0);
+    if (field.alongV) { out.u0 = Math.max(out.u0, lo); out.u1 = Math.min(out.u1, hi); } else { out.v0 = Math.max(out.v0, lo); out.v1 = Math.min(out.v1, hi); }
+    return out;
+  }
+  /**
+   * How far inside open cropland of district d a point is, metres: over 0 plants may stand there, under 0 not (a seam, a road
+   * and its verge, a railway, a wood, a town, water, a base). True to the metre beside a seam, a road or a railway; elsewhere
+   * only its sign and its sense count. Never more than OPEN_MOST_M either way.
+   */
+  function openM(d, x, z) {
+    districtAt(x, z, at);
+    if (at.ci !== d.ci || at.cj !== d.cj) return -Math.min(OPEN_MOST_M, at.seamM + SEAM_HALF_M);
+    let open = Math.min(OPEN_MOST_M, at.seamM - SEAM_HALF_M - TRACK_M);
+    open = Math.min(open, (map.coverAt(COVER.crop, x, z) - CROP_MIN_HERE) * MASK_M, (0.15 - map.coverAt(COVER.wetland, x, z)) * MASK_M,
+      (0.12 - map.coverAt(COVER.sand, x, z)) * MASK_M, (SHORE - 0.12 - wetAt(x, z)) * MASK_M, (0.35 - canopyAt(x, z)) * MASK_M, (0.1 - builtAt(x, z)) * MASK_M);
+    if (open <= -OPEN_MOST_M) return -OPEN_MOST_M;
+    if (roads) {
+      roads.near(x, z, lane);
+      open = Math.min(open, lane.road - (ROADSIDE_M + ROADSIDE_HALF_M + 1), lane.rail - (RAIL_VERGE_M + 4));
+    }
+    if (open > 0 && keptOut(x, z, 4)) return -OPEN_MOST_M;
+    return Math.max(-OPEN_MOST_M, open);
+  }
+
   /** The plants of one field inside the box, whose range on the district's axes is (u0..u1, v0..v1). */
   function fieldPlants(batch, d, field, cu, cv, u0, v0, u1, v1) {
     const spec = CROPS[field.crop], salt = d.id | 0;
@@ -204,16 +253,13 @@ export function createCrops({ map, ground, keptOut }) {
       }
       return;
     }
-    // how much of each side the track, and the belt where there is one, takes
-    const clearLow = belt => (belt ? BELT_HALF_M + 4 + TRACK_M : TRACK_M), clearHigh = belt => (belt ? BELT_HALF_M + 1 : TRACK_M);
-    const lowU = field.bu + clearLow(beltOnLowU(d, cu, cv)), highU = field.bu + d.blockU - clearHigh(beltOnLowU(d, cu + 1, cv));
-    const lowV = field.bv + clearLow(beltOnLowV(d, cu, cv)), highV = field.bv + d.blockV - clearHigh(beltOnLowV(d, cu, cv + 1));
+    boundsOf(d, field, cu, cv, sides);
     const a = field.alongV;
-    const across0 = Math.max(a ? u0 : v0, a ? lowU : lowV, field.lo + (field.strip > 0 ? MARGIN_M : 0));
-    const across1 = Math.min(a ? u1 : v1, a ? highU : highV, field.hi - (field.strip < field.strips - 1 ? MARGIN_M : 0));
-    const along0 = Math.max(a ? v0 : u0, a ? lowV : lowU), along1 = Math.min(a ? v1 : u1, a ? highV : highU);
+    const across0 = Math.max(a ? u0 : v0, a ? sides.u0 : sides.v0), across1 = Math.min(a ? u1 : v1, a ? sides.u1 : sides.v1);
+    const along0 = Math.max(a ? v0 : u0, a ? sides.v0 : sides.u0), along1 = Math.min(a ? v1 : u1, a ? sides.v1 : sides.u1);
     const m0 = Math.ceil(along0 / spec.stepM), m1 = Math.floor(along1 / spec.stepM);
     for (let k = Math.ceil(across0 / spec.rowM - ROW_PHASE); (k + ROW_PHASE) * spec.rowM < across1; k++) {
+      if (onTram(field.crop, (k + ROW_PHASE) * spec.rowM)) continue;
       for (let m = m0; m < m1; m++) {
         const h1 = cellHash(k, m, salt ^ 101), h2 = cellHash(k, m, salt ^ 202);
         const across = (k + ROW_PHASE + (h2 - 0.5) * 0.12) * spec.rowM, along = (m + 0.7 * h1) * spec.stepM;
@@ -307,5 +353,5 @@ export function createCrops({ map, ground, keptOut }) {
       }
     }
   }
-  return { fieldAt, plantsIn };
+  return { fieldAt, plantsIn, fieldOf, boundsOf, openM };
 }

@@ -132,7 +132,7 @@ function flowerLump(petals, height, bloomM) {
 }
 
 /**
- * createCropScenery({ scene, map, planter, makePool, acquire, rangeM, wholeM, view }) -> { pools, fill, update, setOn, range, stats }.
+ * createCropScenery({ scene, map, planter, makePool, acquire, rangeM, wholeM, view }) -> { crops, pools, fill, update, setOn, range, stats }.
  * makePool, acquire: scenery.js's pools of meshes, whose tiles the lumps stand in; rangeM: how far lumps are drawn, wholeM: and the designer's plants;
  * view: which way the eye looks and how wide (scenery.js: lookRound), for the ring: stale() when that has changed.
  */
@@ -259,5 +259,5 @@ export function createCropScenery({ scene, map, planter, makePool, acquire, send
     updateRing(ring, x, ground, z);
     return reach;
   }
-  return { pools, fill, update, ring, stats, setOn(next) { on = next; if (!on) switchRing(ring, false); }, stale() { ring.stale = true; } };
+  return { crops, pools, fill, update, ring, stats, setOn(next) { on = next; if (!on) switchRing(ring, false); }, stale() { ring.stale = true; } };
 }
