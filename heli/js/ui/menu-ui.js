@@ -278,8 +278,9 @@ function endLine(result, reason) {
   const sim = game.sim;
   if (result === 'won' && sim && sim.mission.night) return ['Home again', sim.leaks ? 'The sky is empty, but not everything was stopped.' : 'Nothing got through tonight.'];
   if (result === 'won') return ['Mission complete', 'Everything done, and home on the pad.'];
+  if (reason === 'heli' && sim && sim.heli.cause === 'ditched' && sim.heli.fuelL <= 0) return ['Helicopter lost', 'The tanks ran dry over water, where no fuel truck can come.'];
   if (reason === 'heli') return ['Helicopter lost', (sim && (solidLine(sim.heli, sim.assets) || LOST_HELI[sim.heli.cause])) || 'You were shot down.'];
-  if (reason === 'fuel') return ['Out of fuel', 'The tanks ran dry away from a base.'];
+  if (reason === 'front') return ['Out of fuel', 'The tanks ran dry behind the enemy’s front, where no fuel truck can come.'];
   if (reason === 'asset') {
     const gone = sim && sim.assets.find(asset => asset.hp <= 0);
     if (gone && gone.by === 'own') return ['Mission failed', 'Your own fire destroyed ' + gone.name + '.'];

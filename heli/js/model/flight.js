@@ -270,7 +270,7 @@ function takeOff(state) {
 function stepLanded(state, map, input, dt) {
   const heli = state.heli;
   const hasFuel = heli.fuelL > 0 || state.options.fuel === 'off';
-  heli.rotor = clamp(heli.rotor + (hasFuel ? dt : -dt) / HELI.ROTOR_SPOOL_S, 0, 1);
+  heli.rotor = clamp(heli.rotor + (hasFuel && heli.held !== 'hose' ? dt : -dt) / HELI.ROTOR_SPOOL_S, 0, 1);
   heli.speed = 0;
   heli.vs = 0;
   heli.yawRate = 0;
@@ -282,7 +282,7 @@ function stepLanded(state, map, input, dt) {
   heli.pullUp = false;
   stepService(state, dt);
   heli.dryT = hasFuel ? 0 : heli.dryT + dt;
-  if (unit(input.lift) > FLIGHT.TAKEOFF_LIFT && heli.rotor >= FLIGHT.TAKEOFF_ROTOR && hasFuel) takeOff(state);
+  if (unit(input.lift) > FLIGHT.TAKEOFF_LIFT && heli.rotor >= FLIGHT.TAKEOFF_ROTOR && hasFuel && !heli.held) takeOff(state);
 }
 
 // ---- auto-land --------------------------------------------------------------------------------------------------
@@ -589,6 +589,8 @@ export function stepFlight(state, map, input, dt) {
   else stepFlying(state, map, input, dt);
 }
 
+/** Litres the cruise burns in a second under the sortie's fuel rule (0: none). */
+export const cruiseBurn = state => HELI.BURN_L_PER_S_CRUISE * FUEL_SCALE[state.options.fuel];
 /** How far the fuel on board reaches at the cruise speed, metres. Infinity when fuel is switched off. */
 export function rangeLeftM(state) {
   const scale = FUEL_SCALE[state.options.fuel];

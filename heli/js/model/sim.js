@@ -13,6 +13,7 @@ import { stepWeapons, stepShots, stepWrecks, entityById, rocketImpactPoint, warh
 import { stepAir } from './air-ai.js';
 import { stepGround, isAirDefence, defenceRangeM } from './ground-ai.js';
 import { newWing, stepWing } from './wingman.js';
+import { stepTanker, awaitsFuel } from './tanker.js';
 import { meetOnRoute, straightMeet } from './autopilot.js';
 import { newTalk, stepChatter } from './chatter.js';
 import { stepRadar, sweepAll, bearingDeg, altitudeBand } from './radar.js';
@@ -122,7 +123,7 @@ export function readySortie(map, missionId, pieces = Infinity, night = null) {
 
 /**
  * One step of everything. input: { sx, sy, lift, fireGun, cmd: [] } (game.input); the commands are emptied.
- * Order: the mission's script, the helicopter, its weapons, everything in flight, enemy aircraft, the second
+ * Order: the mission's script, the helicopter, the fuel truck, its weapons, everything in flight, enemy aircraft, the second
  * helicopter, ground and sea units, the radar picture, wrecks, and what is said about it all.
  */
 export function stepSim(state, map, input, dt) {
@@ -131,6 +132,7 @@ export function stepSim(state, map, input, dt) {
   state.hour = (state.hour + dt / 3600) % 24;
   stepMission(state, map, dt);
   stepFlight(state, map, input, dt);
+  stepTanker(state, map, input, dt);
   stepWeapons(state, map, input, dt);
   stepShots(state, map, dt);
   stepAir(state, map, dt);
@@ -173,7 +175,9 @@ export function interceptPoint(heli, ent, state = null) {
  */
 export function quiet(state) {
   const heli = state.heli;
-  if (!heli.alive || heli.landed || heli.landing || heli.engineOut || heli.warn.radar > 1 || heli.warn.missiles > 0) return false;
+  // (on the ground only while a fuel truck is awaited: until the helicopter may lift again there is nothing to do)
+  if (heli.landed ? !awaitsFuel(state) : heli.landing || heli.engineOut) return false;
+  if (!heli.alive || heli.warn.radar > 1 || heli.warn.missiles > 0) return false;
   for (const ent of state.ents) {
     if (!ent.alive || !ent.seen || ent.side !== 'ru') continue;
     if (Math.abs(ent.x - heli.x) < QUIET_RANGE_M && Math.abs(ent.z - heli.z) < QUIET_RANGE_M) return false;

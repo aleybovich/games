@@ -116,6 +116,11 @@ uniform float uCropHigh[${CROPS.length}];           // the mean height of each p
 #ifdef CANOPY
 varying vec3 vStand;
 uniform vec4 uTrod[${TROD_MOST}];     // the crop is flat within z metres of x, y: a vehicle or a crew stands there (setTrodden); z 0: no more of them
+#ifdef CANOPY
+uniform vec4 uFlat[FLAT_MOST];     // and along strips from x, y to z, w (scenery-flora.js: layCropsFlat)
+uniform float uFlatR[FLAT_MOST];
+uniform int uFlats;
+#endif
 #endif
 ${ENV_GLSL}
 ${CLOUD_GLSL}
@@ -208,6 +213,11 @@ void main(){
   for(int i=0;i<${TROD_MOST};i++){
     if(uTrod[i].z<=0.0)break;
     if(distance(vWorld.xz,uTrod[i].xy)<uTrod[i].z)discard;
+  }
+  for(int i=0;i<FLAT_MOST;i++){
+    if(i>=uFlats)break;
+    vec2 fq=vWorld.xz-uFlat[i].xy,fs=uFlat[i].zw-uFlat[i].xy;
+    if(length(fq-fs*clamp(dot(fq,fs)/max(dot(fs,fs),0.01),0.0,1.0))<uFlatR[i])discard;
   }
 #else
   vec2 dI=abs(vWorld.xz-uInner.xy);
@@ -778,8 +788,8 @@ export function initTerrain(map, quality, streets = null) {
 }
 
 /** The material of the standing crops (scenery-canopy.js): the ground's own, on a surface at the crop's height. `range` is its uCanopy. */
-export function canopyMaterial(range) {
-  return new THREE.ShaderMaterial({ defines: { CANOPY: 1 }, uniforms: { ...shared, uCanopy: { value: range }, uTrod: trodden }, vertexShader: CANOPY_VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide });
+export function canopyMaterial(range, flat, flatMost) {
+  return new THREE.ShaderMaterial({ defines: { CANOPY: 1, FLAT_MOST: flatMost }, uniforms: { ...shared, ...flat, uCanopy: { value: range }, uTrod: trodden }, vertexShader: CANOPY_VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide });
 }
 
 /**

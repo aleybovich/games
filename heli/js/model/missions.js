@@ -9,6 +9,7 @@
 import { AIR, GROUND, SPAWN, VARY, FLIGHT, KA52, SOLID, HURRY } from './config.js';
 import { worldOf } from './world.js';
 import { newEntity } from './state.js';
+import { outOfReach } from './tanker.js';
 import { place } from './geo.js';
 import { ASSETS, BASES, ENTRIES } from './places.js';
 import { clamp, nextRandom } from './rng.js';
@@ -682,15 +683,17 @@ function runWaves(state, map, script) {
     mission.spawnIndex += 1;
   }
 }
-/** True when the sortie is over for a reason every mission shares: the helicopter, dry tanks, a defended place. */
-function commonLoss(state) {
+/** True when the sortie is over for a reason every mission shares: the helicopter, dry tanks behind the front, a defended place. */
+function commonLoss(state, map) {
   const heli = state.heli, mission = state.mission;
   if (!heli.alive) {
     endMission(state, 'lost', 'heli');
     return true;
   }
-  if (heli.landed && heli.dryT > FLIGHT.NO_FUEL_END_S && !onOpenBase(state)) {
-    endMission(state, 'lost', 'fuel');
+  // (dry in a field on our side of the front a fuel truck comes: tanker.js)
+  if (heli.landed && heli.dryT > FLIGHT.NO_FUEL_END_S && !onOpenBase(state) && outOfReach(state, map)) {
+    radio(state, 'Control: you are down behind their lines. No fuel truck can get to you there.', 'control', true);
+    endMission(state, 'lost', 'front');
     return true;
   }
   if (mission.night) return false;
@@ -735,7 +738,7 @@ export function stepMission(state, map, dt) {
   if (countAlive(state, isRaider) > 0) mission.flags.met = true;
   else hurry(state, script);
   runWaves(state, map, script);
-  if (commonLoss(state)) return;
+  if (commonLoss(state, map)) return;
   script.step(state, map);
   if (mission.result || script.endless) return;
   stepHome(state);

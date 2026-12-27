@@ -2,6 +2,7 @@
 // the rotor mast stands at z = 0, the nose is 6.2 m ahead of it and the wheels touch at y = -HELI.GEAR_HEIGHT_M.
 import { THREE } from './three.js';
 import { HELI } from '../model/config.js';
+import { FILLER } from '../model/tanker-way.js';
 import { TAU, lin, hull, band, hullPatch, decal, wing, spin, slab, box, tube, post, ball, wheel, rod, plate, move, turn, mirrorX, plain, flat, camo, part, pivot } from './models-kit.js';
 import { mats, SCHEME, CELL, blurDisc } from './models-paint.js';
 import { storeShapes } from './models-shots.js';
@@ -175,6 +176,18 @@ function markings(body) {
   body.push(plain(band(BOOM, BOOM_SHAPE, 8.3, 8.55, 0.008), lin(0x1458b8)));
 }
 
+/** The fuel fillers, one each side behind the wing: a collar, the dark mouth in it, and the cap hanging on its chain. */
+function fillers(body) {
+  const y = GROUND_Y + FILLER.up;
+  for (const side of [-1, 1]) {
+    const x = side * FILLER.x, at = (geometry, out, up = 0) => move(turn(geometry, 0, side * Math.PI / 2, 0), x + side * out, y + up, FILLER.z);
+    body.push(plain(at(tube(0.115, 0.13, 0.12, 12), -0.03), lin(0xb02a1e)));
+    body.push(plain(at(tube(0.075, 0.075, 0.012, 12), 0.032), SOOT));
+    body.push(plain(at(tube(0.085, 0.085, 0.03, 12), 0.02, -0.25), STEEL));
+    body.push(plain(rod([x + side * 0.02, y - 0.12, FILLER.z], [x + side * 0.02, y - 0.17, FILLER.z], 0.008), STEEL));
+  }
+}
+
 function killMarks() {
   const marks = [];
   for (let i = 0; i < KILL_MARKS; i++) {
@@ -257,6 +270,7 @@ export function buildMi24() {
   gear(body);
   nose(body, glass);
   markings(body);
+  fillers(body);
   const beaconAt = [0, 0.86, 5.3];
   body.push(plain(move(post(0.05, 0.06, 0.1, 6), beaconAt[0], beaconAt[1] - 0.09, beaconAt[2]), DARK));
   group.add(part(body, mats.ua, 'body'));

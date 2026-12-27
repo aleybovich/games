@@ -35,6 +35,8 @@ export function newHeli() {
     //   pullUp         the ground assist is climbing for the pilot. the *Warned flags make a radio call or warning sound once.
     engineOut: false, landBaseId: '', stillT: 0, serviceOn: false, rearmT: 0, dryT: 0,
     autoTargetT: 0, targetT: 0, flareSalvo: 0, pullUp: false,
+    // held: what keeps a refuelled helicopter down (model/tanker.js): 'hose' (it is in: the engines stay off), 'crew' (somebody under the blades), or ''.
+    held: '',
     fuelWarned: false, ammoWarned: false, edgeWarned: false, blastWarned: false,
     // solid things (model/obstacles.js):
     //   causeWhat      what the helicopter flew into, when cause is 'solid' ('a nine-storey block').
@@ -102,6 +104,7 @@ export function newState(seed = 1) {
     radarShare: 1,      // how far Control's radar sees, of its full range (the campaign's power plants)
     wing: null,         // the second helicopter (model/wingman.js), where a mission has one
     talk: null,         // who has said what on the radio (model/chatter.js)
+    tanker: null,       // the fuel truck that comes to a helicopter with dry tanks (model/tanker.js), or null
     leaks: 0,           // drones that reached what they came for
     // what the fighting has changed on the ground (model/obstacles.js: wreck). Each is { mark, list }: the mark
     // changes whenever the list does, so the world's solids and the scenery's tiles know when they are stale.

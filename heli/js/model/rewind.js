@@ -91,8 +91,13 @@ function shotPose(a, b, share, ahead) {
   pose.z += a.vz * ahead;
   return pose;
 }
+/** The fuel truck's visit is a clock (tanker-act.js): its moment is the snapshot's and the time since. */
+function tankerPose(a, b, ahead) {
+  if (!a) return null;
+  return { ...a, t: a.t + ahead, doneAt: b && b.hx === a.hx && b.t >= a.t ? b.doneAt : a.doneAt };
+}
 /**
- * What to draw at simulation time t: { t, heli, ents, shots, flares, ruins, felled, fires, assets }, interpolated between the two snapshots
+ * What to draw at simulation time t: { t, heli, ents, shots, flares, wing, tanker, ruins, felled, fires, assets }, interpolated between the two snapshots
  * round t (angles the short way round). Only what drawing needs; it is not a state to fly on from.
  */
 export function poseAt(history, t) {
@@ -112,6 +117,7 @@ export function poseAt(history, t) {
     for (const key of ['x', 'y', 'z', 'speed']) pose.wing[key] = lerp(wing[key], (then || wing)[key], share);
     for (const key of ['yaw', 'pitch', 'roll', 'turretYaw', 'turretPitch']) pose.wing[key] = turn(wing[key], (then || wing)[key], share);
   }
+  pose.tanker = tankerPose(from.state.tanker, to.state.tanker, ahead);
   pose.ruins = from.state.ruins;
   pose.felled = from.state.felled;
   pose.fires = from.state.fires;

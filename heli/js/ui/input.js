@@ -8,6 +8,7 @@ import { IS_TOUCH } from '../engine/gfx.js';
 import { AUTOLAND } from '../model/config.js';
 import { nearestBase } from '../model/flight.js';
 import { quiet } from '../model/sim.js';
+import { awaitsFuel } from '../model/tanker.js';
 import { rocketAirShot } from '../model/weapons.js';
 import {
   createGlass, clearGlass, besideButton, fingerDown, fingerMove, fingerUp, mouseDown, mouseMove, mouseUp,
@@ -286,9 +287,10 @@ let missileKind = 'aam';
 function contextState(sim) {
   const heli = sim.heli;
   if (!heli.alive) return rewindOnOffer() ? 'rewind' : '';
-  if (heli.landed) return heli.serviceOn ? 'busy' : '';
+  if (heli.landed && (heli.serviceOn || !awaitsFuel(sim))) return heli.serviceOn ? 'busy' : '';
   if (heli.landing) return 'cancel';
   if (game.fast) return game.fast === 4 ? 'faster' : 'slow';
+  if (heli.landed) return quiet(sim) ? 'fast' : '';           // (a fuel truck is awaited)
   const base = nearestBase(sim, heli.x, heli.z, true);
   if (base && Math.hypot(base.x - heli.x, base.z - heli.z) <= AUTOLAND.RANGE_M) return 'land';
   return quiet(sim) ? 'fast' : '';

@@ -280,9 +280,11 @@ const CHAR_GLSL = /* glsl */`
 float ash=clamp(dot(diffuseColor.rgb,vec3(0.33))*4.0,0.0,1.0);
 diffuseColor.rgb=mix(vec3(0.007,0.0065,0.006),vec3(0.040,0.034,0.030),ash);`;
 
-function withBounce(material) {
+/** more: what else a material changes in its shader; give that material a customProgramCacheKey of its own (three.js tells them apart by this function's text). */
+export function withBounce(material, more = null) {
   material.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', BOUNCE_GLSL);
+    if (more) more(shader);
   };
   return material;
 }

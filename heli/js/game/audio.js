@@ -128,6 +128,7 @@ export const audio = {
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     this.noise = buffer;
     this.buildHeli();
+    this.buildTruck();
     this.buildGun();
     this.buildTones();
   },
@@ -207,6 +208,19 @@ export const audio = {
     const windBand = this.filter('bandpass', 600, 0.5, wind);
     this.noiseLoop(windBand);
     this.heli = { blade, slapDepth, slapFilter, thump, rush, whine, whineBand, turbineA, turbineB, hiss, tail, tailOsc, wind, windBand };
+  },
+
+  /** A lorry's diesel, heard near the fuel truck: two rough tones through a filter that opens as it pulls. */
+  buildTruck() {
+    const level = this.gain(0, this.engineBus), band = this.filter('lowpass', 190, 0.8, level);
+    this.truck = { level, band, low: this.osc('sawtooth', 31, band), high: this.osc('square', 46.5, this.gain(0.35, band)) };
+  },
+  driveTruck(noise, t) {
+    const v = this.truck, near = noise && noise.on ? 40 / (40 + noise.distanceM) : 0, pace = noise ? noise.pace : 0;
+    v.level.gain.setTargetAtTime(near * near * (0.35 + 0.35 * pace), t, 0.2);
+    v.low.frequency.setTargetAtTime(24 + 26 * pace, t, 0.25);
+    v.high.frequency.setTargetAtTime(36.4 + 39 * pace, t, 0.25);
+    v.band.frequency.setTargetAtTime(170 + 330 * pace, t, 0.25);
   },
 
   /** The Yak-B: about 70 rounds a second is not heard as shots but as one tearing buzz. Opened by each burst. */
@@ -500,6 +514,9 @@ export const audio = {
       case 'service':
         if (e.done) { this.note(659.25, 0.18, 0.06); this.note(987.77, 0.3, 0.06, 0.12); }
         break;
+      case 'tanker':
+        if (e.what === 'ready') { this.note(659.25, 0.18, 0.06); this.note(987.77, 0.3, 0.06, 0.12); }
+        break;
       case 'objective':
         if (e.done) this.note(1046.5, 0.25, 0.05, 0, 'triangle');
         break;
@@ -605,9 +622,9 @@ export const audio = {
 
   /**
    * Every frame. `game.sim` may be null (menus); `game.mode` and `game.paused` set how loud the helicopter is:
-   * full in flight, low when paused, quieter in a replay, faded out on the title and the other screens.
+   * full in flight, low when paused, quieter in a replay, faded out on the title and the other screens. truck: engine/tanker.js truckNoise.
    */
-  frame(game, dt) {
+  frame(game, dt, truck = null) {
     if (!this.running()) return;
     const heli = game.sim ? game.sim.heli : null;
     this.hasHeli = !!heli;
@@ -622,6 +639,7 @@ export const audio = {
     else if (heli && game.mode === 'replay') level = REPLAY_LEVEL;
     this.engineBus.gain.setTargetAtTime(level, t, level > 0.5 ? 0.25 : 0.5);
     if (heli) this.driveHeli(heli, t);
+    this.driveTruck(truck, t);
     this.driveWarnings(flight && !game.paused ? heli : null, t);
   },
 };

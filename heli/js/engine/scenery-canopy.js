@@ -4,7 +4,7 @@
 // high, this is what a field is.
 import { THREE } from './three.js';
 import { canopyMaterial } from './terrain.js';
-import { makeFloraMaterial, makeRing, updateRing, switchRing } from './scenery-flora.js';
+import { flatUniforms, FLAT_MOST, makeFloraMaterial, makeRing, updateRing, switchRing } from './scenery-flora.js';
 import { lump } from './scenery-crops.js';
 import { createCanopies, makeCanopy } from '../model/canopy.js';
 import { TILE_M } from '../model/pattern.js';
@@ -32,7 +32,7 @@ function baleGeometry() {
 /** createCanopyScenery({ scene, map, crops, rangeM }) -> { update, setOn, stats }. crops: model/crops.js: createCrops's. */
 export function createCanopyScenery({ scene, map, crops, rangeM }) {
   const canopies = createCanopies({ map, crops });
-  const range = new THREE.Vector4(rangeM * SINK_SHARE, rangeM, TALLER, 0), material = canopyMaterial(range);
+  const range = new THREE.Vector4(rangeM * SINK_SHARE, rangeM, TALLER, 0), material = canopyMaterial(range, flatUniforms, FLAT_MOST);
   const tiles = new Map(), spare = [];
   const across = Math.ceil((rangeM + AHEAD_M) / TILE_M);
   const stats = { tiles: 0, triangles: 0, waiting: 0 };
