@@ -14,8 +14,9 @@ const TURN = Math.PI * 2;
 /**
  * mode: 'hold' over the base until the player lifts off | 'hunt' | 'cover' beside the player | 'home' to rearm |
  * 'pad' standing there. targetId: the drone it is on, or 0. busyT: seconds in this mode. kills: its own.
- * post: { goal, x, z, most, name } where it was sent alone for the night (the campaign), or null: it guards that place,
- * goes nowhere else but to rearm, and stops at most so many.
+ * order: what the player told it (orderWing): 'hunt' | 'stay' beside the player | 'guard' a place.
+ * post: { goal, x, z, name }, the place it guards, or null: it goes nowhere else but to rearm, and stops
+ * WING.POST_SHARE of what comes for it. guarded: { goal: kills there }, which do not count against its share of the hunt.
  * news: what it has just done, for chatter.js: { what, kind, id } or null.
  */
 export function newWing(state, map, post = null) {
@@ -26,7 +27,7 @@ export function newWing(state, map, post = null) {
   return {
     x, y, z, yaw, pitch: 0, roll: 0, speed, vs: 0, vx: Math.sin(yaw) * speed, vz: -Math.cos(yaw) * speed, rotor: 1, turretYaw: 0, turretPitch: 0,
     mode: up || post ? 'cover' : 'hold', busyT: 0, lookT: 0, floorT: 0, floor: y, targetId: 0, seenT: 0, gun: WING.ROUNDS, gunCd: 0, burstT: 0, baseId: '',
-    post, kills: 0, news: null, seed: (state.seed * 31 + 77) | 0,
+    order: post ? 'guard' : 'hunt', post, guarded: {}, kills: 0, news: null, seed: (state.seed * 31 + 77) | 0,
   };
 }
 const byId = (state, id) => state.ents.find(ent => ent.id === id);
@@ -43,10 +44,17 @@ const huntable = ent => ent.alive && ent.seen && ent.cls === 'air' && ent.side =
   && AIR[ent.kind].speedMs <= WING.FASTEST_PREY_MS && ent.y < WING.HIGHEST_PREY_M;
 /** It takes its share and no more: at most WING.LEAD kills ahead of the player, whose fight this is. */
 function hadItsShare(state, wing) {
-  if (wing.post) return wing.kills >= wing.post.most;
+  if (wing.post) {
+    const { goal } = wing.post, mine = wing.guarded[goal] || 0;
+    let coming = 0;
+    for (const ent of state.ents) if (ent.alive && ent.cls === 'air' && ent.goalAsset === goal && AIR[ent.kind].speedMs <= WING.FASTEST_PREY_MS) coming += 1;
+    return mine >= Math.max(1, Math.round((coming + mine) * WING.POST_SHARE));
+  }
   let own = 0;
   for (const kind of Object.keys(state.kills)) if (AIR[kind]) own += state.kills[kind];
-  return wing.kills >= own + WING.LEAD;
+  let guarding = 0;
+  for (const goal of Object.keys(wing.guarded)) guarding += wing.guarded[goal];
+  return wing.kills - guarding >= own + WING.LEAD;
 }
 /** The best drone for it: near, but not the player's, nor one of the group the player is among. */
 function choose(state, wing) {
@@ -57,6 +65,7 @@ function choose(state, wing) {
     if (!huntable(ent)) continue;
     const away = Math.hypot(ent.x - wing.x, ent.z - wing.z), fromPlayer = Math.hypot(ent.x - heli.x, ent.z - heli.z);
     if (ent === marked && !heli.landed && fromPlayer < WING.YIELD_M) continue;
+    if (wing.order === 'stay' && fromPlayer > WING.STAY_M) continue;
     let cost = away;
     if (wing.post && ent.goalAsset !== wing.post.goal) continue;       // the neighbours' drones are not what it was sent for
     if (wing.post && Math.hypot(ent.x - wing.post.x, ent.z - wing.post.z) > WING.POST_M) continue;
@@ -66,10 +75,31 @@ function choose(state, wing) {
   }
   return best;
 }
+/** Sends it: 'hunt', 'stay', or 'guard' with the place, a landmark or 'base:<id>'. Returns whether anything changed. */
+export function orderWing(state, order, goal = '') {
+  const wing = state.wing;
+  if (!wing || (state.mission && state.mission.result)) return false;
+  let post = null;
+  if (order === 'guard') {
+    const place = goal.startsWith('base:') ? state.bases.find(one => one.id === goal.slice(5)) : state.assets.find(one => one.id === goal);
+    if (!place || (wing.post && wing.post.goal === goal)) return false;
+    post = { goal, x: place.x, z: place.z, name: place.name };
+  } else if (wing.order === order) return false;
+  wing.order = order;
+  wing.post = post;
+  wing.targetId = 0;
+  wing.lookT = 0;
+  const busy = wing.mode === 'home' || wing.mode === 'pad';           // it finishes rearming first
+  if (!busy) wing.mode = 'cover';
+  wing.news = { what: busy ? 'later' : order, kind: '', id: 0, order: true };
+  return true;
+}
 function think(state, wing) {
   const heli = state.heli;
   const ent = byId(state, wing.targetId);
   if (wing.targetId && (!ent || !ent.alive)) wing.targetId = 0;
+  // told to stay, it lets go of what has flown too far from the player
+  if (wing.targetId && wing.order === 'stay' && Math.hypot(ent.x - heli.x, ent.z - heli.z) > WING.STAY_M * 1.5) wing.targetId = 0;
   // the player has marked the same one and is on it: it is the player's
   if (ent && ent.alive && heli.targetId === ent.id && !heli.landed
     && Math.hypot(ent.x - heli.x, ent.z - heli.z) < WING.YIELD_M) {
@@ -132,7 +162,8 @@ function flyTo(state, map, wing, x, z, y, speed, dt, landing = false) {
 }
 function circle(state, map, wing, x, z, dt) {
   const angle = Math.atan2(wing.x - x, -(wing.z - z)) + 0.5;
-  flyTo(state, map, wing, x + Math.sin(angle) * WING.HOLD_M, z - Math.cos(angle) * WING.HOLD_M, 0, WING.HOLD_MS, dt);
+  const speed = Math.hypot(x - wing.x, z - wing.z) > WING.HOLD_M * 4 ? HELI.MAX_SPEED_MS : WING.HOLD_MS;       // still on its way there
+  flyTo(state, map, wing, x + Math.sin(angle) * WING.HOLD_M, z - Math.cos(angle) * WING.HOLD_M, 0, speed, dt);
 }
 function formation(state, map, wing, dt) {
   const heli = state.heli;
@@ -179,7 +210,9 @@ function shoot(state, map, wing, ent, dt) {
     tx: wing.x + dx * past + Math.cos(wing.yaw) * wide, ty: wing.y + dy * past + wide * 0.5, tz: wing.z + dz * past + Math.sin(wing.yaw) * wide,
   });
   if (hits) damageEntity(state, ent, hits * GUN.DAMAGE, 'wing');
-  if (!ent.alive) wing.news = { what: 'kill', kind: ent.kind, id: ent.id };
+  if (ent.alive) return;
+  wing.news = { what: 'kill', kind: ent.kind, id: ent.id };
+  if (wing.post) wing.guarded[wing.post.goal] = (wing.guarded[wing.post.goal] || 0) + 1;
 }
 
 // ---- a step -----------------------------------------------------------------------------------------------------

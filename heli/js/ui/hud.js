@@ -1534,6 +1534,7 @@ export function refreshLayout() {
   place($('#bMapTag'), layout.mapTagHit);
   place($('#bView'), layout.bView);
   place($('#bMenu'), layout.bMenu);
+  place($('#bWing'), layout.wing);
   place($('#bCtx'), layout.ctx);
   place($('#liftUp'), layout.liftUp);
   place($('#liftDown'), layout.liftDown);

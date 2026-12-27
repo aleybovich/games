@@ -3,13 +3,18 @@
 //
 // It never talks over a call that matters: a line waits until the radio has been quiet a moment, and one that has
 // waited too long is not said at all. Its random numbers are its own (state.talk.seed).
-import { AIR, CONTROL, TALK } from './config.js';
+import { AIR, CONTROL, HELI, TALK } from './config.js';
 import { nextRandom } from './rng.js';
 
 const LINES = {
   hello: ['Two: holding over the base. Lift when you are ready, I will follow you.', 'Two: airborne and waiting. On your lead.', 'Two: I have you in sight on the pad. Ready when you are.'],
   joining: ['Two: beside you.', 'Two: with you.', 'Two: I am on your wing.'],
   guard: ['Two: all quiet over {name}.', 'Two: still over {name}. I will see them coming.', 'Two: staying with {name}.'],
+  going: ['Two: understood, on my way to {name}. {min}.', 'Two: heading for {name}. {min}.'],
+  hunt: ['Two: understood, going hunting.', 'Two: I will find my own. Good luck.'],
+  stay: ['Two: understood, staying close to you.', 'Two: I am on your wing and I stay there.'],
+  later: ['Two: understood. I am rearming first.', 'Two: will do, as soon as I am rearmed.'],
+  postshare: ['Two: I have done what I can at {name}. The rest is yours.'],
   returning: ['Two: coming back to you.', 'Two: turning back. I will form up on you.'],
   share: ['Two: the next ones are yours. I will cover you.', 'Two: I have had my share. Your turn, I am coming back to you.'],
   allyours: ['Two: that one is yours.', 'Two: all yours. Breaking away.', 'Two: you are on it. I will stay clear.'],
@@ -74,7 +79,17 @@ function wingNews(state) {
   if (!news) return;
   wing.news = null;
   const ent = state.ents.find(one => one.id === news.id);
-  if (wing.post && ['joining', 'share', 'back'].includes(news.what)) {
+  if (news.order) {
+    const post = wing.post, minutes = post ? Math.round(Math.hypot(post.x - wing.x, post.z - wing.z) / HELI.MAX_SPEED_MS / 60) : 0;
+    const min = minutes < 1 ? 'I am nearly there' : minutes === 1 ? 'One minute' : minutes + ' minutes';
+    want(state, news.what === 'guard' ? 'going' : news.what, 8, { name: post ? post.name : '', min });
+    return;
+  }
+  if (wing.post && news.what === 'share') {
+    want(state, 'postshare', 4, { name: wing.post.name });
+    return;
+  }
+  if (wing.post && ['joining', 'back'].includes(news.what)) {
     want(state, 'guard', 3, { name: wing.post.name });
     return;
   }

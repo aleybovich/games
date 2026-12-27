@@ -108,7 +108,7 @@ for (const screen of SCREENS) {
         }
       }
       // every instrument is there, and big enough to read
-      for (const name of ['heading', 'warn', 'log', 'status', 'bView', 'bMenu', 'speed', 'alt', 'note', 'scope', 'range', 'mapTag', 'ctx']) {
+      for (const name of ['heading', 'warn', 'log', 'status', 'bView', 'bMenu', 'speed', 'alt', 'note', 'scope', 'range', 'mapTag', 'wing', 'ctx']) {
         assert.ok(named(boxes, name), `${name} has a place`);
       }
       for (const gone of ['bMap', 'weapons', 'target', 'objective']) assert.equal(layout[gone], undefined, `there is no ${gone} any more`);
@@ -302,7 +302,7 @@ test('what is pressed out in the view is listed, each button by itself, for the 
   for (const screen of SCREENS) {
     for (const leftHand of screen.touch ? [false, true] : [false]) {
       const layout = flightLayout({ ...screen, leftHand });
-      const wanted = ['ctx', 'ammo', ...THUMBS].filter(name => layout[name]);
+      const wanted = ['wing', 'ctx', 'ammo', ...THUMBS].filter(name => layout[name]);
       assert.equal(layout.pressed.length, wanted.length);
       for (const name of wanted) assert.ok(layout.pressed.includes(layout[name]), `${screen.name}: ${name} is listed`);
       for (const b of layout.pressed) assert.ok(!boxesOverlap({ ...b, round: false }, layout.heli), 'and none is on the helicopter');

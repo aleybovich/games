@@ -170,6 +170,7 @@ function flightKey(code, repeat) {
   if (code === 'KeyV') emit('cmd:view');
   else if (code === 'KeyN') emit('cmd:map');
   else if (code === 'KeyC') emit('cmd:fast');
+  else if (code === 'KeyH') toggleWing();
   else if (code === 'KeyZ') cycleScopeRange();
   else return false;
   return true;
@@ -234,7 +235,7 @@ function readControls() {
 }
 
 // what the page shows now, so that the DOM is touched only when something changes
-const shown = { ui: null, ctx: null, done: -1, gun: -1, aam: -1, rkt: -1, flr: -1, heat: -1, locked: null, led: null, alarm: null, hot: null, cover: null };
+const shown = { ui: null, ctx: null, wing: null, done: -1, gun: -1, aam: -1, rkt: -1, flr: -1, heat: -1, locked: null, led: null, alarm: null, hot: null, cover: null };
 const HEAT_STEPS = 20;               // the gun button's heat is redrawn in steps of a twentieth
 let contextAction = '';
 let missileKind = 'aam';
@@ -284,6 +285,20 @@ function showContext(sim) {
   $('#bCtxText').textContent = 'Rearming ' + done + '%';
   button.style.setProperty('--done', done + '%');
 }
+const WING_WORDS = { hunt: 'Two: hunt', stay: 'Two: stay', guard: 'Two: guard' };
+/** The button of the second helicopter shows what it was told; none in a mission flown alone. */
+function showWing(sim) {
+  const order = sim.wing && sim.heli.alive ? sim.wing.order : '';
+  if (order === shown.wing) return;
+  shown.wing = order;
+  $('#bWing').hidden = !order;
+  if (order) $('#bWingText').textContent = WING_WORDS[order];
+}
+/** From hunting to staying beside the player and back; off a place it guards, back to the player. */
+function toggleWing() {
+  const wing = flying() && game.sim.wing;
+  if (wing) emit('cmd:wing', wing.order === 'stay' ? 'hunt' : 'stay');
+}
 function toggleOnce(key, value, selector, name) {
   if (shown[key] === value) return;
   shown[key] = value;
@@ -330,6 +345,7 @@ export function updateContext() {
   if (game.paused) lastFrameAt = performance.now();
   else readControls();
   showContext(game.sim);
+  showWing(game.sim);
   if (IS_TOUCH) showThumbs(game.sim);
 }
 
@@ -354,6 +370,7 @@ export function initInput(canvas) {
   press($('#bScope'), () => emit('cmd:map'));
   press($('#bMapTag'), () => emit('cmd:map'));
   press($('#bRange'), cycleScopeRange);
+  press($('#bWing'), toggleWing);
   press($('#bView'), () => emit('cmd:view'));
   press($('#bMenu'), () => emit('cmd:pause'));
   press($('#bCtx'), () => {

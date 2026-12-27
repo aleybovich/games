@@ -120,7 +120,7 @@ test('Two can be sent to one of tonight\'s places, and a choice that is gone fal
   const campaign = newCampaign(4), plan = planNight(campaign), post = postsFor(plan)[0];
   campaign.two = post;
   const sim = fly(campaign);
-  assert.ok(sim.wing.post && sim.wing.post.most > 0);
+  assert.ok(sim.wing.post && sim.wing.order === 'guard');
   run(sim, flat, 30);
   const asset = ASSETS.find(one => one.id === post);
   assert.ok(Math.hypot(sim.wing.x - asset.x, sim.wing.z - asset.z) < 30000, 'it is there, not at the player\'s base');

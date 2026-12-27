@@ -196,7 +196,7 @@ function placeOf(item, heli, camera, onGround) {
 }
 
 /** Every box of the layout that something in the view should keep off, by name. */
-export const INSTRUMENTS = ['status', 'heading', 'log', 'warn', 'scope', 'range', 'mapTag', 'speed', 'alt', 'bView', 'bMenu', 'ctx', 'liftUp', 'liftDown',
+export const INSTRUMENTS = ['status', 'heading', 'log', 'warn', 'scope', 'range', 'mapTag', 'wing', 'speed', 'alt', 'bView', 'bMenu', 'ctx', 'liftUp', 'liftDown',
   'gun', 'msl', 'rkt', 'flr', 'tgt', 'ammo'];
 const CLEAR = { SIDE_PX: 34, UP_PX: 30, DOWN_PX: 32, NOSE_PX: 26, STEP_PX: 4 };      // the room a marked target's bracket, lock and its words under it take
 const touching = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;

@@ -19,7 +19,6 @@ export const CAMPAIGN = {
   UNFOUGHT_SHARE: 0.5,                 // of the drones still flying when the helicopter is lost, so many get through
   HELI_MS: 75, SPARE_S: 50,            // a group starts so far out that a helicopter from the base can be there first
   LEAST_KM: 17, MOST_KM: 36,           // and never so far that the night is spent waiting: what is too far to reach is a choice
-  POST_SHARE: 0.7,                     // sent to a place alone, Two stops this share of what comes for it, at most
 };
 const ENTRY_OF = {
   'odesa-port': ['seaSouth'], 'chornomorsk-port': ['seaSouth'], 'pivdennyi-port': ['seaSouth', 'seaSouthEast'], 'odesa-power': ['seaSouth'],
@@ -140,8 +139,7 @@ export function nightOf(campaign) {
     const km = Math.min(CAMPAIGN.MOST_KM * Math.max(1, speed / 60), Math.max(CAMPAIGN.LEAST_KM, inTime));
     return { ...group, startKm: km };
   });
-  const coming = groups.filter(group => group.goal === chosen.two).reduce((sum, group) => sum + group.kinds.length, 0);
-  const post = chosen.two === 'with' ? null : { goal: chosen.two, x: goalAt(chosen.two).x, z: goalAt(chosen.two).z, most: Math.max(1, Math.round(coming * CAMPAIGN.POST_SHARE)), name: goalName(chosen.two) };
+  const post = chosen.two === 'with' ? null : { goal: chosen.two, x: goalAt(chosen.two).x, z: goalAt(chosen.two).z, name: goalName(chosen.two) };
   return {
     number: campaign.night, title: plan.title, hour: plan.hour, sky: plan.sky, baseId: chosen.base, groups, places, placeHp: CAMPAIGN.PLACE_HP,
     closed: campaign.closed, stock: campaign.stock, radar: radarShare(campaign), post, repaired: chosen.repair,

@@ -514,6 +514,7 @@ function liftButton(g, b, up) {
 function paintControls(g, layout, game, hidden = []) {
   const shown = name => layout[name] && !hidden.includes(name);
   if (shown('bView')) flatButton(g, layout, layout.bView, 'VIEW', 'V', false);
+  if (shown('wing')) flatButton(g, layout, layout.wing, 'TWO: HUNT', 'H', false);
   if (shown('bMenu')) flatButton(g, layout, layout.bMenu, 'MENU', 'Esc', layout.touch);
   const context = CONTEXT[game.context];
   if (context && shown('ctx')) flatButton(g, layout, layout.ctx, context[0], context[1], false);

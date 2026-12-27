@@ -57,6 +57,7 @@ const RING_CLEAR_PX = 16;           // the arrows to things out of view stay thi
 const RING_FLOOR_PX = 16;           // this far over the buttons under it
 const RING_EDGE_PX = 20;            // and this far from the bottom of the screen
 const ARROW_GAP_PX = 2;             // between two such arrows
+const WING_H = 34;                                 // what the second helicopter is told: its button
 const CTX_W = 150, CTX_MIN_W = 104, CTX_H = 38;
 
 // the touch controls
@@ -66,9 +67,9 @@ const LIFT_W = 64, LIFT_H = 76, LIFT_MIN_H = 52, LIFT_GAP = 8;
 const REST_R = 60, REST_MIN_R = 36;                // the patch beside the lift pair where the steering thumb rests
 
 const ROUND = ['scope', 'gun', 'msl', 'rkt', 'flr', 'tgt', 'rest'];
-const PRESSED = ['ctx', 'ammo', 'liftUp', 'liftDown', 'gun', 'msl', 'rkt', 'flr', 'tgt'];   // out in the view, under the helicopter
+const PRESSED = ['wing', 'ctx', 'ammo', 'liftUp', 'liftDown', 'gun', 'msl', 'rkt', 'flr', 'tgt'];   // out in the view, under the helicopter
 const MIRRORED = ['liftUp', 'liftDown', 'rest', 'gun', 'msl', 'rkt', 'flr', 'tgt', 'ctx', 'ammo'];
-const NAMES = ['heading', 'warn', 'log', 'status', 'bView', 'bMenu', 'speed', 'alt', 'note', 'scope', 'range', 'mapTag',
+const NAMES = ['heading', 'warn', 'log', 'status', 'bView', 'bMenu', 'speed', 'alt', 'note', 'scope', 'range', 'mapTag', 'wing',
   'ammo', 'ctx', 'liftUp', 'liftDown', 'gun', 'msl', 'rkt', 'flr', 'tgt', 'rest'];
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -161,6 +162,7 @@ function desktopShape(layout, edges) {
   scopeWithTags(layout, left, floor - TAG_H - TAG_GAP - scope, scope);       // the floor gap is where the buttons' patches reach
   layout.ammo = box(right - z(AMMO_W), floor - z(AMMO_H), z(AMMO_W), z(AMMO_H));
   layout.ctx = box(right - CTX_W - 30, layout.ammo.y - GAP_PX - CTX_H, CTX_W + 30, CTX_H);
+  layout.wing = box(layout.scope.x, layout.scope.y - GAP_PX - WING_H, Math.min(layout.scope.w, layout.speed.x - 8 - layout.scope.x), WING_H);
 }
 
 function sideShape(layout, edges) {
@@ -170,6 +172,7 @@ function sideShape(layout, edges) {
   Object.assign(layout, topButtons(right, top, touch, W));
   const statusW = Math.max(layout.topbar.w, z(STATUS_SIDE_W));
   layout.status = box(right - statusW, bottomOf(layout.topbar) + GAP_PX, statusW, z(STATUS_H));
+  layout.wing = box(right - layout.topbar.w, bottomOf(layout.status) + GAP_PX, layout.topbar.w, WING_H);
   scopeWithTags(layout, left, top, clamp(H * SIDE_SCOPE_SHARE, SIDE_SCOPE_MIN, SIDE_SCOPE_MAX));
   const room = 2 * Math.min(W / 2 - rightOf(layout.scope) - 10, layout.status.x - 10 - W / 2);
   const headingW = clamp(room, z(HEADING_MIN_W), 380);
@@ -222,6 +225,9 @@ function uprightShape(layout, edges) {
   const bandBottom = Math.max(bottomOf(layout.status), bottomOf(layout.topbar));
   const scope = clamp(W * UPRIGHT_SCOPE_SHARE, UPRIGHT_SCOPE_MIN, UPRIGHT_SCOPE_MAX);
   scopeWithTags(layout, right - scope, bandBottom + GAP_PX, scope);
+  // (on the smallest phone it leaves the note over the helicopter its least width)
+  const wingW = Math.min(scope, right - (W / 2 + NOTE_MIN_W / 2 + 1));
+  layout.wing = box(right - wingW, bottomOf(layout.mapTagHit) + 2, wingW, WING_H);
   const wordsW = layout.scope.x - 8 - left;
   layout.log = box(left, bandBottom + GAP_PX, wordsW, LOG_LINE_H * logRows(wordsW) + 2);
   layout.warn = box(left, bottomOf(layout.log) + 4, wordsW, z(WARN_H));
@@ -281,7 +287,7 @@ function noteOverHeli(layout) {
   const { W, H } = layout;
   const y = Math.round(H * chaseHorizonShare(W, H, layout.heliShare)) - NOTE_OVER_HORIZON_PX - NOTE_H;
   let half = NOTE_W / 2;
-  for (const name of ['scope', 'rangeHit', 'mapTagHit']) {
+  for (const name of ['scope', 'rangeHit', 'mapTagHit', 'wing']) {
     const b = layout[name];
     if (b.y < y + NOTE_H && bottomOf(b) > y) half = Math.min(half, b.x - W / 2 - 4);
   }

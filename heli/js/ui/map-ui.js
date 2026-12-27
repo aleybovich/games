@@ -1584,13 +1584,19 @@ function renderInfo() {
   const rows = ROWS[sel.type].map(([key, label]) => `<span>${label}</span><div data-k="${key}"></div>`).join('');
   box.innerHTML = `<button class="mi-x" id="miX" aria-label="Close">×</button><div class="eyebrow" data-k="eyebrow"></div><h3>${esc(sel.name)}</h3>`
     + `<div class="mi">${rows}</div><p class="mi-note" data-k="note" hidden></p>`
-    + '<div class="mi-act"><button class="btn sm primary" id="miSteer"></button><button class="btn sm" id="miClear" hidden>Clear steering</button></div>';
+    + '<div class="mi-act"><button class="btn sm primary" id="miSteer"></button><button class="btn sm" id="miClear" hidden>Clear steering</button><button class="btn sm" id="miWing" hidden></button></div>';
   for (const node of box.querySelectorAll('[data-k]')) fields[node.dataset.k] = node;
   el('miX').onclick = () => {
     ui.sel = null;
     renderInfo();
   };
   el('miSteer').onclick = steerToSelection;
+  el('miWing').onclick = () => {
+    const goal = guardGoal();
+    if (game.sim.wing.post && game.sim.wing.post.goal === goal) emit('cmd:wing', 'stay');
+    else emit('cmd:wing', 'guard', goal);
+    refreshInfo();
+  };
   el('miClear').onclick = () => {
     ui.steerEnt = 0;
     emit('cmd:nav', null);
@@ -1610,6 +1616,13 @@ function steerToSelection() {
     emit('cmd:nav', { x: thing.x, z: thing.z, name: sel.name });
   }
   refreshInfo();
+}
+/** What the second helicopter can be sent to guard, of what is selected: a landmark that stands, or a base; or ''. */
+function guardGoal() {
+  const sel = ui.sel, thing = selected(), world = game.sim;
+  if (!sel || !thing || !world || !world.wing || (world.mission && world.mission.result)) return '';
+  if (sel.type === 'asset') return thing.hp > 0 ? thing.id : '';
+  return sel.type === 'base' ? 'base:' + thing.id : '';
 }
 const NAV_SAME_M = 80;
 function isSteeredTo(sel, thing) {
@@ -1696,6 +1709,12 @@ function refreshInfo() {
     if (steer.textContent !== steerWord) steer.textContent = steerWord;
     steer.hidden = steered || !world;
     clear.hidden = !steered;
+  }
+  const send = el('miWing'), goal = guardGoal();
+  if (send) {
+    const word = goal && world.wing.post && world.wing.post.goal === goal ? 'Call Two back' : 'Send Two';
+    if (send.textContent !== word) send.textContent = word;
+    send.hidden = !goal;
   }
 }
 

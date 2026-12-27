@@ -317,6 +317,8 @@ export const WING = {
   FIRE_M: 900, TRAIL_M: 480, CLOSE_IN_M: 1500, REACH_M: 45000,
   FASTEST_PREY_MS: 60, HIGHEST_PREY_M: 2500,      // the jets, and what flies very high, it leaves to the player's missiles
   PLAYERS_M: 6000, PLAYERS_COST_M: 15000, SAME_GROUP_COST_M: 6000, YIELD_M: 2500,
+  STAY_M: 4000,                  // told to stay with the player, it takes only what comes this near to the player
+  POST_SHARE: 0.7,               // sent to a place, it stops this share of the drones that come for it
   POST_M: 26000,                 // sent to a place alone, it meets what comes for it this far out
   LEAD: 2,                       // it stops hunting this many kills ahead of the player
   LOOK_S: 1.5, FLOOR_EVERY_S: 0.5, FLOOR_M: 95, CLEAR_M: 40, OVER_M: 25,

@@ -8,6 +8,7 @@ import { clearTape, cutTape, easeIn } from './loop.js';
 import { setPreference } from './quality.js';
 import { createSim, readySortie, quiet } from '../model/sim.js';
 import { createHistory, span, restore, poseAt } from '../model/rewind.js';
+import { orderWing } from '../model/wingman.js';
 import { newCampaign, nightOf, applyNight, saveCampaign } from '../model/campaign.js';
 import { recordSortie, saveCareer, saveSettings } from '../model/career.js';
 import { AIR, GROUND } from '../model/config.js';
@@ -303,6 +304,7 @@ export function initFlow() {
     resetCamera();
   });
   on('cmd:fast', toggleFast);
+  on('cmd:wing', (order, goal) => { if (game.mode === 'flight' && game.sim) orderWing(game.sim, order, goal); });
   on('cmd:rewind', openReplay);
   on('cmd:replay-seek', seek);
   on('cmd:replay-back', leaveReplay);

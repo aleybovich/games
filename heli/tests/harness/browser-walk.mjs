@@ -219,6 +219,14 @@ try {
   assert.equal(await mode(), 'flight');
   assert.equal(await page.evaluate(() => globalThis.ShahedHunter.game.sim.heli.baseId), chosen, 'from the base that was chosen');
   await frames(6);
+  const told = () => page.evaluate(() => {
+    const { order, post } = globalThis.ShahedHunter.game.sim.wing;
+    return [order, post && post.goal, document.querySelector('#bWingText').textContent];
+  });
+  assert.deepEqual(await told(), ['hunt', null, 'Two: hunt']);
+  await press('#bWing');
+  await frames(2);
+  assert.deepEqual(await told(), ['stay', null, 'Two: stay']);
   await shot('campaign-night');
   await page.evaluate(() => {
     const { sim } = globalThis.ShahedHunter.game;

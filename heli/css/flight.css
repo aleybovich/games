@@ -38,6 +38,7 @@ body.touch .hbtn kbd,body.narrow .hbtn kbd{display:none}
 body.tightctx #bCtx{font-size:10.5px;letter-spacing:.02em}
 body.touch .hbtn{font-size:12.5px}
 /* under a thumb the menu is three bars */
+.hbtn.wing{border-color:rgba(156,210,255,.5);color:var(--blue);letter-spacing:.03em;padding:0 2px;white-space:nowrap}
 .hbtn .bars{display:none;position:relative;width:18px;height:14px;border-top:2px solid;border-bottom:2px solid;filter:drop-shadow(0 0 2px #000)}
 .hbtn .bars::after{content:"";position:absolute;left:0;right:0;top:4px;border-top:2px solid}
 body.touch .hbtn .word{display:none}

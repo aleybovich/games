@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSim } from '../../js/model/sim.js';
-import { newWing } from '../../js/model/wingman.js';
+import { newWing, orderWing } from '../../js/model/wingman.js';
 import { newTalk } from '../../js/model/chatter.js';
 import { createHistory, record, poseAt } from '../../js/model/rewind.js';
 import { WING, HURRY, TALK } from '../../js/model/config.js';
@@ -132,4 +132,45 @@ test('the last drone is the player\'s when the player is on it, and in the air i
   assert.equal(ent.alive, true);
   const jets = createSim(flat, 'jets', { seed: 1 });
   assert.ok(Math.hypot(jets.wing.x - jets.heli.x, jets.wing.y - jets.heli.y, jets.wing.z - jets.heli.z) < 200);
+});
+
+test('told to stay it leaves what is far from the player alone, and told to hunt it goes', () => {
+  const state = pair();
+  addEnemy(state, flat, 'geran2', 12000, -9000, { up: 300, yaw: 0 });
+  assert.equal(orderWing(state, 'stay'), true);
+  assert.equal(orderWing(state, 'stay'), false, 'it knows');
+  const events = run(state, flat, 20);
+  assert.equal(state.wing.targetId, 0);
+  assert.ok(said(events).some(text => /staying close|on your wing/.test(text)), 'and it answers');
+  orderWing(state, 'hunt');
+  run(state, flat, 5);
+  assert.equal(state.wing.mode, 'hunt');
+});
+
+test('sent to a place in flight it hurries there, stops most of what comes, and comes back when called', () => {
+  const state = pair(), place = state.assets[0];
+  state.wing.x = place.x + 9000;
+  state.wing.z = place.z;
+  assert.equal(orderWing(state, 'guard', 'nowhere'), false);
+  assert.equal(orderWing(state, 'guard', place.id), true);
+  const events = run(state, flat, 130);
+  assert.ok(Math.hypot(state.wing.x - place.x, state.wing.z - place.z) < WING.HOLD_M * 3, 'nine kilometres in two minutes');
+  assert.ok(said(events).some(text => text.includes(place.name)));
+  for (let i = 0; i < 4; i++) addEnemy(state, flat, 'geran2', place.x + 6000 + i * 300, place.z, { up: 300, yaw: -Math.PI / 2 }).goalAsset = place.id;
+  run(state, flat, 420);
+  const got = state.wing.guarded[place.id];
+  assert.ok(got >= 1 && got <= 3, `its share of four: ${got}`);
+  orderWing(state, 'stay');
+  assert.equal(state.wing.post, null);
+  assert.deepEqual(state.wing.guarded, { [place.id]: got }, 'what it did there stays counted there');
+});
+
+test('an order while it rearms waits until it is done', () => {
+  const state = pair();
+  Object.assign(state.wing, { mode: 'pad', busyT: 0, baseId: state.bases[0].id });
+  orderWing(state, 'guard', state.assets[0].id);
+  assert.equal(state.wing.mode, 'pad');
+  run(state, flat, WING.REARM_S + 5);
+  assert.equal(state.wing.mode, 'cover');
+  assert.equal(state.wing.post.goal, state.assets[0].id);
 });
