@@ -36,7 +36,7 @@ function controlSees(state, map, ent) {
     const base = bases[i];
     if (base.closedUntil > state.t) continue;
     const range = Math.hypot(base.x - ent.x, base.z - ent.z);
-    if (range > RADAR.GROUND_CONTROL_RANGE_M) continue;
+    if (range > RADAR.GROUND_CONTROL_RANGE_M * state.radarShare) continue;
     if (range <= RADAR.HORIZON_M) return true;
     if (low < 0) low = ent.y - map.heightAt(ent.x, ent.z) < RADAR.LOW_BLIND_AGL_M ? 1 : 0;
     if (low === 0) return true;

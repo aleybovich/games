@@ -1,6 +1,6 @@
 // The frame: run the simulation (or move the replay), place the camera, bring every 3D object into step, draw.
 import { gfx, syncLights, renderFrame, pixelScale } from '../engine/gfx.js';
-import { env, setHour, setMood, stepEnv, writeEnv } from '../engine/env.js';
+import { env, setHour, setMood, setDark, stepEnv, writeEnv } from '../engine/env.js';
 import { updateShadows } from '../engine/shadow.js';
 import { updateTerrain } from '../engine/terrain.js';
 import { updateSky } from '../engine/sky.js';
@@ -10,6 +10,7 @@ import { dimLamps } from '../engine/models.js';
 import { stepSim, quiet } from '../model/sim.js';
 import { record, poseAt } from '../model/rewind.js';
 import { missionById } from '../model/missions.js';
+import { TOWNS } from '../model/places.js';
 import { game, flying } from './state.js';
 import { emit } from './bus.js';
 import { audio } from './audio.js';
@@ -91,7 +92,18 @@ function stepReplay(dt) {
 function skyNow() {
   const flown = game.mode !== 'title' && game.mode !== 'briefing' && game.sim;
   const mission = flown ? missionById(game.sim.mission.id) : null;
-  return mission ? mission.sky : TITLE_SKY;
+  return mission ? game.sim.mission.sky || mission.sky : TITLE_SKY;
+}
+
+const CITIES = TOWNS.filter(town => town.size === 3);
+/** The cities whose power plant is gone. */
+function darkCities(sim) {
+  const dark = [];
+  for (const asset of sim.assets || []) {
+    if (asset.kind !== 'power' || asset.hp > 0) continue;
+    dark.push(CITIES.reduce((a, b) => (Math.hypot(b.x - asset.x, b.z - asset.z) < Math.hypot(a.x - asset.x, a.z - asset.z) ? b : a)));
+  }
+  return dark;
 }
 
 function keepHour(sim, dt) {
@@ -103,6 +115,7 @@ function keepHour(sim, dt) {
   hourTimer = HOUR_REFRESH_S;
   hourShown = hour;
   setHour(hour);
+  setDark(darkCities(sim));
 }
 
 /**

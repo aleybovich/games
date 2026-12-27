@@ -15,6 +15,7 @@ import { game } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
 import { $, el, fill, fmt, fmtClock } from './dom.js';
 import { isMapOpen } from './map-ui.js';
+import { renderCampaign, campaignFacts, initCampaign } from './campaign-ui.js';
 import { helpBody, helpShown, helpHidden } from './help-ui.js';
 
 const CONFIRM_MS = 3500;             // how long "press again" waits
@@ -66,6 +67,7 @@ function refreshTitle() {
   const kills = career ? totalKills(career) : 0;
   const line = $('#tKills');
   line.hidden = !kills;
+  $('#tCampaign').textContent = game.campaign && !game.campaign.over ? `Campaign · night ${game.campaign.night}` : 'Campaign';
   if (kills) line.textContent = `${fmt(kills)} ${kills === 1 ? 'kill' : 'kills'} painted on the nose · ${fmt(career.sorties)} ${career.sorties === 1 ? 'sortie' : 'sorties'}`;
 }
 
@@ -274,6 +276,7 @@ const LOST_HELI = {
 };
 function endLine(result, reason) {
   const sim = game.sim;
+  if (result === 'won' && sim && sim.mission.night) return ['Home again', sim.leaks ? 'The sky is empty, but not everything was stopped.' : 'Nothing got through tonight.'];
   if (result === 'won') return ['Mission complete', 'Everything done, and home on the pad.'];
   if (reason === 'heli') return ['Helicopter lost', (sim && (solidLine(sim.heli, sim.assets) || LOST_HELI[sim.heli.cause])) || 'You were shot down.'];
   if (reason === 'fuel') return ['Out of fuel', 'The tanks ran dry away from a base.'];
@@ -312,6 +315,7 @@ function renderDebrief() {
   $('#dbTitle').textContent = title;
 
   const facts = [fact('Score', fmt(sim.score), true)];
+  if (mission.night) facts.push(...campaignFacts(sim));
   const kinds = Object.keys(sim.kills).filter(kind => sim.kills[kind] > 0).sort((a, b) => sim.kills[b] - sim.kills[a]);
   if (!kinds.length) facts.push(fact('Kills', 'none'));
   for (const kind of kinds) facts.push(fact(kindName(kind), '× ' + sim.kills[kind]));
@@ -330,6 +334,8 @@ function renderDebrief() {
   $('#dbRewind').classList.toggle('primary', !won && canRewind);
   $('#dbAgain').classList.toggle('primary', !won && !canRewind);
   $('#dbMissions').classList.toggle('primary', won);
+  $('#dbAgain').hidden = !!mission.night;
+  $('#dbMissions').textContent = mission.night ? 'Continue' : 'Missions';
 }
 
 /* ---------- the replay bar ---------- */
@@ -410,11 +416,14 @@ function refreshScreens() {
   if (!onGround) listOpen = false;
   if (mode === 'title') refreshTitle();
   if (onGround && listOpen) renderMissions();
-  if (mode === 'briefing' && !listOpen) renderBriefing(briefId || game.missionId);
+  const inCampaign = mode === 'briefing' && !listOpen && (briefId || game.missionId) === 'campaign';
+  if (mode === 'briefing' && !listOpen && !inCampaign) renderBriefing(briefId || game.missionId);
   if (mode === 'debrief' && !listOpen) renderDebrief();
   show('#title', mode === 'title' && !listOpen);
   show('#missions', onGround && listOpen);
-  show('#briefing', mode === 'briefing' && !listOpen);
+  show('#briefing', mode === 'briefing' && !listOpen && !inCampaign);
+  show('#campaign', inCampaign);
+  if (inCampaign) renderCampaign();
   show('#debrief', mode === 'debrief' && !listOpen);
   show('#replaybar', mode === 'replay');
   syncMenu();
@@ -438,7 +447,7 @@ export function menuBack() {
   else if (shownPage === 'pause') emit('cmd:resume');
   else if (mode === 'replay') leaveReplay();
   else if (listOpen) closeList();
-  else if (mode === 'briefing') emit('cmd:missions');
+  else if (mode === 'briefing') emit((briefId || game.missionId) === 'campaign' ? 'cmd:title' : 'cmd:missions');
   else return mode !== 'flight';
   return true;
 }
@@ -485,7 +494,9 @@ export function initMenu() {
   $('#dbRewind').textContent = `Rewind ${REWIND.SECONDS} s`;
   $('#dbRewind').addEventListener('click', () => emit('cmd:rewind'));
   $('#dbAgain').addEventListener('click', () => emit('cmd:restart'));
-  $('#dbMissions').addEventListener('click', () => emit('cmd:missions'));
+  $('#dbMissions').addEventListener('click', () => emit(game.missionId === 'campaign' ? 'cmd:campaign-next' : 'cmd:missions'));
+  $('#tCampaign').addEventListener('click', () => emit('cmd:brief', 'campaign'));
+  initCampaign();
   wireReplayBar();
 
   on('mode', next => {

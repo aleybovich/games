@@ -14,6 +14,7 @@ import { createMapData } from './model/mapdata.js';
 import { GRID_W, GRID_H } from './model/geo.js';
 import { TOWNS } from './model/places.js';
 import { loadCareer, loadSettings } from './model/career.js';
+import { loadCampaign } from './model/campaign.js';
 import { readyWorld } from './model/sim.js';
 import { game } from './game/state.js';
 import { on, msg } from './game/bus.js';
@@ -115,6 +116,7 @@ function rocketHint() {
 async function boot() {
   game.settings = loadSettings(storage, IS_TOUCH);
   game.career = loadCareer(storage);
+  game.campaign = loadCampaign(storage);
   try {
     initGfx($('#gl'));
     // how the picture starts, and with which scenery: decided (and written down) before anything is built

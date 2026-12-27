@@ -277,7 +277,7 @@ export const TOWN_FRAGMENT_BODY = /* glsl */`
     shine=win;
     // by night some windows have a light behind them: more in one building than in the next, warm, a few cold
     float litShare=clamp(uLook.y*lights*(0.5+1.2*own),0.0,0.95);
-    float lit=mix(step(1.0-litShare,h),litShare,melt)*NIGHT;
+    float lit=mix(step(1.0-litShare,h),litShare,melt)*NIGHT*powerAt(vWorld.xz);
     vec3 lamp=mix(vec3(1.0,0.58,0.26),vec3(1.0,0.80,0.52),h2);
     lamp=mix(lamp,vec3(0.66,0.80,1.0),step(0.90,h2));
     glow+=lamp*lit*win*uLook.z*(0.45+0.55*cellRand(id,seed+${(4 * SEEDS).toFixed(1)}));

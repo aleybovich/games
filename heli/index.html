@@ -56,7 +56,8 @@
     <h1>SHAHED<br>HUNTER</h1>
     <p class="lede">The drones come up the coast every night. One helicopter, a gun, four missiles and a real map to defend.</p>
     <div class="title-actions">
-      <button class="btn primary" id="tFly">Fly</button>
+      <button class="btn primary" id="tCampaign">Campaign</button>
+      <button class="btn" id="tFly">Missions</button>
       <button class="btn" id="tHow">How to fly</button>
       <button class="btn" id="tSettings">Settings</button>
       <button class="btn ghost" id="tInstall" hidden>Install app</button>
@@ -85,6 +86,20 @@
     <footer class="menu-foot">
       <button class="btn primary" id="brGo">Take off</button>
       <button class="btn" id="brBack">Back</button>
+    </footer>
+  </div>
+</div>
+
+<div id="campaign" class="overlay" hidden>
+  <div class="panel menu-panel wide">
+    <header class="menu-head">
+      <div><div class="eyebrow" id="cmEyebrow"></div><h2 id="cmTitle"></h2></div>
+    </header>
+    <div class="menu-scroll" id="cmBody"></div>
+    <footer class="menu-foot">
+      <button class="btn primary" id="cmFly">Take off</button>
+      <button class="btn" id="cmNew">Start over</button>
+      <button class="btn" id="cmBack">Back</button>
     </footer>
   </div>
 </div>

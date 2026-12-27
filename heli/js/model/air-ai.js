@@ -133,6 +133,15 @@ function strikeHome(state, map, ent, spec, solid = null) {
   state.events.push({ type: 'impact', asset: onMark ? ent.goalAsset : '', x: ent.x, y: ent.y, z: ent.z });
   // the houses it came down among burn, whatever it was sent for
   if (spec.warheadKg > 0) blastSolids(state, map, ent.x, ent.y, ent.z, ruinReachM(spec.warheadKg));
+  if (onMark && spec.warheadKg > 0 && spec.speedMs >= AIR.geran2.speedMs && ent.goalAsset.startsWith('base:')) {
+    // (the campaign's: a base that is hit is out of use for the rest of this night and the next)
+    const base = state.bases.find(one => one.id === ent.goalAsset.slice(5));
+    if (base && base.closedUntil < 1e8 && ent.kind !== 'lancet') {
+      base.closedUntil = 1e9;
+      state.leaks += 1;
+      state.events.push({ type: 'radio', from: 'control', urgent: true, text: 'Control: ' + base.name + ' is hit. It is closed.' });
+    }
+  }
   if (!asset || spec.warheadKg <= 0) return;
   hitAsset(state, asset.id, SOLID.HEAVY_HIT_HP, 'enemy', ent.x, ent.y, ent.z);
   state.leaks += 1;

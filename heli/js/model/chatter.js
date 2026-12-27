@@ -9,6 +9,7 @@ import { nextRandom } from './rng.js';
 const LINES = {
   hello: ['Two: holding over the base. Lift when you are ready, I will follow you.', 'Two: airborne and waiting. On your lead.', 'Two: I have you in sight on the pad. Ready when you are.'],
   joining: ['Two: beside you.', 'Two: with you.', 'Two: I am on your wing.'],
+  guard: ['Two: all quiet over {name}.', 'Two: still over {name}. I will see them coming.', 'Two: staying with {name}.'],
   returning: ['Two: coming back to you.', 'Two: turning back. I will form up on you.'],
   share: ['Two: the next ones are yours. I will cover you.', 'Two: I have had my share. Your turn, I am coming back to you.'],
   allyours: ['Two: that one is yours.', 'Two: all yours. Breaking away.', 'Two: you are on it. I will stay clear.'],
@@ -73,6 +74,10 @@ function wingNews(state) {
   if (!news) return;
   wing.news = null;
   const ent = state.ents.find(one => one.id === news.id);
+  if (wing.post && ['joining', 'share', 'back'].includes(news.what)) {
+    want(state, 'guard', 3, { name: wing.post.name });
+    return;
+  }
   if (news.what === 'kill') want(state, news.kind === 'gerbera' ? 'windecoy' : 'winkill', 5, { kind: short(news.kind), n: wing.kills });
   else if (news.what === 'taking') want(state, 'taking', 4, { kind: short(news.kind), km: ent ? kmTo(wing, ent) : 1 });
   else if (news.what === 'yours') want(state, 'yours', 4, { kind: short(news.kind) });
@@ -127,7 +132,8 @@ export function stepChatter(state, from, dt) {
   const near = second && lookRound(state);
   if (state.wing && !talk.hello && state.t > TALK.HELLO_S) {
     talk.hello = true;
-    if (state.wing.mode === 'hold') want(state, 'hello', 4);
+    if (state.wing.post) want(state, 'guard', 4, { name: state.wing.post.name });
+    else if (state.wing.mode === 'hold') want(state, 'hello', 4);
   }
   talk.quietT += dt;
   talk.idleT += near ? 0 : dt;

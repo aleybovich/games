@@ -52,6 +52,7 @@ const TRAIL_POINTS = 24, TRAIL_EVERY_S = 2.5;   // a minute of track behind ever
 const IDENTIFY_RANGE_M = 3000;           // closer than this the crew can tell a decoy from the real thing
 const STRUCK_FLASH_S = 9;
 const STEER_REFRESH_S = 1;               // how often the steering to a moving contact is worked out again
+const WING_CLEAR_PX = 13;                // on the scope the second helicopter's mark is never nearer to the player's
 const SCOPE_RANGES_M = [10000, 20000, 40000];
 const SCOPE_LABELS = ['10 km', '20 km', '40 km'];
 
@@ -1315,8 +1316,13 @@ export function paintScope(ctx, box, host, time, bare) {
   }
   ctx.textBaseline = 'alphabetic';
   if (world.wing) {
-    const dx = world.wing.x - heli.x, dz = world.wing.z - heli.z;
-    if (dx * dx + dz * dz < range * range) wingMark(ctx, cx + (dx * cos + dz * sin) * k, cy - (dx * sin - dz * cos) * k, world.wing.yaw - Math.atan2(sin, cos), 4);
+    // the second helicopter always shows: beside the player it would lie under the player's own mark, so it is moved
+    // clear of that, and beyond the range it stands on the rim, on the side it is on
+    const dx = world.wing.x - heli.x, dz = world.wing.z - heli.z, d = Math.hypot(dx, dz) || 1;
+    const out = Math.min(R - 6, Math.max(WING_CLEAR_PX, d * k)) / d;
+    ctx.globalAlpha = d > range ? 0.75 : 1;
+    wingMark(ctx, cx + (dx * cos + dz * sin) * out, cy - (dx * sin - dz * cos) * out, world.wing.yaw - Math.atan2(sin, cos), 5);
+    ctx.globalAlpha = 1;
   }
   // contacts
   const ents = world.ents;

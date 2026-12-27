@@ -39,6 +39,21 @@
 .brief-meta{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 10px}
 .brief-load{margin:12px 0 2px;padding:10px 12px;border:1px solid var(--line);border-radius:4px;font-family:var(--f-mono);font-size:12px;line-height:1.5;color:#c8dacb}
 
+/* the campaign's evening (js/ui/campaign-ui.js) */
+.camp-chart{display:block;width:100%;margin:10px 0 12px;border:1px solid var(--line);border-radius:4px;background:#0a1a28}
+.camp-last{margin:2px 0 12px;padding:10px 12px;border-left:3px solid var(--hud);background:rgba(4,10,7,.45)}
+.camp-last h3,#cmBody h3{margin:0 0 4px;font-size:14px;font-weight:600;letter-spacing:.05em;color:var(--hud)}
+.camp-last p{margin:0;font-size:14px;line-height:1.5;color:#c8dacb}
+.pick-row{margin:16px 0 0}
+.pick-row .fine{margin:0 0 8px;text-align:left}
+.picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.pick{display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:46px;padding:8px 12px;text-align:left;background:rgba(4,10,7,.5);border:1px solid var(--line);border-radius:4px;color:var(--ink);font-size:14px}
+.pick b{font-weight:600}
+.pick span{font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.pick.on{background:rgba(141,255,154,.18);border-color:var(--hud)}
+#cmBody .facts{margin-top:14px}
+#cmBody .fact .bad{color:var(--amber,#ffc04d)}
+
 /* How to fly (js/ui/help-ui.js): four pages of large pictures, each painted on a canvas by the flight screen's own
    painter, with a numbered note for every number on the picture. On a phone the sheet has the whole screen and a
    picture runs from edge to edge; on a wide window a close-up stands beside its notes. */

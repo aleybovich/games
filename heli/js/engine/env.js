@@ -3,7 +3,7 @@ import { THREE } from './three.js';
 import { clamp, lerp, smoothstep } from '../model/rng.js';
 import { DEFAULT_MOOD, moodOf } from './moods.js';
 
-export const ENV_SLOTS = 12;
+export const ENV_SLOTS = 14;
 /** One Float32Array shared by reference with every material, built-in ones included: write it, all of them see it. */
 export const envBlock = new Float32Array(ENV_SLOTS * 4);
 
@@ -183,6 +183,16 @@ export function writeEnv(eye) {
   b[44] = env.mistDensity; b[45] = env.mistFalloff; b[46] = env.cloudFog; b[47] = 1 - env.overcast;
 }
 
+const DARK_R_M = 11000, NOWHERE = 1e6;
+/** The cities without power, three at most: [{ x, z }]. Their windows and street lamps are out for DARK_R_M round. */
+export function setDark(cities) {
+  for (let i = 0; i < 3; i++) {
+    envBlock[48 + i * 2] = cities[i] ? cities[i].x : NOWHERE;
+    envBlock[49 + i * 2] = cities[i] ? cities[i].z : NOWHERE;
+  }
+  envBlock[54] = cities.length ? DARK_R_M : 0;
+}
+
 export function stepEnv(dt) {
   env.time += dt;
   env.cloudShift.x += dt * 9;
@@ -216,6 +226,13 @@ uniform vec4 uEnv[${ENV_SLOTS}];
 #define CLOUD_FOG uEnv[11].z
 #define SUN_SHOWS uEnv[11].w
 #define CLOUD_FOG_REACH 1500.0
+// 1 where there is power, nearly nothing in a city that has none (setDark)
+float powerAt(vec2 p){
+  float r=uEnv[13].z;
+  if(r<=0.0)return 1.0;
+  float d=min(min(distance(p,uEnv[12].xy),distance(p,uEnv[12].zw)),distance(p,uEnv[13].xy));
+  return mix(0.03,1.0,smoothstep(r*0.8,r,d));
+}
 vec3 skyBase(vec3 d){
   float h=clamp(d.y,0.0,1.0);
   vec3 c=mix(SKY_HORIZON,SKY_ZENITH,1.0-exp(-h*3.4));

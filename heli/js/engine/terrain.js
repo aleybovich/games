@@ -487,7 +487,7 @@ void main(){
   // crowns shade one another: a wood is darker than a field under the same sun
   float canopyShade=mix(1.0,0.62+0.38*n4.a,wood*(1.0-paved));
   vec3 light=SUN_COL*nl*landSun*canopyShade+AMB_SKY*(0.55+0.45*N.y)+AMB_GROUND;
-  col=land*light+lamps;
+  col=land*light+lamps*powerAt(vWorld.xz);
   }
 
   // ---- water (water.js)

@@ -14,17 +14,19 @@ const TURN = Math.PI * 2;
 /**
  * mode: 'hold' over the base until the player lifts off | 'hunt' | 'cover' beside the player | 'home' to rearm |
  * 'pad' standing there. targetId: the drone it is on, or 0. busyT: seconds in this mode. kills: its own.
+ * post: { x, z, most, name } where it was sent alone for the night (the campaign), or null: it guards that place,
+ * goes nowhere else but to rearm, and stops at most so many.
  * news: what it has just done, for chatter.js: { what, kind, id } or null.
  */
-export function newWing(state, map) {
-  const heli = state.heli, up = !heli.landed, aside = up ? WING.ASIDE_M : WING.HOLD_M;
+export function newWing(state, map, post = null) {
+  const heli = post || state.heli, up = !post && !heli.landed, aside = up ? WING.ASIDE_M : WING.HOLD_M;
   const x = heli.x + (up ? Math.cos(heli.yaw) : 1) * aside, z = heli.z + (up ? Math.sin(heli.yaw) * aside : 0);
   const y = Math.max(map.heightAt(x, z) + WING.FLOOR_M, up ? heli.y + WING.OVER_M : -Infinity);
   const yaw = up ? heli.yaw : Math.PI, speed = up ? heli.speed : WING.HOLD_MS;
   return {
     x, y, z, yaw, pitch: 0, roll: 0, speed, vs: 0, vx: Math.sin(yaw) * speed, vz: -Math.cos(yaw) * speed, rotor: 1, turretYaw: 0, turretPitch: 0,
-    mode: up ? 'cover' : 'hold', busyT: 0, lookT: 0, floorT: 0, floor: y, targetId: 0, seenT: 0, gun: WING.ROUNDS, gunCd: 0, burstT: 0, baseId: '',
-    kills: 0, news: null, seed: (state.seed * 31 + 77) | 0,
+    mode: up || post ? 'cover' : 'hold', busyT: 0, lookT: 0, floorT: 0, floor: y, targetId: 0, seenT: 0, gun: WING.ROUNDS, gunCd: 0, burstT: 0, baseId: '',
+    post, kills: 0, news: null, seed: (state.seed * 31 + 77) | 0,
   };
 }
 const byId = (state, id) => state.ents.find(ent => ent.id === id);
@@ -41,6 +43,7 @@ const huntable = ent => ent.alive && ent.seen && ent.cls === 'air' && ent.side =
   && AIR[ent.kind].speedMs <= WING.FASTEST_PREY_MS && ent.y < WING.HIGHEST_PREY_M;
 /** It takes its share and no more: at most WING.LEAD kills ahead of the player, whose fight this is. */
 function hadItsShare(state, wing) {
+  if (wing.post) return wing.kills >= wing.post.most;
   let own = 0;
   for (const kind of Object.keys(state.kills)) if (AIR[kind]) own += state.kills[kind];
   return wing.kills >= own + WING.LEAD;
@@ -55,6 +58,7 @@ function choose(state, wing) {
     const away = Math.hypot(ent.x - wing.x, ent.z - wing.z), fromPlayer = Math.hypot(ent.x - heli.x, ent.z - heli.z);
     if (ent === marked && !heli.landed && fromPlayer < WING.YIELD_M) continue;
     let cost = away;
+    if (wing.post && Math.hypot(ent.x - wing.post.x, ent.z - wing.post.z) > WING.POST_M) continue;
     if (!heli.landed && fromPlayer < WING.PLAYERS_M) cost += WING.PLAYERS_COST_M * (1 - fromPlayer / WING.PLAYERS_M);
     if (marked && marked.group && marked.group === ent.group) cost += WING.SAME_GROUP_COST_M;
     if (cost < least) { least = cost; best = ent; }
@@ -131,6 +135,7 @@ function circle(state, map, wing, x, z, dt) {
 }
 function formation(state, map, wing, dt) {
   const heli = state.heli;
+  if (wing.post) { circle(state, map, wing, wing.post.x, wing.post.z, dt); return; }
   if (!heli.alive || heli.landed || Math.abs(heli.speed) < WING.SLOWEST_MS) { circle(state, map, wing, heli.x, heli.z, dt); return; }
   const sin = Math.sin(heli.yaw), cos = Math.cos(heli.yaw);
   const px = heli.x + cos * WING.ASIDE_M - sin * WING.BEHIND_M, pz = heli.z + sin * WING.ASIDE_M + cos * WING.BEHIND_M;
@@ -216,14 +221,14 @@ export function stepWing(state, map, dt) {
   if (!wing) return;
   wing.busyT += dt;
   const heli = state.heli, over = state.mission && state.mission.result;
-  if (wing.mode === 'hold') {
+  if (wing.mode === 'hold' && !wing.post) {
     circle(state, map, wing, heli.x, heli.z, dt);
     if (!heli.landed && heli.agl > WING.PLAYER_UP_M) change(wing, 'cover', 'joining');
     return;
   }
   if (wing.mode === 'home' || wing.mode === 'pad') { rearm(state, map, wing, dt); return; }
   // the player went back to the pad without having fired: nobody starts without the player
-  if (heli.landed && state.firstShotT < 0 && !over) {
+  if (!wing.post && heli.landed && state.firstShotT < 0 && !over) {
     wing.targetId = 0;
     wing.mode = 'hold';
     return;

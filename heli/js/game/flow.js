@@ -8,6 +8,7 @@ import { clearTape, cutTape, easeIn } from './loop.js';
 import { setPreference } from './quality.js';
 import { createSim, readySortie, quiet } from '../model/sim.js';
 import { createHistory, span, restore, poseAt } from '../model/rewind.js';
+import { newCampaign, nightOf, applyNight, saveCampaign } from '../model/campaign.js';
 import { recordSortie, saveCareer, saveSettings } from '../model/career.js';
 import { AIR, GROUND } from '../model/config.js';
 import { game } from './state.js';
@@ -48,12 +49,22 @@ function leaveMap() {
   if (isMapOpen()) closeMap();
 }
 
+/* ---------- the campaign ---------- */
+/** The night to come, as it stands with what is chosen; none when the campaign is over. */
+function readyNight() {
+  if (!game.campaign) {
+    game.campaign = newCampaign((Math.random() * 1e9) | 0);
+    saveCampaign(storage, game.campaign);
+  }
+  game.night = game.campaign.over ? null : nightOf(game.campaign);
+}
+
 /* ---------- a sortie ---------- */
 function start(missionId) {
   leaveMap();
   const { threats, fuel, aim } = game.settings;
   game.missionId = missionId;
-  game.sim = createSim(game.map, missionId, { seed: (Math.random() * 1e9) | 0, threats, fuel, aim, ready: false });
+  game.sim = createSim(game.map, missionId, { seed: (Math.random() * 1e9) | 0, threats, fuel, aim, ready: false, night: missionId === 'campaign' ? game.night : null });
   readying = missionId;
   game.history = createHistory();
   game.nav = null;
@@ -90,12 +101,20 @@ function bookSortie(result) {
   recordSortie(game.career, game.missionId, result === 'won' || game.missionId === 'long-night', game.sim.score, game.sim.kills);
   saveCareer(storage, game.career);
 }
+/**
+ * The night just flown goes into the save at once, so that a page closed at the debrief does not lose it; the campaign
+ * in hand waits for Continue, and is written back when a rewind takes the night up again.
+ */
+function keepNight() {
+  if (game.missionId !== 'campaign' || !game.campaign) return;
+  saveCampaign(storage, applyNight(JSON.parse(JSON.stringify(game.campaign)), game.sim));
+}
 /** Works on the ground of the mission that is being briefed or has just started, for a few milliseconds. */
 function readyGround() {
   if (!readying || !game.map || (game.mode !== 'briefing' && game.mode !== 'flight')) return;
   const until = performance.now() + (game.mode === 'briefing' ? READY_BRIEFING_MS : READY_FLIGHT_MS);
   do {
-    if (readySortie(game.map, readying, 1) === 0) { readying = ''; return; }
+    if (readySortie(game.map, readying, 1, readying === 'campaign' ? game.night : null) === 0) { readying = ''; return; }
   } while (performance.now() < until);
 }
 /**
@@ -109,6 +128,7 @@ export function updateFlow(dt) {
   if (endTimer > 0) return;
   endTimer = -1;
   leaveMap();
+  keepNight();
   setMode('debrief');
 }
 
@@ -149,6 +169,7 @@ function takeOver() {
     game.career = JSON.parse(careerBefore);
     careerBefore = null;
     saveCareer(storage, game.career);
+    if (game.missionId === 'campaign' && game.campaign) saveCampaign(storage, game.campaign);
   }
   endTimer = -1;
   cleanStage();
@@ -237,13 +258,33 @@ function onEvent(event) {
 export function initFlow() {
   on('cmd:brief', id => {
     game.missionId = id;
-    readying = id;
+    if (id === 'campaign') readyNight();
+    readying = id === 'campaign' && !game.night ? '' : id;
     if (game.mode !== 'briefing') {
       cleanStage();
       setMode('briefing');
     }
   });
   on('cmd:start', start);
+  on('cmd:campaign-new', () => {
+    game.campaign = newCampaign((Math.random() * 1e9) | 0);
+    saveCampaign(storage, game.campaign);
+    emit('cmd:brief', 'campaign');
+  });
+  on('cmd:campaign-choose', (key, value) => {
+    game.campaign[key] = value;
+    saveCampaign(storage, game.campaign);
+    emit('cmd:brief', 'campaign');
+  });
+  on('cmd:campaign-next', () => {
+    // the night counts from here on: until now it could still be rewound
+    if (!game.sim || !game.sim.mission.night || !game.sim.mission.result) return;
+    applyNight(game.campaign, game.sim);
+    saveCampaign(storage, game.campaign);
+    game.sim = null;
+    game.history = null;
+    emit('cmd:brief', 'campaign');
+  });
   on('cmd:restart', () => start(game.missionId));
   on('cmd:title', toTitle);
   on('cmd:pause', () => { if (game.mode === 'flight') setPaused(true); });

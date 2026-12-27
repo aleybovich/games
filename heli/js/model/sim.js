@@ -37,7 +37,7 @@ function firstLeg(state) {
 }
 /**
  * A new sortie. options: { seed, threats 'off' | 'easy' | 'real', fuel 'off' | 'game' | 'real', aim 'full' | 'light' }
- * (the settings). The helicopter stands on the mission's base, rotor turning, ready to lift.
+ * (the settings), and `night` for a night of the campaign. The helicopter stands on the mission's base, rotor turning, ready to lift.
  *
  * The ground the sortie starts over is worked out here, before the first step (tens of milliseconds, up to a
  * couple of hundred, the first time a mission is started). A caller with a picture to keep moving has it worked
@@ -61,7 +61,9 @@ export function createSim(map, missionId, options = {}) {
     state.assets.push({ id: asset.id, name: asset.name, kind: asset.kind, x: asset.x, y: map.heightAt(asset.x, asset.z), z: asset.z, hp: asset.hp, maxHp: asset.hp, by: '', wear: 0, ownT: -1e9 });
   }
   const heli = state.heli;
-  const home = baseById(state, mission.baseId);
+  const night = options.night || null;               // a night of the campaign (model/campaign.js nightOf)
+  if (night) state.hour = night.hour;
+  const home = baseById(state, night ? night.baseId : mission.baseId);
   heli.x = home.x;
   heli.z = home.z;
   heli.y = home.y + HELI.GEAR_HEIGHT_M;
@@ -72,14 +74,18 @@ export function createSim(map, missionId, options = {}) {
   const up = startsUpM(missionId);
   if (up) Object.assign(heli, { y: heli.y + up, agl: up, landed: false, baseId: null, speed: HELI.CRUISE_SPEED_MS * 0.8 });
   heli.autoTarget = state.options.aim === 'full';
-  setupMission(state, map, missionId);
-  if (hasWing(missionId)) state.wing = newWing(state, map);
+  if (night) {
+    heli.aam = Math.min(heli.aam, night.stock);
+    state.store = night.stock - heli.aam;
+  }
+  setupMission(state, map, missionId, night ? JSON.parse(JSON.stringify(night)) : null);
+  if (hasWing(missionId)) state.wing = newWing(state, map, night && night.post);
   state.talk = newTalk(state.seed);
   sweepAll(state, map);
   // the world of solid things is made, and the ground round the pad and along the first of the way out, and the
   // list of what stands taller than roofs, worked out before the first step is flown
   const world = worldOf(map), lead = firstLeg(state);
-  legs.set(missionId, { x: heli.x, z: heli.z, ax: lead.x, az: lead.z });
+  legs.set(legName(missionId, night), { x: heli.x, z: heli.z, ax: lead.x, az: lead.z });
   if (options.ready !== false) world.prepare(heli.x, heli.z, lead.x, lead.z);
   world.near(state, heli.x, heli.z, 100, [], true);
   world.tall();
@@ -94,6 +100,7 @@ export function readyWorld(map) {
   worldOf(map).tall();
 }
 
+const legName = (missionId, night) => (night ? missionId + ':' + night.baseId : missionId);
 const legs = new Map();               // where each mission starts and first leads, as its last sortie had it
 /**
  * Works out some of the ground a sortie of this mission starts over (round its pad and along the first of the way
@@ -102,12 +109,13 @@ const legs = new Map();               // where each mission starts and first lea
  * for a mission makes a sortie and throws it away, to learn where it starts and leads (and to have the world, the
  * pad and the units' own ground worked out). Changes no answer of the world's.
  */
-export function readySortie(map, missionId, pieces = Infinity) {
-  if (!legs.has(missionId)) {
-    createSim(map, missionId, { ready: false });
+export function readySortie(map, missionId, pieces = Infinity, night = null) {
+  const name = legName(missionId, night);
+  if (!legs.has(name)) {
+    createSim(map, missionId, { ready: false, night });
     return 1;
   }
-  const leg = legs.get(missionId);
+  const leg = legs.get(name);
   return worldOf(map).prepare(leg.x, leg.z, leg.ax, leg.az, pieces);
 }
 

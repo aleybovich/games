@@ -59,6 +59,8 @@ heli/
     missions.js            the missions: who comes from where, objectives, win and loss, the hour and the weather
     rewind.js              the last 30 seconds: snapshots, replay poses, going back
     career.js              the save and the settings
+    campaign.js            the ten nights: what each is made of (planNight), what the simulation gets (nightOf ->
+                           options.night -> state.mission.night), what a flown night leaves behind (applyNight)
     quality-levels.js      the ten levels of the picture, what each sets, and how a device starts: which level, which scenery
     governor.js            when the picture gets lighter or heavier: frame times in, a level out
     install.js             an iPhone's steps for adding the game to the Home Screen

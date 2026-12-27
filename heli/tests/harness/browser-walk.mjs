@@ -208,6 +208,37 @@ try {
   await press(named('#mnFoot', 'Press again to quit'));
   assert.equal(await mode(), 'title');
   await shot('title-again');
+
+  // the campaign: choose, fly, be done with the night, and the next evening remembers it
+  await press('#tCampaign');
+  assert.ok(await shown('#campaign'));
+  await shot('campaign-evening');
+  await press(page.locator('#cmBody .pick:not(.on)').first());
+  const chosen = await page.evaluate(() => globalThis.ShahedHunter.game.campaign.base);
+  await press('#cmFly');
+  assert.equal(await mode(), 'flight');
+  assert.equal(await page.evaluate(() => globalThis.ShahedHunter.game.sim.heli.baseId), chosen, 'from the base that was chosen');
+  await frames(6);
+  await shot('campaign-night');
+  await page.evaluate(() => {
+    const { sim } = globalThis.ShahedHunter.game;
+    sim.assets[0].hp = 1;
+    sim.mission.spawnIndex = sim.mission.night.groups.length;
+    sim.ents.length = 0;
+    sim.firstShotT = sim.t;
+  });
+  await frames(400);
+  assert.equal(await mode(), 'debrief');
+  await shot('campaign-debrief');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('shahedhunter.campaign.v1')).night), 2, 'the night is in the save already');
+  await press('#dbMissions');
+  assert.ok(await shown('#campaign'));
+  const now = await page.evaluate(() => globalThis.ShahedHunter.game.campaign);
+  assert.equal(now.night, 2);
+  assert.equal(now.places['odesa-port'], 1, 'what was hit stays hit');
+  await shot('campaign-next-evening');
+  await press('#cmBack');
+  assert.equal(await mode(), 'title');
 } finally {
   await game.close();
 }

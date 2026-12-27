@@ -198,13 +198,18 @@ function stepFalling(state, map, dt) {
 
 // ---- standing on the ground -------------------------------------------------------------------------------------
 
-function loadIsFull(heli) {
-  return heli.gun >= LOAD.GUN_ROUNDS && heli.aam >= LOAD.AAM && heli.atgm >= LOAD.ATGM
+/** The R-60 it can be given: all of them, or in the campaign what the store still has. */
+const fullAam = state => (state.store === null ? LOAD.AAM : Math.min(LOAD.AAM, state.heli.aam + state.store));
+function loadIsFull(state) {
+  const heli = state.heli;
+  return heli.gun >= LOAD.GUN_ROUNDS && heli.aam >= fullAam(state) && heli.atgm >= LOAD.ATGM
     && heli.rockets >= LOAD.ROCKETS && heli.flares >= LOAD.FLARES;
 }
-function rearm(heli) {
+function rearm(state) {
+  const heli = state.heli, aam = fullAam(state);
+  if (state.store !== null) state.store -= aam - heli.aam;
   heli.gun = LOAD.GUN_ROUNDS;
-  heli.aam = LOAD.AAM;
+  heli.aam = aam;
   heli.atgm = LOAD.ATGM;
   heli.rockets = LOAD.ROCKETS;
   heli.flares = LOAD.FLARES;
@@ -227,7 +232,7 @@ function stepService(state, dt) {
   }
   heli.stillT += dt;
   if (heli.stillT < FLIGHT.STILL_BEFORE_SERVICE_S) return;
-  const fuelFull = heli.fuelL >= HELI.FUEL_L, whole = heli.hp >= HELI.HP, armed = loadIsFull(heli);
+  const fuelFull = heli.fuelL >= HELI.FUEL_L, whole = heli.hp >= HELI.HP, armed = loadIsFull(state);
   if (!heli.serviceOn) {
     if (fuelFull && whole && armed) return;
     heli.serviceOn = true;
@@ -240,9 +245,9 @@ function stepService(state, dt) {
   heli.fuelWarned = false;
   if (!armed) {
     heli.rearmT += dt;
-    if (heli.rearmT >= BASE.REARM_S) rearm(heli);
+    if (heli.rearmT >= BASE.REARM_S) rearm(state);
   }
-  const rearmShare = loadIsFull(heli) ? 1 : heli.rearmT / BASE.REARM_S;
+  const rearmShare = loadIsFull(state) ? 1 : heli.rearmT / BASE.REARM_S;
   heli.service = Math.min(rearmShare, heli.fuelL / HELI.FUEL_L, heli.hp / HELI.HP);
   if (heli.service < 1) return;
   heli.serviceOn = false;

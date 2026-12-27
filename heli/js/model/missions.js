@@ -96,7 +96,12 @@ export const MISSIONS = [
     ],
   },
 ];
-export const missionById = id => MISSIONS.find(mission => mission.id === id) || null;
+/** The campaign's nights (model/campaign.js) are flown by one script of their own; the sortie's `night` says the rest. */
+export const CAMPAIGN_MISSION = {
+  id: 'campaign', title: 'Campaign', hour: 23, sky: 'moonlit', baseId: 'kulbakino', threatsNeeded: false,
+  summary: 'Ten nights, and what is lost stays lost.', briefing: [],
+};
+export const missionById = id => (id === 'campaign' ? CAMPAIGN_MISSION : MISSIONS.find(mission => mission.id === id) || null);
 
 // ---- placing things ---------------------------------------------------------------------------------------------
 
@@ -309,7 +314,16 @@ function assetsLost(state) {
   for (let i = 0; i < state.assets.length; i++) if (state.assets[i].hp <= 0) lost += 1;
   return lost;
 }
-const wavesSpent = (state, script) => state.mission.spawnIndex >= script.waves.length;
+/** How many waves there are and when each comes: the script's, or a campaign night's own groups. */
+const waveCount = (state, script) => (state.mission.night ? state.mission.night.groups.length : script.waves.length);
+function waveTime(state, script, index) {
+  const { night, pace } = state.mission;
+  if (!night) return script.waves[index].at * pace;
+  let at = 0;
+  for (let i = 0; i <= index; i++) at += night.groups[i].gapS;
+  return at * pace;
+}
+const wavesSpent = (state, script) => state.mission.spawnIndex >= waveCount(state, script);
 
 /** Objective 0 of a mission against drones: done when the last is gone, failed when more got through than were shot down. */
 function stopRaiders(state, script) {
@@ -590,7 +604,40 @@ const longNight = {
   },
 };
 
+/** A night of the campaign: nothing that is hit ends the sortie, only the helicopter lost or the sky empty and home. */
+const campaign = {
+  wing: true,
+  defended: [],
+  objectives: ['Stop the drones'],
+  setup(state) {
+    const { night } = state.mission;
+    state.mission.sky = night.sky;
+    state.mission.objectives[0].text = 'Stop tonight\'s ' + night.groups.reduce((sum, group) => sum + group.kinds.length, 0);
+    state.mission.defended = [...new Set(night.groups.map(group => group.goal).filter(goal => !goal.startsWith('base:')))];
+    for (const asset of state.assets) {
+      asset.hp = night.places[asset.id];
+      asset.maxHp = night.placeHp;
+    }
+    for (const base of state.bases) if (base.id === night.closed) base.closedUntil = 1e9;
+    state.radarShare = night.radar;
+  },
+  waves: [],
+  step(state) {
+    setObjective(state, 0, wavesSpent(state, campaign) && countAlive(state, isRaider) === 0, false);
+  },
+};
+/** The way in for a group: up the river to Mykolaiv from the sea, straight in for the rest. */
+function nightWave(state, map, group) {
+  const goal = goalPoint(state, group.goal), river = group.goal === 'mykolaiv-port' || group.goal === 'varvarivskyi-bridge';
+  const jets = group.kinds.includes('geran3');
+  spawnWave(state, map, {
+    ...group, from: ENTRIES[group.from], via: river && group.from.startsWith('sea') && !jets ? [ESTUARY, ...BUH] : [], altM: jets ? JETS_ALT_M : null,
+  });
+  if (group.goal.startsWith('base:')) radio(state, 'Control: that group is coming for ' + goal.name + '.');
+}
+
 const SCRIPTS = {
+  campaign,
   'first-watch': firstWatch, spotter, 'odesa-night': odesaNight, jets,
   'delta-boats': deltaBoats, kinburn, convoy, 'long-night': longNight,
 };
@@ -599,7 +646,7 @@ const LAND_TEXT = 'Land at any open base to end the sortie';
 // ---- setting up and running -------------------------------------------------------------------------------------
 
 /** Fills state.mission and places what the mission starts with. The bases and assets must already be in the state. */
-export function setupMission(state, map, id) {
+export function setupMission(state, map, id, night = null) {
   const script = SCRIPTS[id];
   if (!script) throw new Error('No such mission: ' + id);
   const texts = script.endless ? script.objectives : [...script.objectives, LAND_TEXT];
@@ -609,6 +656,7 @@ export function setupMission(state, map, id) {
     defended: [...script.defended], flags: {}, pace: between(state, VARY.SOONER, VARY.LATER),
     sooner: 0,                         // by so many seconds the waves come before their time (hurry)
   };
+  if (night) state.mission.night = night;
   if (script.setup) script.setup(state, map);
 }
 /** The missions flown with a second helicopter: those against drones. */
@@ -622,14 +670,15 @@ function hurry(state, script) {
   if (countAlive(state, isRaider) > 0) return;
   flags.met = false;
   if (script.endless) flags.nextT = Math.min(flags.nextT, mission.t + HURRY.NEXT_S);
-  else if (mission.spawnIndex < script.waves.length) {
-    mission.sooner = Math.max(mission.sooner, script.waves[mission.spawnIndex].at * mission.pace - mission.t - HURRY.NEXT_S);
+  else if (mission.spawnIndex < waveCount(state, script)) {
+    mission.sooner = Math.max(mission.sooner, waveTime(state, script, mission.spawnIndex) - mission.t - HURRY.NEXT_S);
   }
 }
 function runWaves(state, map, script) {
   const mission = state.mission;
-  while (mission.spawnIndex < script.waves.length && script.waves[mission.spawnIndex].at * mission.pace <= mission.t + mission.sooner) {
-    script.waves[mission.spawnIndex].run(state, map);
+  while (mission.spawnIndex < waveCount(state, script) && waveTime(state, script, mission.spawnIndex) <= mission.t + mission.sooner) {
+    if (mission.night) nightWave(state, map, mission.night.groups[mission.spawnIndex]);
+    else script.waves[mission.spawnIndex].run(state, map);
     mission.spawnIndex += 1;
   }
 }
@@ -644,6 +693,7 @@ function commonLoss(state) {
     endMission(state, 'lost', 'fuel');
     return true;
   }
+  if (mission.night) return false;
   for (let i = 0; i < state.assets.length; i++) {
     const asset = state.assets[i];
     if (asset.hp > 0 || !mission.defended.includes(asset.id)) continue;

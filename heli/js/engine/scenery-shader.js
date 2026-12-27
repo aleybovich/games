@@ -282,7 +282,7 @@ void main(){
     base=mix(base,vec3(0.17,0.16,0.13)*vExtra.x+base*(1.0-vExtra.x),step(0.74,h2)*0.55*vExtra.y);
     shine=vExtra.x*vExtra.y;
     float litShare=clamp(uLook.y*uParts.x*(0.5+1.2*own),0.0,0.95);
-    float lit=step(1.0-litShare,h)*NIGHT*vExtra.x*vExtra.y;
+    float lit=step(1.0-litShare,h)*NIGHT*powerAt(vWorld.xz)*vExtra.x*vExtra.y;
     vec3 lamp=mix(vec3(1.0,0.58,0.26),vec3(1.0,0.80,0.52),h2);
     lamp=mix(lamp,vec3(0.66,0.80,1.0),step(0.90,h2));
     glow=lamp*lit*uLook.z*(0.45+0.55*cellRand(vRoom.xy,seed+${(4 * SEEDS).toFixed(1)}));
