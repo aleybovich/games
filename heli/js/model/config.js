@@ -185,6 +185,15 @@ export const FLIGHT = {
 };
 
 /** 'land': the automatic approach to the nearest open pad. */
+export const AUTOPILOT = {
+  CANCEL_STICK: 0.2,             // any push of the stick bigger than this takes the helicopter back
+  THERE_M: 2000, CONTACT_M: 2500,                // here it gives the controls back: at the point, near the drone
+  LEVEL_M: 7000,                 // from here on it goes to the drone's height
+  CRUISE_AGL_M: 180, HIGH_AGL_M: 700, LOWEST_M: 70, OVER_M: 40,
+  LOOK_S: 0.5, LOOK_AHEAD_M: 1100, LOOK_R_M: 90, LOOK_STEP_S: 4,
+  TURN_MS: 45, CLIMB_MS: 25, CLIMB_FIRST_M: 30,
+  LOST_S: 25,                    // a drone the radar has lost is flown for this long yet
+};
 export const AUTOLAND = {
   RANGE_M: 2500,
   CANCEL_STICK: 0.25,            // any input bigger than this takes the helicopter back

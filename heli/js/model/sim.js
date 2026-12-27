@@ -13,6 +13,7 @@ import { stepWeapons, stepShots, stepWrecks, entityById, rocketImpactPoint, warh
 import { stepAir } from './air-ai.js';
 import { stepGround, isAirDefence, defenceRangeM } from './ground-ai.js';
 import { newWing, stepWing } from './wingman.js';
+import { meetOnRoute, straightMeet } from './autopilot.js';
 import { newTalk, stepChatter } from './chatter.js';
 import { stepRadar, sweepAll, bearingDeg, altitudeBand } from './radar.js';
 import { MISSIONS, missionById, setupMission, stepMission, hasWing, startsUpM } from './missions.js';
@@ -161,25 +162,9 @@ export function threatRings(state) {
  * cruise speed (or faster if it already is). ok is false when it cannot be caught: then the point is where the
  * contact will be in half a minute.
  */
-export function interceptPoint(heli, ent) {
-  const speed = Math.max(Math.abs(heli.speed), HELI.CRUISE_SPEED_MS);
-  const rx = ent.x - heli.x, rz = ent.z - heli.z;
-  const a = ent.vx * ent.vx + ent.vz * ent.vz - speed * speed;
-  const b = 2 * (rx * ent.vx + rz * ent.vz);
-  const c = rx * rx + rz * rz;
-  let t = -1;
-  if (Math.abs(a) < 1e-6) {
-    t = b < 0 ? -c / b : -1;
-  } else {
-    const root = b * b - 4 * a * c;
-    if (root >= 0) {
-      const first = (-b - Math.sqrt(root)) / (2 * a), second = (-b + Math.sqrt(root)) / (2 * a);
-      t = first > 0 && second > 0 ? Math.min(first, second) : Math.max(first, second);
-    }
-  }
-  const ok = t > 0;
-  if (!ok) t = 30;
-  return { x: ent.x + ent.vx * t, z: ent.z + ent.vz * t, t, ok };
+export function interceptPoint(heli, ent, state = null) {
+  const onRoute = state && meetOnRoute(state, ent, HELI.MAX_SPEED_MS);
+  return onRoute || straightMeet(heli, ent, Math.max(Math.abs(heli.speed), HELI.CRUISE_SPEED_MS));
 }
 
 /**

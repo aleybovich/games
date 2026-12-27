@@ -1,0 +1,120 @@
+// Flying there by itself: what "Fly there" on the map starts. The helicopter turns for a point, or for where it will
+// meet a drone, keeps clear of everything on the way, and gives the controls back when it is there. Moving the stick
+// takes them back at once; climbing, firing and the rest are the player's all along. Pure: heli.auto is plain data.
+import { AUTOPILOT, HELI } from './config.js';
+import { clamp, angleDelta, lerp } from './rng.js';
+import { headingOf } from './weapons.js';
+import { worldOf } from './world.js';
+
+const goalOf = (state, ent) => (ent.goalAsset.startsWith('base:') ? state.bases.find(base => base.id === ent.goalAsset.slice(5)) : state.assets.find(asset => asset.id === ent.goalAsset));
+
+/**
+ * Where a helicopter at `speedMs` meets an aircraft that flies its route to its goal: { x, z, t, ok, late }. late: it
+ * is at its goal before that; then x, z is the goal and t the seconds it still needs to it. Null for one whose way is
+ * not known (a patrol, one without a goal): that one is only known by its course.
+ */
+export function meetOnRoute(state, ent, speedMs) {
+  const goal = ent.goalAsset && !ent.loop ? goalOf(state, ent) : null;
+  if (!goal) return null;
+  const { heli } = state, pace = Math.max(1, ent.speed || Math.hypot(ent.vx, ent.vz));
+  const line = [...ent.route.slice(ent.ai.wp || 0, -1), goal];
+  let x = ent.x, z = ent.z, t = 0;
+  for (const point of line) {
+    const legM = Math.hypot(point.x - x, point.z - z), legS = legM / pace, steps = Math.max(1, Math.ceil(legS / AUTOPILOT.LOOK_STEP_S));
+    for (let i = 1; i <= steps; i++) {
+      const share = i / steps, px = lerp(x, point.x, share), pz = lerp(z, point.z, share), at = t + legS * share;
+      if (Math.hypot(px - heli.x, pz - heli.z) <= speedMs * at) return { x: px, z: pz, t: at, ok: true, late: false };
+    }
+    x = point.x;
+    z = point.z;
+    t += legS;
+  }
+  return { x: goal.x, z: goal.z, t, ok: false, late: true };
+}
+
+/** Starts it for { x, z, name } or a contact { ent, name }; null stops it. Before the lift-off it waits for that. */
+export function flyThere(state, point) {
+  const { heli } = state;
+  heli.auto = null;
+  if (!point || !heli.alive || heli.engineOut) return;
+  heli.landing = false;
+  heli.auto = { x: point.x, z: point.z, id: point.ent || 0, name: point.name || '', lookT: 0, floorY: -Infinity, lostT: 0, late: false };
+}
+function giveBack(state, what) {
+  const { heli } = state;
+  state.events.push({ type: 'auto', what, name: heli.auto.name });
+  heli.auto = null;
+}
+/** The top of what stands on the next stretch of the way, and the ground there. */
+function lookDown(state, map) {
+  const { heli } = state, world = worldOf(map), sin = Math.sin(heli.yaw), cos = Math.cos(heli.yaw), r = AUTOPILOT.LOOK_R_M;
+  let floor = -Infinity;
+  for (let ahead = 0; ahead <= AUTOPILOT.LOOK_AHEAD_M; ahead += r * 1.6) {
+    const x = heli.x + sin * ahead, z = heli.z - cos * ahead, ground = map.heightAt(x, z);
+    floor = Math.max(floor, ground + AUTOPILOT.LOWEST_M, world.topIn(state, x, z, r, AUTOPILOT.LOWEST_M) + AUTOPILOT.OVER_M);
+  }
+  return floor;
+}
+/** Fills the stick as a pilot would, or gives the controls back. */
+export function autoStick(state, map, dt, stick) {
+  const { heli } = state, { auto } = heli;
+  if (heli.engineOut) { heli.auto = null; return; }
+  if (Math.abs(stick.sx) > AUTOPILOT.CANCEL_STICK || Math.abs(stick.sy) > AUTOPILOT.CANCEL_STICK) { giveBack(state, 'taken'); return; }
+  const ent = auto.id ? state.ents.find(one => one.id === auto.id) : null;
+  if (auto.id) {
+    if (!ent || !ent.alive) { giveBack(state, 'gone'); return; }
+    auto.lostT = ent.seen ? 0 : auto.lostT + dt;
+    if (auto.lostT > AUTOPILOT.LOST_S) { giveBack(state, 'lost'); return; }
+    if (ent.seen && Math.hypot(ent.x - heli.x, ent.z - heli.z) < AUTOPILOT.CONTACT_M) {
+      heli.targetId = ent.id;
+      giveBack(state, 'contact');
+      return;
+    }
+  }
+  auto.lookT -= dt;
+  if (auto.lookT <= 0) {
+    auto.lookT = AUTOPILOT.LOOK_S;
+    auto.floorY = lookDown(state, map);
+    if (ent && ent.seen) {
+      const meet = meetOnRoute(state, ent, HELI.MAX_SPEED_MS) || straightMeet(heli, ent, HELI.MAX_SPEED_MS);
+      auto.x = meet.x;
+      auto.z = meet.z;
+      auto.late = Boolean(meet.late);
+    }
+  }
+  const dx = auto.x - heli.x, dz = auto.z - heli.z, away = Math.hypot(dx, dz);
+  if (away < AUTOPILOT.THERE_M && (!ent || auto.late)) { giveBack(state, 'there'); return; }
+  const off = away > 1 ? angleDelta(heli.yaw, headingOf(dx, dz)) : 0;
+  // (near a drone it comes down, or up, to it; before that it keeps the height it had, within reason)
+  const near = ent && Math.hypot(ent.x - heli.x, ent.z - heli.z) < AUTOPILOT.LEVEL_M;
+  const cruise = clamp(heli.agl, AUTOPILOT.CRUISE_AGL_M, AUTOPILOT.HIGH_AGL_M) + map.heightAt(heli.x, heli.z);
+  const wantY = Math.max(near ? Math.min(ent.y + AUTOPILOT.OVER_M, HELI.CEILING_M) : cruise, auto.floorY);
+  let speed = ent ? HELI.MAX_SPEED_MS : HELI.CRUISE_SPEED_MS;
+  if (Math.abs(off) > 0.7) speed = AUTOPILOT.TURN_MS;
+  // well under what stands ahead, it climbs before it goes on
+  if (auto.floorY - heli.y > AUTOPILOT.CLIMB_FIRST_M) speed = Math.min(speed, AUTOPILOT.CLIMB_MS);
+  stick.sx = clamp(off * 2.5, -1, 1);
+  stick.sy = clamp((speed - heli.speed) / 4, -1, 1);
+  if (stick.lift === 0) stick.lift = clamp((wantY - heli.y) / 12, -0.6, 1);
+}
+
+/** Where a helicopter at `speed` meets something that flies straight on: { x, z, t, ok }. ok false: it cannot catch it. */
+export function straightMeet(heli, ent, speed) {
+  const rx = ent.x - heli.x, rz = ent.z - heli.z;
+  const a = ent.vx * ent.vx + ent.vz * ent.vz - speed * speed;
+  const b = 2 * (rx * ent.vx + rz * ent.vz);
+  const c = rx * rx + rz * rz;
+  let t = -1;
+  if (Math.abs(a) < 1e-6) {
+    t = b < 0 ? -c / b : -1;
+  } else {
+    const root = b * b - 4 * a * c;
+    if (root >= 0) {
+      const first = (-b - Math.sqrt(root)) / (2 * a), second = (-b + Math.sqrt(root)) / (2 * a);
+      t = first > 0 && second > 0 ? Math.min(first, second) : Math.max(first, second);
+    }
+  }
+  const ok = t > 0;
+  if (!ok) t = 30;
+  return { x: ent.x + ent.vx * t, z: ent.z + ent.vz * t, t, ok };
+}

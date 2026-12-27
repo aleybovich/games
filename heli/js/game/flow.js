@@ -9,6 +9,7 @@ import { setPreference } from './quality.js';
 import { createSim, readySortie, quiet } from '../model/sim.js';
 import { createHistory, span, restore, poseAt } from '../model/rewind.js';
 import { orderWing } from '../model/wingman.js';
+import { flyThere } from '../model/autopilot.js';
 import { newCampaign, nightOf, applyNight, saveCampaign } from '../model/campaign.js';
 import { recordSortie, saveCareer, saveSettings } from '../model/career.js';
 import { AIR, GROUND } from '../model/config.js';
@@ -225,6 +226,13 @@ function toggleFast() {
 
 /* ---------- what the pilot is told ---------- */
 const nameOf = kind => (AIR[kind] || GROUND[kind] || { name: kind }).name;
+const AUTO_TEXT = {
+  taken: 'You have control',
+  contact: 'Drone ahead, marked for you. You have control',
+  there: 'We are there. You have control',
+  gone: 'That one is gone. You have control',
+  lost: 'Lost that one on radar. You have control',
+};
 const WARN_TEXT = {
   range: 'No shot yet: hold the target near the nose until LOCK',
   noammo: 'Empty. Land at a base to rearm',
@@ -255,6 +263,7 @@ function onEvent(event) {
       shakeCamera(Math.min(1, event.size * 6 / Math.max(20, distance)));
       break;
     }
+    case 'auto': if (AUTO_TEXT[event.what]) msg(AUTO_TEXT[event.what], event.what === 'contact' ? 'good' : 'warn'); break;
     case 'service': if (event.done) msg('Rearmed and refuelled. Good to go', 'good'); break;
     case 'objective': if (event.done) banner('Objective complete', game.sim.mission.objectives[event.index].text); break;
     case 'end':
@@ -310,6 +319,11 @@ export function initFlow() {
   on('cmd:replay-back', leaveReplay);
   on('cmd:takeover', takeOver);
   on('cmd:nav', point => { game.nav = point || null; });
+  on('cmd:fly', point => {
+    if (game.mode !== 'flight' || !game.sim) return;
+    flyThere(game.sim, point);
+    if (point) leaveMap();             // the game waits while the map is open: nothing would seem to happen
+  });
   on('cmd:setting', changeSetting);
   on('sim', onEvent);
   on('mode', hush);

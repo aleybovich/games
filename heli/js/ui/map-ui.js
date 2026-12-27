@@ -104,12 +104,13 @@ function ringSam(ring) {
 function interceptNow(state, ent) {
   const heli = state.heli;
   if (sim.interceptPoint) {
-    const point = sim.interceptPoint(heli, ent);
+    const point = sim.interceptPoint(heli, ent, state);
     if (!point) return null;
     INTERCEPT.x = point.x;
     INTERCEPT.z = point.z;
     INTERCEPT.t = point.t == null ? etaSeconds(distanceM(heli.x, heli.z, point.x, point.z), chaseSpeed(heli)) : point.t;
     INTERCEPT.ok = point.ok !== false;
+    INTERCEPT.late = !!point.late;
     return INTERCEPT;
   }
   const own = interceptAt(heli.x, heli.z, chaseSpeed(heli), ent, INTERCEPT);
@@ -182,6 +183,8 @@ export function trackContacts(state) {
 function steerToContact(state) {
   trails.steerT = state.t;
   const ent = entById(state, ui.steerEnt);
+  const auto = state.heli.auto;
+  if (ent && ent.alive && !isContact(ent) && auto && auto.id === ent.id) return;         // off the radar for a moment
   if (!ent || !isContact(ent)) {
     ui.steerEnt = 0;
     emit('cmd:nav', null);
@@ -190,7 +193,7 @@ function steerToContact(state) {
   // one that cannot be caught is still steered at: ahead of it, where the simulation says it is going
   const meet = interceptNow(state, ent);
   const x = meet ? meet.x : ent.x, z = meet ? meet.z : ent.z;
-  emit('cmd:nav', { x, z, name: 'Intercept ' + contactName(ent), ent: ent.id });
+  emit('cmd:nav', { x, z, name: contactName(ent), ent: ent.id });
 }
 /** What the crew calls a contact. A decoy looks like the drone it imitates until they have been close to it. */
 function contactName(ent) {
@@ -881,7 +884,7 @@ function paintChase(ctx, v, state) {
   ctx.moveTo(Q.x + 5, Q.y - 5);
   ctx.lineTo(Q.x - 5, Q.y + 5);
   ctx.stroke();
-  linePill(ctx, v, meet.ok ? 'INTERCEPT ' + formatEta(meet.t) : 'TOO FAST TO CATCH', P.x, P.y, Q.x, Q.y, 0.55, C.amber);
+  linePill(ctx, v, meet.ok ? 'INTERCEPT ' + formatEta(meet.t) : meet.late ? 'GETS THERE BEFORE YOU' : 'TOO FAST TO CATCH', P.x, P.y, Q.x, Q.y, 0.55, C.amber);
 }
 function paintShots(ctx, v, state, time) {
   const shots = state.shots;
@@ -1584,7 +1587,7 @@ function renderInfo() {
   const rows = ROWS[sel.type].map(([key, label]) => `<span>${label}</span><div data-k="${key}"></div>`).join('');
   box.innerHTML = `<button class="mi-x" id="miX" aria-label="Close">×</button><div class="eyebrow" data-k="eyebrow"></div><h3>${esc(sel.name)}</h3>`
     + `<div class="mi">${rows}</div><p class="mi-note" data-k="note" hidden></p>`
-    + '<div class="mi-act"><button class="btn sm primary" id="miSteer"></button><button class="btn sm" id="miClear" hidden>Clear steering</button><button class="btn sm" id="miWing" hidden></button></div>';
+    + '<div class="mi-act"><button class="btn sm primary" id="miSteer"></button><button class="btn sm" id="miClear" hidden>Stop flying there</button><button class="btn sm" id="miWing" hidden></button></div>';
   for (const node of box.querySelectorAll('[data-k]')) fields[node.dataset.k] = node;
   el('miX').onclick = () => {
     ui.sel = null;
@@ -1600,6 +1603,7 @@ function renderInfo() {
   el('miClear').onclick = () => {
     ui.steerEnt = 0;
     emit('cmd:nav', null);
+    emit('cmd:fly', null);
     refreshInfo();
   };
   box.hidden = false;
@@ -1616,6 +1620,7 @@ function steerToSelection() {
     emit('cmd:nav', { x: thing.x, z: thing.z, name: sel.name });
   }
   refreshInfo();
+  if (game.nav) emit('cmd:fly', game.nav);
 }
 /** What the second helicopter can be sent to guard, of what is selected: a landmark that stands, or a base; or ''. */
 function guardGoal() {
@@ -1659,7 +1664,7 @@ function refreshInfo() {
   put('eta', heli ? `${formatEta(etaSeconds(d, speed))} at ${Math.round(speed * 3.6)} km/h` : '—');
   const note = fields.note;
   let noteText = '';
-  let steerWord = 'Steer here';
+  let steerWord = 'Fly there';
   if (sel.type === 'base') {
     const left = world ? (thing.closedUntil || 0) - world.t : 0;
     put('eyebrow', `${KIND_WORDS[thing.kind] || 'Base'} · ${left > 0 ? closedWords(left) : 'open'}`);
@@ -1674,8 +1679,9 @@ function refreshInfo() {
     put('hdg', formatBearing(bearingDeg(0, 0, velX(thing), velZ(thing))));
     put('goal', goal ? goal.name : 'Unknown');
     put('impact', goal ? formatEta(etaSeconds(distanceM(thing.x, thing.z, goal.x, goal.z), groundSpeed(thing))) : '—');
-    put('meet', meet && meet.ok ? formatEta(meet.t) : 'Too fast to catch');
-    steerWord = 'Steer to intercept';
+    put('meet', meet && meet.ok ? formatEta(meet.t) : meet && meet.late ? 'Too far away' : 'Too fast to catch');
+    steerWord = meet && !meet.ok ? 'Fly there anyway' : 'Fly to intercept';
+    if (meet && meet.late && goal) noteText = `It reaches ${goal.name} before you can.${world.wing ? ' Send Two there, or take one that is nearer.' : ' Take one that is nearer.'}`;
   } else if (sel.type === 'unit') {
     const spec = GROUND[thing.kind] || {};
     put('eyebrow', spec.sam ? 'Air defence' : thing.cls === 'sea' ? 'Boat' : 'Ground unit');
@@ -1707,7 +1713,7 @@ function refreshInfo() {
   const steer = el('miSteer'), clear = el('miClear');
   if (steer && clear) {
     if (steer.textContent !== steerWord) steer.textContent = steerWord;
-    steer.hidden = steered || !world;
+    steer.hidden = !world || (steered && !!heli.auto);
     clear.hidden = !steered;
   }
   const send = el('miWing'), goal = guardGoal();

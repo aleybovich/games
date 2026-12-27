@@ -18,6 +18,7 @@ export function newHeli() {
   return {
     x: 0, y: 0, z: 0, yaw: 0, speed: 0, vs: 0, pitch: 0, roll: 0, yawRate: 0, agl: 0,
     rotor: 0, landed: true, baseId: null, landing: false,
+    auto: null,          // flying somewhere by itself (model/autopilot.js): { x, z, id, name, ... }
     alive: true, hp: HELI.HP, fuelL: HELI.FUEL_L, crashT: 0, hitT: 99, cause: '',
     gun: LOAD.GUN_ROUNDS, aam: LOAD.AAM, atgm: LOAD.ATGM, rockets: LOAD.ROCKETS, flares: LOAD.FLARES,
     gunHeat: 0, gunJam: false, firing: false,

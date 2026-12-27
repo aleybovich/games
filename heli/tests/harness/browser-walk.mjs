@@ -228,6 +228,32 @@ try {
   await frames(2);
   assert.deepEqual(await told(), ['stay', null, 'Two: stay']);
   await shot('campaign-night');
+  // a contact on the map: a tap, "Fly to intercept", the map closes and the helicopter flies there by itself
+  await page.evaluate(() => {
+    const { game } = globalThis.ShahedHunter, { sim, map } = game, { heli } = sim;
+    Object.assign(heli, { landed: false, baseId: null, agl: 200, y: map.heightAt(heli.x, heli.z) + 200, speed: 40 });
+    game.input.cmd.length = 0;
+  });
+  await frames(120);
+  await press('#bMapTag');
+  await frames(4);
+  const spot = await page.evaluate(async () => {
+    const { worldToScreen } = await import('./js/model/map-model.js');
+    const { game, mapView } = globalThis.ShahedHunter, at = { x: 0, y: 0 };
+    const ent = game.sim.ents.find(one => one.alive && one.seen && one.cls === 'air');
+    if (!ent) return null;
+    worldToScreen(mapView(), ent.x, ent.z, at);
+    return { ...at, id: ent.id };
+  });
+  assert.ok(spot, 'a drone is on the radar');
+  await page.mouse.click(spot.x, spot.y);
+  await frames(2);
+  await shot('map-contact');
+  await press('#miSteer');
+  assert.ok(!(await shown('#mapov')), 'the map closes');
+  await frames(60);
+  assert.equal(await page.evaluate(() => globalThis.ShahedHunter.game.sim.heli.auto.id), spot.id);
+  await shot('autopilot');
   await page.evaluate(() => {
     const { sim } = globalThis.ShahedHunter.game;
     sim.assets[0].hp = 1;

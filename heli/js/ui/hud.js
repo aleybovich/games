@@ -1287,6 +1287,18 @@ function fitLines(source, width, font) {
   fitted.lines = lines;
   return lines;
 }
+/** What the helicopter is doing by itself, and how to stop it. */
+function autoLine(heli) {
+  const { auto } = heli;
+  if (heli.landed) return 'Lift off, and it flies there by itself.';
+  if (autoLines.auto !== auto || autoLines.late !== auto.late) {
+    autoLines.auto = auto;
+    autoLines.late = auto.late;
+    autoLines.text = `Autopilot: ${auto.name}.${auto.late ? ' It will reach its target before you.' : ''} Move the stick to take over.`;
+  }
+  return autoLines.text;
+}
+const autoLines = { auto: null, late: false, text: '' };
 /**
  * The objective, on the one line of words the screen has (layout.log). A message has the line while it is shown
  * (ui/messages.js puts it in the same place), so there is only ever one thing to read there.
@@ -1294,8 +1306,9 @@ function fitLines(source, width, font) {
 function paintObjective(L, sim) {
   const mission = sim.mission;
   if (!mission || !mission.objectives || messageUp()) return;
-  let line = null;
-  for (let i = 0; i < mission.objectives.length; i++) {
+  const { auto } = sim.heli;
+  let line = auto ? autoLine(sim.heli) : null;
+  for (let i = 0; !line && i < mission.objectives.length; i++) {
     const objective = mission.objectives[i];
     if (!objective.done && !objective.failed) {
       line = objective.text;

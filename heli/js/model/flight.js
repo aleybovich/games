@@ -10,6 +10,7 @@ import { HALF_W_M, HALF_H_M } from './geo.js';
 import { clamp, lerp, angleDelta } from './rng.js';
 import { hurtHeli, headingOf } from './weapons.js';
 import { worldOf } from './world.js';
+import { autoStick } from './autopilot.js';
 import { heliContact, heliInto, lookAhead, clearAgl, roofBelow, CRASH, STRIKE, BUMP } from './obstacles.js';
 
 const TWO_PI = Math.PI * 2;
@@ -297,6 +298,7 @@ function toggleAutoLand(state) {
     return;
   }
   heli.landing = true;
+  heli.auto = null;
   heli.landBaseId = base.id;
   state.events.push({ type: 'radio', from: 'tower', text: base.name + ': cleared to land.' });
 }
@@ -341,6 +343,10 @@ function readControls(state, map, input, dt) {
   stick.sx = unit(input.sx);
   stick.sy = unit(input.sy);
   stick.lift = unit(input.lift);
+  if (heli.auto && !heli.landing) {
+    autoStick(state, map, dt, stick);
+    return;
+  }
   if (!heli.landing) return;
   const limit = AUTOLAND.CANCEL_STICK;
   if (Math.abs(stick.sx) > limit || Math.abs(stick.sy) > limit || Math.abs(stick.lift) > limit) {
