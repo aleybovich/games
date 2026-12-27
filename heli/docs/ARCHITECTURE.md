@@ -53,6 +53,11 @@ heli/
     air-ai.js              drones, cruise missiles, enemy helicopters
     wingman.js             the second helicopter, Two: state.wing (not one of state.ents, so nothing aims at it);
                            which drone it takes, how it flies, shoots, rearms. Own random numbers
+    tanker.js              the fuel truck for dry tanks in a field: state.tanker, when it comes, what it gives, the words
+    tanker-way.js          where it stops and how it drives in and out, clear of everything
+    tanker-act.js          its visit as a list of stages; where truck, driver, nozzle and hose are at a moment of it
+    person-rig.js          a shorter stride, a turn with a load, a hand led to a handle: on top of the designer's moves
+    actors/                the designer's truck, person (and moves) and nozzle, as they came: parts on joints
     chatter.js             the small talk on the radio: written lines, picked by what happens (state.talk)
     ground-ai.js           air defence, vehicles, boats
     radar.js               what friendly radar sees, ground control's calls
@@ -94,6 +99,8 @@ heli/
     scenery-sites.js       bases and landmarks
     models.js              every aircraft, vehicle and missile, built in code: the entry (makeModel, animateModel)
     models-kit.js          the shape toolkit; models-paint.js the painted skins; -mi24 -air -ground -shots the shapes
+    actor.js               anything with joints from a module of parts, as one skinned mesh; a hose
+    tanker.js              the fuel truck's visit drawn: truck, driver, nozzle, hose, lamps, dust
     particles.js           pooled point sprites: fire, smoke, sparks, spray
     fx.js                  tracers, missile trails, explosions, flares, wrecks burning
   js/game/                 the running game: owns `game`, calls models and engine
@@ -318,8 +325,22 @@ happens.
 **Rewind** (`model/rewind.js`): `createHistory()`, `record(history, state)` every step (it keeps a
 JSON snapshot every `REWIND.SNAPSHOT_EVERY_S` for `REWIND.SECONDS`), `span(history)` →
 `{ from, to }` in sim seconds, `poseAt(history, t)` → an interpolated light copy
-`{ heli, ents, shots, flares, ruins, felled, assets }` for drawing a replay, `restore(history, t)` → a full state to fly
+`{ heli, ents, shots, flares, wing, tanker, ruins, felled, assets }` for drawing a replay, `restore(history, t)` → a full state to fly
 on from (and the history forgets what came after).
+
+**Dry tanks** (`model/tanker.js`): a helicopter that stands with dry tanks on land, away from an open base, gets a
+fuel truck after `TANKER.CALL_AFTER_S`. Behind the enemy's front (`map.isOccupied`) nobody comes and the sortie
+is lost ("front"); in water it is lost as before. `state.tanker` (null without a truck) is a clock and a plan, plain
+data: `{ t, plan, stages, doneAt, brief, goalL, rateL, gotL, enough, ready, hx, hz }`. `planVisit` (`tanker-way.js`)
+chooses side, stopping place and both ways once, against the same solids the helicopter hits (`world.near`), and
+always answers with the best there is; `readyGround` works that ground out beforehand, during the glide.
+`stagesOf(plan)` lists the stages up to the fuel (`before`) and from its end (`after`); `tankerAct(tanker, map, out)`
+says where everything is, so a replay only needs another `t`. `heli.held` keeps it down: 'hose' while the hose is in
+(the rotor stays still), 'crew' until the driver is `CLEAR_M` away. A climb pressed anew while the fuel runs means
+"enough". `awaitsFuel(state)` is true until it may lift: the time button is offered then (`sim.js: quiet`), and `flow.js`
+puts the clock back to normal at the event `ready`. Events: `{ type: 'tanker', what }`: called, here, flow, ready, gone (the
+helicopter is up again). Angles called `turn` in these files are the models' own, which face +z: forward is
+(sin turn, cos turn), and a heading is pi - turn.
 
 ### Solid things
 
@@ -900,6 +921,18 @@ Varvarivskyi bridge (its place in `places.js` is that crossing) and the ruin at 
 every tree off the lines (`keptOut` asks `roads.clear`), the town model every building (`roadClear`, the same table), and stands a line of trees beside most
 stretches of road and railway (`roadsideStands`: stretches of 260 m, each side its own, each stretch one kind of
 tree); the shader paints the same stretches' undergrowth and, far off, their shadow.
+
+### Actors
+`actor.js: makeActor(module, options, { reachM, turning })` makes one draw call of any module with `JOINTS`, `POINTS`
+and `build(add, options)` (the form the designer's truck, person and nozzle came in): a skinned mesh in which each
+corner follows one joint. Set `joints[name].rotation`, call `settle()`, then ask `point(name, out)` for places in the
+actor's own frame, and stand `mesh` in the world. The bones never leave that frame, so nothing shakes 100 km from the
+map's middle. One material for all of them, lit like the vehicles: parts tagged 'glass' shine, 'light' glow
+(`glowActors`), those on a `turning` joint by turns. `makeHose` is a tube along a path given every frame.
+`engine/tanker.js` draws the fuel truck's visit with four of these; they are made while the game loads and stand
+before the eye in the frames that warm the shaders (`warmTanker`). The chase view turns to the truck while it is
+awaited (`camera.js: visited`). Crops lie flat under the helicopter, on the truck's track and where the driver walks
+(`tanker-act.js: laidFlat` -> `scenery-flora.js: layCropsFlat`, at most twelve strips).
 
 ### Towns
 

@@ -1,4 +1,4 @@
-// The fuel truck at work, drawn: the truck, its driver, the nozzle and the hose, each one draw call (actor.js), put
+// The fuel truck at work, drawn: the truck, its driver, the nozzle and the hose, each one draw call (actor.js), and the shade under the driver's boots, put
 // where model/tanker-act.js says they are at the visit's moment. Everything is made while the game loads; with no
 // visit nothing of it is in the picture.
 import { THREE } from './three.js';
@@ -18,16 +18,17 @@ const REEL_R_M = 0.215;               // hose paid out over this is how far the 
 const DOWN_RAD = 1.045;               // how far the nozzle hangs down when it is carried
 const STEER_TURNS = 7;                // the steering wheel turns so much more than the wheels
 const BEACON_RAD_S = 6;
+const ANKLE = PERSON.JOINTS.ankleL.at;
 const DOOR_PULL = [0.933, 1.612, 1.347];         // where the driver's hand finds the door from inside
 const SLING = [-0.347, 1.539, -0.009];           // where the hose lies over the shoulder, by the chest
 const DRAGGED = 30, SLUNG = 10;       // points of the hose: truck to shoulder, shoulder to nozzle
-const LAMP_DAY = 0.5, LAMP_NIGHT = 2.4, BEACON_DAY = 1.6, BEACON_NIGHT = 4;
+const LAMP_DAY = 0.5, LAMP_NIGHT = 0.4, BEACON_DAY = 1.6, BEACON_NIGHT = 1.3;
 
-let truck = null, person = null, nozzle = null, hose = null;
+let truck = null, person = null, nozzle = null, hose = null, feet = null;
 let warming = false;
 const act = newAct(), posed = {}, flat = newFlat();
 const p = new THREE.Vector3(), q = new THREE.Vector3(), from = new THREE.Vector3(), end = new THREE.Vector3(), shoulder = new THREE.Vector3();
-const turned = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
+const footAt = new THREE.Matrix4(), turned = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
 /** For the ear: whether the truck is there, how far from the eye, and how fast (0..1). */
 export const truckNoise = { on: false, distanceM: 0, pace: 0 };
 
@@ -36,15 +37,48 @@ export function initTanker() {
   person = makeActor(PERSON, { variant: 0 }, { reachM: 1.6 });
   nozzle = makeActor(NOZZLE, { variant: 1 }, { reachM: 1.4 });
   hose = makeHose(DRAGGED + SLUNG + 1, NOZZLE.HOSE_RADIUS_M, NOZZLE.HOSE_COLOUR, 20);
-  for (const one of [truck, person, nozzle, hose]) gfx.scene.add(one.mesh);
+  feet = { mesh: shadeUnderFoot() };
+  for (const one of [truck, person, nozzle, hose, feet]) gfx.scene.add(one.mesh);
 }
-const show = on => { for (const one of [truck, person, nozzle, hose]) one.mesh.visible = on; };
+/** The sun's shadow picture is too coarse for the last hand's breadth over the ground: a soft dark spot under each boot stands in for it. */
+function shadeUnderFoot() {
+  const geometry = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2), count = geometry.attributes.position.count;
+  const colour = new Float32Array(count * 4);
+  colour[3] = 1;                                 // (dark in the middle, nothing at the rim)
+  geometry.setAttribute('color', new THREE.BufferAttribute(colour, 4));
+  const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), 2);
+  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.5);
+  mesh.visible = false;
+  return mesh;
+}
+/** Puts them on the ground where the boots are, leaning as the ground does, smaller under a boot that is lifted. */
+function drawShade(map) {
+  const at = act.person, { mesh } = feet;
+  mesh.visible = !at.aboard;
+  if (!mesh.visible) return;
+  mesh.position.set(at.x, at.y, at.z);
+  q.set(map.heightAt(at.x - 0.4, at.z) - map.heightAt(at.x + 0.4, at.z), 0.8, map.heightAt(at.x, at.z - 0.4) - map.heightAt(at.x, at.z + 0.4)).normalize();
+  mesh.quaternion.setFromUnitVectors(UP, q).multiply(turned.setFromAxisAngle(UP, at.turn));
+  for (let i = 0; i < 2; i++) {
+    p.set(ANKLE[0] * (i ? -1 : 1), ANKLE[1], ANKLE[2]);
+    person.at(i ? 'ankleR' : 'ankleL', p);
+    const size = 1 - 0.8 * Math.min(1, Math.max(0, p.y + posed.root[1] - ANKLE[1]) / 0.12);
+    mesh.setMatrixAt(i, footAt.makeScale(0.2 * size, 1, 0.34 * size).setPosition(p.x, 0.015, p.z + 0.05));
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+}
+const show = on => { for (const one of [truck, person, nozzle, hose, feet]) one.mesh.visible = on; };
 /** While the game loads: the frames drawn now have everything of it before the eye, so that its shaders are ready when it comes. */
-export function warmTanker(on) { warming = on; if (!on) show(false); }
+export function warmTanker(on) { 
+  warming = on;
+  if (on) return;
+  show(false);
+  for (const one of [truck, person, nozzle, hose, feet]) one.mesh.frustumCulled = true;
+}
 function standBeforeEye() {
   show(true);
   p.set(0, 0, -14).applyQuaternion(gfx.camera.quaternion).add(gfx.camera.position);
-  for (const one of [truck, person, nozzle, hose]) { one.mesh.position.copy(p); one.mesh.frustumCulled = !warming; }
+  for (const one of [truck, person, nozzle, hose, feet]) { one.mesh.position.copy(p); one.mesh.frustumCulled = false; }
 }
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -160,9 +194,10 @@ export function drawTanker(heli, tanker, map, eye, dt, time) {
   if (!tanker || !truck) { if (truck && truck.mesh.visible) show(false); return; }
   const at = act.truck, distance = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
   truck.mesh.visible = person.mesh.visible = distance < SEEN_M;
-  if (distance >= SEEN_M) { nozzle.mesh.visible = hose.mesh.visible = false; return; }
+  if (distance >= SEEN_M) { nozzle.mesh.visible = hose.mesh.visible = feet.mesh.visible = false; return; }
   drawTruck(time);
   drawPerson(map);
+  drawShade(map);
   drawNozzle();
   drawHose(map);
   drawLamps(time);
@@ -172,5 +207,3 @@ export function drawTanker(heli, tanker, map, eye, dt, time) {
     wheelDust(x, map.heightAt(x, z), z, sin * at.speed, cos * at.speed, Math.min(1, at.speed / 10), dt);
   }
 }
-/** What it costs, for the tests' read-out: { triangles, calls }. */
-export const tankerCost = () => ({ triangles: [truck, person, nozzle, hose].reduce((sum, one) => sum + one.triangles, 0), calls: 4 });

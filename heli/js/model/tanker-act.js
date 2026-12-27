@@ -6,9 +6,9 @@
 // Angles called `turn` are the models' own: see tanker-way.js.
 import { TANKER } from './config.js';
 import { MOVES } from './actors/person-moves.js';
-import { POINTS as TRUCK, JOINTS as TRUCK_JOINTS, WHEEL_RADIUS_M } from './actors/fuel-truck.js';
+import { POINTS as TRUCK, WHEEL_RADIUS_M } from './actors/fuel-truck.js';
 import { JOINTS as PERSON_JOINTS } from './actors/person.js';
-import { FILLER, STRIDE_M, REAR_M, WHEELBASE_M, hoseWalkM, wayAt } from './tanker-way.js';
+import { FILLER, REAR_M, WHEELBASE_M, hoseWalkM, wayAt } from './tanker-way.js';
 import { clamp, smoothstep, angleDelta } from './rng.js';
 
 const QUARTER = Math.PI / 2;

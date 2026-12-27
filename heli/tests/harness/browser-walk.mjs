@@ -274,6 +274,26 @@ try {
     if (i === 1) await shot('time-x8');
   }
   assert.deepEqual(speeds, [[0, 'Time ×4'], [4, 'Time ×8'], [8, 'Normal time'], [0, 'Time ×4']]);
+  // dry tanks in a field: the fuel truck comes, fills it up, and the night goes on
+  await page.evaluate(async () => {
+    const { place } = await import('./js/model/geo.js');
+    const { game } = globalThis.ShahedHunter, { heli: h } = game.sim, at = place(47.02, 31.75);
+    Object.assign(h, { x: at.x, z: at.z, y: game.map.heightAt(at.x, at.z) + 2.1, agl: 0, speed: 0, vs: 0, pitch: 0, roll: 0, landed: true, landing: null, auto: null, baseId: null, fuelL: 0, engineOut: true, dryT: 0 });
+    globalThis.untilTruck = stage => {
+      const { sim } = game;
+      for (let i = 0; i < 6000 && !(sim.tanker && stage(sim.tanker)); i++) { sim.ents.length = 0; sim.shots.length = 0; globalThis.ShahedHunter.stepGame(1 / 30); }
+    };
+    globalThis.untilTruck(tanker => tanker.gotL > 200);
+  });
+  await frames(3);
+  assert.equal(await word(), 'Time ×4', 'nothing to do but wait: time may run fast');
+  await shot('fuel-truck');
+  await page.evaluate(() => globalThis.untilTruck(tanker => tanker.ready));
+  await frames(2);
+  assert.deepEqual(await page.evaluate(() => {
+    const { sim } = globalThis.ShahedHunter.game;
+    return [sim.mission.result, sim.heli.alive, sim.heli.engineOut, sim.heli.fuelL > 500];
+  }), ['', true, false, true]);
   await page.evaluate(() => {
     const { sim } = globalThis.ShahedHunter.game;
     Object.assign(sim.heli, JSON.parse(globalThis.onPad));       // home again: the night ends on the ground
