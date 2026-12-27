@@ -242,16 +242,17 @@ let missileKind = 'aam';
 
 /**
  * What the context button offers now: 'rewind' (the helicopter is lost), 'busy' (rearming), 'cancel', 'land',
- * 'fast' (time x4, on a long quiet leg), 'slow' or nothing.
+ * 'fast' (time x4, on a long quiet leg), 'faster' (x8, the second tap), 'slow' (the third) or nothing.
  */
 function contextState(sim) {
   const heli = sim.heli;
   if (!heli.alive) return rewindOnOffer() ? 'rewind' : '';
   if (heli.landed) return heli.serviceOn ? 'busy' : '';
   if (heli.landing) return 'cancel';
-  if (game.fast) return 'slow';
   const base = nearestBase(sim, heli.x, heli.z, true);
-  if (base && Math.hypot(base.x - heli.x, base.z - heli.z) <= AUTOLAND.RANGE_M) return 'land';
+  const near = base && Math.hypot(base.x - heli.x, base.z - heli.z) <= AUTOLAND.RANGE_M;
+  if (game.fast) return game.fast === 4 && !near ? 'faster' : 'slow';
+  if (near) return 'land';
   return quiet(sim) ? 'fast' : '';
 }
 const CONTEXT = {
@@ -260,6 +261,7 @@ const CONTEXT = {
   busy: { text: 'Rearming', key: '', look: 'busy' },
   rewind: { text: 'Rewind 30 s', key: 'Bksp', look: 'on' },
   fast: { text: 'Time ×4', key: 'C', look: '' },
+  faster: { text: 'Time ×8', key: 'C', look: 'on' },
   slow: { text: 'Normal time', key: 'C', look: 'on' },
 };
 function showContext(sim) {
@@ -375,7 +377,7 @@ export function initInput(canvas) {
   press($('#bMenu'), () => emit('cmd:pause'));
   press($('#bCtx'), () => {
     if (contextAction === 'rewind') emit('cmd:rewind');
-    else if (contextAction === 'fast' || contextAction === 'slow') emit('cmd:fast');
+    else if (contextAction === 'fast' || contextAction === 'faster' || contextAction === 'slow') emit('cmd:fast');
     else if (contextAction === 'land' || contextAction === 'cancel') command('land');
   });
 

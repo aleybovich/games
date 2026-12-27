@@ -260,6 +260,20 @@ try {
   assert.ok(await page.evaluate(() => globalThis.ShahedHunter.game.sim.t) > from + 2);
   assert.equal(await page.evaluate(() => globalThis.ShahedHunter.game.sim.heli.auto.id), spot.id);
   await shot('autopilot');
+  // the time button: four times as fast, eight times, normal
+  const word = () => page.evaluate(() => document.querySelector('#bCtxText').textContent);
+  await page.evaluate(() => {
+    const { sim } = globalThis.ShahedHunter.game;
+    sim.heli.x += 6000;                                          // clear of the base, whose Land button comes first
+  });
+  const speeds = [];
+  for (let i = 0; i < 4; i++) {
+    await frames(1);
+    speeds.push([await page.evaluate(() => globalThis.ShahedHunter.game.fast), await word()]);
+    if (i < 3) await press('#bCtx');
+    if (i === 1) await shot('time-x8');
+  }
+  assert.deepEqual(speeds, [[0, 'Time ×4'], [4, 'Time ×8'], [8, 'Normal time'], [0, 'Time ×4']]);
   await page.evaluate(() => {
     const { sim } = globalThis.ShahedHunter.game;
     Object.assign(sim.heli, JSON.parse(globalThis.onPad));       // home again: the night ends on the ground

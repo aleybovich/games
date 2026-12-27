@@ -355,7 +355,7 @@ function weaponsPage(touch, facts) {
 const KEYS = [
   ['[W] [A] [S] [D] or arrows', 'the stick'], ['[R] / [F]', 'climb / descend'], ['[Space]', 'gun (hold)'], ['[M] or [Enter]', 'missile'],
   ['[G]', 'rockets'], ['[X]', 'flares'], ['[T] or [Tab]', 'next target'], ['[L]', 'land, or cancel landing'], ['[N]', 'map'],
-  ['[Z]', 'range of the radar scope'], ['[V]', 'view'], ['[C]', 'time ×4'], ['[Backspace]', 'rewind'], ['[Esc] or [P]', 'pause'],
+  ['[Z]', 'range of the radar scope'], ['[V]', 'view'], ['[C]', 'time ×4, ×8, normal'], ['[Backspace]', 'rewind'], ['[Esc] or [P]', 'pause'],
 ];
 
 function flyingPage(touch) {
@@ -386,7 +386,7 @@ function flyingPage(touch) {
         ['Landing and rearming', touch ? 'Tap [Land] within {landReach} of a base and the helicopter lands itself. About {rearm} on the pad puts back weapons, fuel and hull.' : 'Press [L] within {landReach} of a base and the helicopter lands itself. About {rearm} on the pad puts back weapons, fuel and hull.'],
         ['The map', touch ? 'Tap the radar scope, or [Map] under it: contacts, bases and air defence. Tap one and [Fly there] or [Fly to intercept]: the helicopter flies there by itself, over whatever stands in the way, and marks the drone when it is near. Move the stick at any moment to take over. The game waits while the map is open.' : '[N], or a click on the radar scope: contacts, bases and air defence. Click one and [Fly there] or [Fly to intercept]: the helicopter flies there by itself, over whatever stands in the way, and marks the drone when it is near. Move the stick at any moment to take over. The game waits while the map is open.'],
         ['Your wingman', 'In the missions against drones another gunship like yours, called Two, flies with you, marked in blue. It waits for you to take off: once you are up it takes slow drones you are not busy with, lands to rearm, and comes back. It keeps to its share, so most of them are yours to stop. The button [Two] switches between hunting and staying by your side; on the map, pick a port, a bridge or a power plant (in the campaign also a base) and [Send Two] puts it on guard there, where it stops most of the slow drones that come for that place. The jets it leaves to your missiles. Its kills are its own: they help the mission, not your score.'],
-        ['Long legs', touch ? 'With no enemy near, [Time ×4] runs the clock four times as fast. It stops by itself when something comes up.' : 'With no enemy near, [C] runs the clock four times as fast. It stops by itself when something comes up.'],
+        ['Long legs', touch ? 'With no enemy near, [Time ×4] runs the clock four times as fast. A second tap makes it ×8, a third one normal again. It stops by itself when something comes up.' : 'With no enemy near, [C] runs the clock four times as fast, pressed again ×8, and once more normal again. It stops by itself when something comes up.'],
         ['Hit or crashed?', touch ? 'Tap [Rewind {rewindS}] to watch the last {rewind}, then take over at any moment and fly on from there.' : '[Backspace] shows the last {rewind}. Take over at any moment and fly on from there.'],
       ],
     },

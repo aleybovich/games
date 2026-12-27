@@ -70,7 +70,7 @@ function start(missionId) {
   readying = missionId;
   game.history = createHistory();
   game.nav = null;
-  game.fast = false;
+  game.fast = 0;
   careerBefore = null;
   endTimer = -1;
   clearTape();
@@ -91,7 +91,7 @@ function toTitle() {
   game.sim = null;
   game.history = null;
   game.nav = null;
-  game.fast = false;
+  game.fast = 0;
   endTimer = -1;
   setPaused(false);
   cleanStage();
@@ -150,7 +150,7 @@ function openReplay() {
   leaveMap();
   replayFrom = game.mode === 'debrief' ? 'debrief' : 'flight';
   Object.assign(game.replay, { from, to, t: from, playing: true, pose: poseAt(game.history, from) });
-  game.fast = false;
+  game.fast = 0;
   cleanStage();
   setPaused(false);
   setMode('replay');
@@ -221,12 +221,15 @@ function changeSetting(key, value) {
   if (game.sim && key in game.sim.options) game.sim.options[key] = value;
   emit('settings');
 }
+/** Four times as fast, then eight, then as it was. */
 function toggleFast() {
-  game.fast = !game.fast && !!game.sim && quiet(game.sim);
+  const next = SPEEDS[SPEEDS.indexOf(game.fast) + 1] || 0;
+  game.fast = game.sim && quiet(game.sim) ? next : 0;
 }
 
 /* ---------- what the pilot is told ---------- */
 const nameOf = kind => (AIR[kind] || GROUND[kind] || { name: kind }).name;
+const SPEEDS = [0, 4, 8];
 const AUTO_TEXT = {
   taken: 'You have control',
   contact: 'Drone ahead, marked for you. You have control',
@@ -264,7 +267,9 @@ function onEvent(event) {
       shakeCamera(Math.min(1, event.size * 6 / Math.max(20, distance)));
       break;
     }
-    case 'auto': if (AUTO_TEXT[event.what]) msg(AUTO_TEXT[event.what], event.what === 'contact' ? 'good' : 'warn'); break;
+    case 'auto': game.fast = 0;             // whoever gets the controls gets them at normal speed
+      if (AUTO_TEXT[event.what]) msg(AUTO_TEXT[event.what], event.what === 'contact' ? 'good' : 'warn');
+      break;
     case 'service': if (event.done) msg('Rearmed and refuelled. Good to go', 'good'); break;
     case 'objective': if (event.done) banner('Objective complete', game.sim.mission.objectives[event.index].text); break;
     case 'end':

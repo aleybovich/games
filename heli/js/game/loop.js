@@ -21,7 +21,6 @@ import { paceFrame } from './quality.js';
 
 const MAX_FRAME_S = 0.1;              // after a hitch the game loses time rather than jumping
 const MAX_STEP_S = 1 / 50;            // a frame longer than this is simulated in several steps
-export const FAST = 4;                // the "fast" button: this many times real speed
 const RECORD_AFTER_LOSS_S = 0.8;      // the history stops soon after a crash, so that it holds the half minute before it
 const EVENT_KEEP_S = 34;
 const EASE_IN_S = 2.2, EASE_FROM = 0.25;    // time runs slow just after taking over from a replay
@@ -46,8 +45,8 @@ function timeScale(dt) {
     easeLeft -= dt;
     return EASE_FROM + (1 - EASE_FROM) * (1 - Math.max(0, easeLeft) / EASE_IN_S);
   }
-  if (game.fast && !quiet(game.sim)) game.fast = false;
-  return game.fast ? FAST : 1;
+  if (game.fast && !quiet(game.sim)) game.fast = 0;
+  return game.fast || 1;
 }
 
 function hearEvents(sim) {
