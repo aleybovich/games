@@ -237,6 +237,20 @@ try {
   assert.equal(now.night, 2);
   assert.equal(now.places['odesa-port'], 1, 'what was hit stays hit');
   await shot('campaign-next-evening');
+  // a helicopter that is lost stays lost, also by way of Restart before the debrief is up
+  await press('#cmFly');
+  await frames(4);
+  await page.evaluate(async () => {
+    const { hurtHeli } = await import('./js/model/weapons.js');
+    hurtHeli(globalThis.ShahedHunter.game.sim, 1000, 'blast');
+  });
+  await frames(6);
+  assert.equal(await mode(), 'flight');
+  await press('#bMenu');
+  await press(named('#menu', 'Restart'));
+  assert.ok(await shown('#campaign'), 'to the next evening');
+  const after = await page.evaluate(() => globalThis.ShahedHunter.game.campaign);
+  assert.deepEqual([after.night, after.helis], [3, 2]);
   await press('#cmBack');
   assert.equal(await mode(), 'title');
 } finally {

@@ -148,7 +148,7 @@ function stateFacts(campaign) {
   if (radar < 1) rows.push(fact('Radar', `sees only ${Math.round(radar * 90)} km`, 'bad'));
   return el('div', 'facts', rows);
 }
-const RULES = `Lose ${CAMPAIGN.LOST_AT} places or all ${CAMPAIGN.HELIS} helicopters and it is over. Every two ports bring in a missile a day. Each power plant keeps its city lit and the radar seeing far. While the bridge stands, crews repair one place a day. Missiles are the only thing that runs out: gun and rockets do not.`;
+const RULES = `Lose ${CAMPAIGN.LOST_AT} places or all ${CAMPAIGN.HELIS} helicopters and it is over. The ports bring in new missiles: the fewer still stand, the fewer come. Each power plant keeps its city lit and the radar seeing far. While the bridge stands, crews repair one place a day. Missiles are the only thing that runs out: gun and rockets do not.`;
 
 export function renderCampaign() {
   const campaign = game.campaign;

@@ -11,6 +11,7 @@ export const game = {
   settings: null,           // model/career.js: DEFAULT_SETTINGS
   campaign: null,           // model/campaign.js: the ten nights, as they stand, or null before the first
   night: null,              // the night to come as the simulation takes it (nightOf), while the campaign is up
+  booked: null,             // the campaign as the night just flown leaves it, until Continue takes it or a rewind undoes it
   career: null,             // model/career.js: newCareer()
   picture: null,            // game/quality.js: { ladder, governor, preference, build, next, heavy, died, lasting }: the picture's levels, the one in use, the scenery
   fast: false,              // time runs four times as fast (a long quiet leg)

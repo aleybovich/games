@@ -7,7 +7,7 @@ import { LOAD } from '../../js/model/config.js';
 import {
   CAMPAIGN, NIGHTS, newCampaign, planNight, nightOf, applyNight, choices, repairable, postsFor, loadCampaign, saveCampaign, CAMPAIGN_KEY,
 } from '../../js/model/campaign.js';
-import { fakeMap, run } from './sim-helpers.mjs';
+import { fakeMap, run, addEnemy } from './sim-helpers.mjs';
 
 const flat = fakeMap();
 const fly = (campaign, options = {}) => createSim(flat, 'campaign', { seed: 3, night: nightOf(campaign), ...options });
@@ -129,6 +129,22 @@ test('Two can be sent to one of tonight\'s places, and a choice that is gone fal
   campaign.closed = 'farp-koblevo';
   assert.equal(choices(campaign).two, 'with');
   assert.notEqual(choices(campaign).base, 'farp-koblevo');
+});
+
+test('sent to a place alone, Two shoots only at what comes for that place', () => {
+  const campaign = newCampaign(4), plan = planNight(campaign), post = postsFor(plan)[1];
+  campaign.two = post;
+  const sim = fly(campaign, { threats: 'off' }), asset = ASSETS.find(one => one.id === post);
+  run(sim, flat, 30);
+  sim.ents.length = 0;
+  const mine = addEnemy(sim, flat, 'geran2', asset.x + 7000, asset.z, { up: 300, yaw: -Math.PI / 2 });
+  const other = addEnemy(sim, flat, 'geran2', asset.x + 3000, asset.z, { up: 300, yaw: -Math.PI / 2 });
+  mine.goalAsset = post;
+  other.goalAsset = 'somewhere-else';
+  let sawOther = false;
+  run(sim, flat, 60, () => { sawOther ||= sim.wing.targetId === other.id; });
+  assert.equal(sawOther, false);
+  assert.ok(sim.wing.targetId === mine.id || !mine.alive);
 });
 
 test('left alone every night runs out: all groups come, places are hit, nothing breaks', () => {

@@ -110,6 +110,10 @@ function stepRearMissile(state, ent, dt) {
   launchAtHeli(state, 'r60ru', ent, 0.5);
   state.events.push({ type: 'radio', from: 'wing', urgent: true, text: 'That drone just fired a missile at us! Flares!' });
 }
+function countLeak(state, ent) {
+  state.leaks += 1;
+  for (let i = 0; i < state.groups.length; i++) if (state.groups[i].id === ent.group) state.groups[i].leaked += 1;
+}
 /**
  * Something reached the ground at the end of its dive, or flew into a wall (`solid`): the blast, and the asset's
  * loss if it was on its mark.
@@ -136,16 +140,15 @@ function strikeHome(state, map, ent, spec, solid = null) {
   if (onMark && spec.warheadKg > 0 && spec.speedMs >= AIR.geran2.speedMs && ent.goalAsset.startsWith('base:')) {
     // (the campaign's: a base that is hit is out of use for the rest of this night and the next)
     const base = state.bases.find(one => one.id === ent.goalAsset.slice(5));
+    if (base && ent.kind !== 'lancet') countLeak(state, ent);
     if (base && base.closedUntil < 1e8 && ent.kind !== 'lancet') {
       base.closedUntil = 1e9;
-      state.leaks += 1;
       state.events.push({ type: 'radio', from: 'control', urgent: true, text: 'Control: ' + base.name + ' is hit. It is closed.' });
     }
   }
   if (!asset || spec.warheadKg <= 0) return;
   hitAsset(state, asset.id, SOLID.HEAVY_HIT_HP, 'enemy', ent.x, ent.y, ent.z);
-  state.leaks += 1;
-  for (let i = 0; i < state.groups.length; i++) if (state.groups[i].id === ent.group) state.groups[i].leaked += 1;
+  countLeak(state, ent);
   state.events.push({ type: 'radio', from: 'control', text: 'Control: one got through to ' + asset.name + '.' });
 }
 function stepDive(state, map, ent, spec, dt) {

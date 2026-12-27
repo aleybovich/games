@@ -141,7 +141,7 @@ export function nightOf(campaign) {
     return { ...group, startKm: km };
   });
   const coming = groups.filter(group => group.goal === chosen.two).reduce((sum, group) => sum + group.kinds.length, 0);
-  const post = chosen.two === 'with' ? null : { x: goalAt(chosen.two).x, z: goalAt(chosen.two).z, most: Math.max(1, Math.round(coming * CAMPAIGN.POST_SHARE)), name: goalName(chosen.two) };
+  const post = chosen.two === 'with' ? null : { goal: chosen.two, x: goalAt(chosen.two).x, z: goalAt(chosen.two).z, most: Math.max(1, Math.round(coming * CAMPAIGN.POST_SHARE)), name: goalName(chosen.two) };
   return {
     number: campaign.night, title: plan.title, hour: plan.hour, sky: plan.sky, baseId: chosen.base, groups, places, placeHp: CAMPAIGN.PLACE_HP,
     closed: campaign.closed, stock: campaign.stock, radar: radarShare(campaign), post, repaired: chosen.repair,
@@ -175,8 +175,9 @@ export function applyNight(campaign, sim) {
   }
   const kills = Object.keys(sim.kills).reduce((sum, kind) => sum + (AIR[kind] ? sim.kills[kind] : 0), 0);
   const hits = ASSETS.filter(asset => campaign.places[asset.id] < (night.places[asset.id] || 0)).map(asset => ({ id: asset.id, lost: campaign.places[asset.id] === 0 }));
-  const supply = supplyOf(campaign), stockWas = campaign.stock;
-  campaign.stock = Math.min(CAMPAIGN.STOCK_MAX, sim.store + (heliLost ? 0 : sim.heli.aam) + supply);
+  const stockWas = campaign.stock, left = sim.store + (heliLost ? 0 : sim.heli.aam);
+  const supply = Math.max(0, Math.min(supplyOf(campaign), CAMPAIGN.STOCK_MAX - left));       // what the store has room for
+  campaign.stock = left + supply;
   campaign.closed = closed;
   campaign.kills += kills;
   campaign.wingKills += sim.wing ? sim.wing.kills : 0;

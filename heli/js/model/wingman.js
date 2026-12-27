@@ -14,7 +14,7 @@ const TURN = Math.PI * 2;
 /**
  * mode: 'hold' over the base until the player lifts off | 'hunt' | 'cover' beside the player | 'home' to rearm |
  * 'pad' standing there. targetId: the drone it is on, or 0. busyT: seconds in this mode. kills: its own.
- * post: { x, z, most, name } where it was sent alone for the night (the campaign), or null: it guards that place,
+ * post: { goal, x, z, most, name } where it was sent alone for the night (the campaign), or null: it guards that place,
  * goes nowhere else but to rearm, and stops at most so many.
  * news: what it has just done, for chatter.js: { what, kind, id } or null.
  */
@@ -58,6 +58,7 @@ function choose(state, wing) {
     const away = Math.hypot(ent.x - wing.x, ent.z - wing.z), fromPlayer = Math.hypot(ent.x - heli.x, ent.z - heli.z);
     if (ent === marked && !heli.landed && fromPlayer < WING.YIELD_M) continue;
     let cost = away;
+    if (wing.post && ent.goalAsset !== wing.post.goal) continue;       // the neighbours' drones are not what it was sent for
     if (wing.post && Math.hypot(ent.x - wing.post.x, ent.z - wing.post.z) > WING.POST_M) continue;
     if (!heli.landed && fromPlayer < WING.PLAYERS_M) cost += WING.PLAYERS_COST_M * (1 - fromPlayer / WING.PLAYERS_M);
     if (marked && marked.group && marked.group === ent.group) cost += WING.SAME_GROUP_COST_M;

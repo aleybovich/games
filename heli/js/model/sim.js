@@ -100,7 +100,7 @@ export function readyWorld(map) {
   worldOf(map).tall();
 }
 
-const legName = (missionId, night) => (night ? missionId + ':' + night.baseId : missionId);
+const legName = (missionId, night) => (night ? missionId + ':' + night.number + ':' + night.baseId : missionId);
 const legs = new Map();               // where each mission starts and first leads, as its last sortie had it
 /**
  * Works out some of the ground a sortie of this mission starts over (round its pad and along the first of the way

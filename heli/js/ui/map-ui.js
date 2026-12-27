@@ -654,6 +654,8 @@ function paintBases(ctx, v, state, time) {
   }
 }
 const closedNames = new Map();
+const ALL_NIGHT_S = 1e6;                  // a base that is closed for longer than this does not open again tonight
+const closedWords = left => (left > ALL_NIGHT_S ? 'closed tonight' : 'closed ' + formatEta(left));
 /** "FARP Ochakiv · closed 2:14", built once a second, not once a frame. */
 function closedName(base, t) {
   const left = Math.ceil(base.closedUntil - t);
@@ -661,7 +663,7 @@ function closedName(base, t) {
   if (!rec) closedNames.set(base.id, rec = { left: -1, text: '' });
   if (rec.left !== left) {
     rec.left = left;
-    rec.text = `${base.name} · closed ${formatEta(left)}`;
+    rec.text = `${base.name} · ${closedWords(left)}`;
   }
   return rec.text;
 }
@@ -1647,9 +1649,9 @@ function refreshInfo() {
   let steerWord = 'Steer here';
   if (sel.type === 'base') {
     const left = world ? (thing.closedUntil || 0) - world.t : 0;
-    put('eyebrow', `${KIND_WORDS[thing.kind] || 'Base'} · ${left > 0 ? 'closed ' + formatEta(left) : 'open'}`);
+    put('eyebrow', `${KIND_WORDS[thing.kind] || 'Base'} · ${left > 0 ? closedWords(left) : 'open'}`);
     flag(left > 0);
-    noteText = left > 0 ? 'Hit by a missile strike: no fuel or weapons here until it reopens.' : 'Land on the pad to rearm, refuel and repair.';
+    noteText = left > ALL_NIGHT_S ? 'It was hit: no fuel or weapons here tonight.' : left > 0 ? 'Hit by a missile strike: no fuel or weapons here until it reopens.' : 'Land on the pad to rearm, refuel and repair.';
   } else if (sel.type === 'air') {
     const goal = thing.goalAsset ? byId(assetsOf(world), thing.goalAsset) : null;
     const meet = interceptNow(world, thing);

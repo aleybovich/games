@@ -83,6 +83,7 @@ function start(missionId) {
   }
 }
 function toTitle() {
+  settleNight();
   leaveMap();
   readying = '';
   game.sim = null;
@@ -106,8 +107,16 @@ function bookSortie(result) {
  * in hand waits for Continue, and is written back when a rewind takes the night up again.
  */
 function keepNight() {
-  if (game.missionId !== 'campaign' || !game.campaign) return;
-  saveCampaign(storage, applyNight(JSON.parse(JSON.stringify(game.campaign)), game.sim));
+  if (game.missionId !== 'campaign' || !game.campaign || game.booked) return;
+  game.booked = applyNight(JSON.parse(JSON.stringify(game.campaign)), game.sim);
+  saveCampaign(storage, game.booked);
+}
+/** Takes over what the finished night left. Whoever leaves a finished night comes past here, by whatever button. */
+function settleNight() {
+  if (!game.booked) return false;
+  game.campaign = game.booked;
+  game.booked = null;
+  return true;
 }
 /** Works on the ground of the mission that is being briefed or has just started, for a few milliseconds. */
 function readyGround() {
@@ -128,7 +137,6 @@ export function updateFlow(dt) {
   if (endTimer > 0) return;
   endTimer = -1;
   leaveMap();
-  keepNight();
   setMode('debrief');
 }
 
@@ -169,7 +177,8 @@ function takeOver() {
     game.career = JSON.parse(careerBefore);
     careerBefore = null;
     saveCareer(storage, game.career);
-    if (game.missionId === 'campaign' && game.campaign) saveCampaign(storage, game.campaign);
+    if (game.booked) saveCampaign(storage, game.campaign);
+    game.booked = null;
   }
   endTimer = -1;
   cleanStage();
@@ -250,6 +259,7 @@ function onEvent(event) {
     case 'end':
       endTimer = event.result === 'won' ? DEBRIEF_AFTER_WIN_S : DEBRIEF_AFTER_LOSS_S;
       bookSortie(event.result);
+      keepNight();
       break;
     default: break;
   }
@@ -278,14 +288,12 @@ export function initFlow() {
   });
   on('cmd:campaign-next', () => {
     // the night counts from here on: until now it could still be rewound
-    if (!game.sim || !game.sim.mission.night || !game.sim.mission.result) return;
-    applyNight(game.campaign, game.sim);
-    saveCampaign(storage, game.campaign);
-    game.sim = null;
-    game.history = null;
+    if (!game.booked) return;
+    toTitle();
     emit('cmd:brief', 'campaign');
   });
-  on('cmd:restart', () => start(game.missionId));
+  // (a night that is over cannot be flown again from the pause menu: it leads to the next evening)
+  on('cmd:restart', () => emit(game.booked ? 'cmd:campaign-next' : 'cmd:start', game.missionId));
   on('cmd:title', toTitle);
   on('cmd:pause', () => { if (game.mode === 'flight') setPaused(true); });
   on('cmd:resume', () => setPaused(false));
