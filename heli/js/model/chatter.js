@@ -13,6 +13,9 @@ const LINES = {
   going: ['Two: understood, on my way to {name}. {min}.', 'Two: heading for {name}. {min}.'],
   hunt: ['Two: understood, going hunting.', 'Two: I will find my own. Good luck.'],
   stay: ['Two: understood, staying close to you.', 'Two: I am on your wing and I stay there.'],
+  lift: ['Two: understood. I go as soon as you are up.', 'Two: will do, the moment you lift off.'],
+  huntshare: ['Two: I am ahead of you already. You take the next one, then I hunt again.'],
+  guardshare: ['Two: going back to {name}, but I have done most of my part there.'],
   later: ['Two: understood. I am rearming first.', 'Two: will do, as soon as I am rearmed.'],
   postshare: ['Two: I have done what I can at {name}. The rest is yours.'],
   returning: ['Two: coming back to you.', 'Two: turning back. I will form up on you.'],
@@ -79,10 +82,11 @@ function wingNews(state) {
   if (!news) return;
   wing.news = null;
   const ent = state.ents.find(one => one.id === news.id);
-  if (news.order) {
-    const post = wing.post, minutes = post ? Math.round(Math.hypot(post.x - wing.x, post.z - wing.z) / HELI.MAX_SPEED_MS / 60) : 0;
+  const post = wing.post;
+  if (news.order || (post && ['joining', 'back'].includes(news.what) && Math.hypot(post.x - wing.x, post.z - wing.z) > TALK.AT_POST_M)) {
+    const minutes = post ? Math.round(Math.hypot(post.x - wing.x, post.z - wing.z) / HELI.MAX_SPEED_MS / 60) : 0;
     const min = minutes < 1 ? 'I am nearly there' : minutes === 1 ? 'One minute' : minutes + ' minutes';
-    want(state, news.what === 'guard' ? 'going' : news.what, 8, { name: post ? post.name : '', min });
+    want(state, news.order && news.what !== 'guard' ? news.what : 'going', 8, { name: post ? post.name : '', min });
     return;
   }
   if (wing.post && news.what === 'share') {

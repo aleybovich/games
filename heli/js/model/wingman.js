@@ -16,7 +16,8 @@ const TURN = Math.PI * 2;
  * 'pad' standing there. targetId: the drone it is on, or 0. busyT: seconds in this mode. kills: its own.
  * order: what the player told it (orderWing): 'hunt' | 'stay' beside the player | 'guard' a place.
  * post: { goal, x, z, name }, the place it guards, or null: it goes nowhere else but to rearm, and stops
- * WING.POST_SHARE of what comes for it. guarded: { goal: kills there }, which do not count against its share of the hunt.
+ * WING.POST_SHARE of what comes for it. guarded: { goal: { kills, seen } }, what it shot down there, which does
+ * not count against its share of the hunt, and the ids of the slow drones that came for the place.
  * news: what it has just done, for chatter.js: { what, kind, id } or null.
  */
 export function newWing(state, map, post = null) {
@@ -34,7 +35,7 @@ const byId = (state, id) => state.ents.find(ent => ent.id === id);
 function change(wing, mode, what, ent) {
   wing.mode = mode;
   wing.busyT = 0;
-  if (what) wing.news = { what, kind: ent ? ent.kind : '', id: ent ? ent.id : 0 };
+  if (what && !(wing.news && wing.news.order)) wing.news = { what, kind: ent ? ent.kind : '', id: ent ? ent.id : 0 };
 }
 
 // ---- which drone ------------------------------------------------------------------------------------------------
@@ -42,18 +43,26 @@ function change(wing, mode, what, ent) {
 /** Slow enough for a helicopter to catch, and flown for something on the ground. */
 const huntable = ent => ent.alive && ent.seen && ent.cls === 'air' && ent.side === 'ru' && !AIR[ent.kind].gunship
   && AIR[ent.kind].speedMs <= WING.FASTEST_PREY_MS && ent.y < WING.HIGHEST_PREY_M;
+/** Counts what comes for the place it guards: all of them, also those that were shot down or got through since. */
+function watch(state, wing) {
+  const { goal } = wing.post, record = wing.guarded[goal] || (wing.guarded[goal] = { kills: 0, seen: [] });
+  for (const ent of state.ents) {
+    if (ent.alive && ent.cls === 'air' && ent.goalAsset === goal && AIR[ent.kind].speedMs <= WING.FASTEST_PREY_MS && !record.seen.includes(ent.id)) record.seen.push(ent.id);
+  }
+  return record;
+}
+/** The player is on the pad and has not fired: nobody starts without the player. In the campaign it is sent out alone. */
+const waitsFor = (state, wing) => state.heli.landed && state.firstShotT < 0 && !(wing.post && state.mission && state.mission.night);
 /** It takes its share and no more: at most WING.LEAD kills ahead of the player, whose fight this is. */
 function hadItsShare(state, wing) {
   if (wing.post) {
-    const { goal } = wing.post, mine = wing.guarded[goal] || 0;
-    let coming = 0;
-    for (const ent of state.ents) if (ent.alive && ent.cls === 'air' && ent.goalAsset === goal && AIR[ent.kind].speedMs <= WING.FASTEST_PREY_MS) coming += 1;
-    return mine >= Math.max(1, Math.round((coming + mine) * WING.POST_SHARE));
+    const { kills, seen } = watch(state, wing);
+    return kills >= Math.max(1, Math.round(seen.length * WING.POST_SHARE));
   }
   let own = 0;
   for (const kind of Object.keys(state.kills)) if (AIR[kind]) own += state.kills[kind];
   let guarding = 0;
-  for (const goal of Object.keys(wing.guarded)) guarding += wing.guarded[goal];
+  for (const goal of Object.keys(wing.guarded)) guarding += wing.guarded[goal].kills;
   return wing.kills - guarding >= own + WING.LEAD;
 }
 /** The best drone for it: near, but not the player's, nor one of the group the player is among. */
@@ -91,7 +100,8 @@ export function orderWing(state, order, goal = '') {
   wing.lookT = 0;
   const busy = wing.mode === 'home' || wing.mode === 'pad';           // it finishes rearming first
   if (!busy) wing.mode = 'cover';
-  wing.news = { what: busy ? 'later' : order, kind: '', id: 0, order: true };
+  const word = busy ? 'later' : waitsFor(state, wing) ? 'lift' : order !== 'stay' && hadItsShare(state, wing) ? order + 'share' : order;
+  wing.news = { what: word, kind: '', id: 0, order: true };
   return true;
 }
 function think(state, wing) {
@@ -212,7 +222,7 @@ function shoot(state, map, wing, ent, dt) {
   if (hits) damageEntity(state, ent, hits * GUN.DAMAGE, 'wing');
   if (ent.alive) return;
   wing.news = { what: 'kill', kind: ent.kind, id: ent.id };
-  if (wing.post) wing.guarded[wing.post.goal] = (wing.guarded[wing.post.goal] || 0) + 1;
+  if (wing.post) watch(state, wing).kills += 1;
 }
 
 // ---- a step -----------------------------------------------------------------------------------------------------
@@ -255,14 +265,13 @@ export function stepWing(state, map, dt) {
   if (!wing) return;
   wing.busyT += dt;
   const heli = state.heli, over = state.mission && state.mission.result;
-  if (wing.mode === 'hold' && !wing.post) {
+  if (wing.mode === 'hold' && !(wing.post && state.mission && state.mission.night)) {
     circle(state, map, wing, heli.x, heli.z, dt);
     if (!heli.landed && heli.agl > WING.PLAYER_UP_M) change(wing, 'cover', 'joining');
     return;
   }
   if (wing.mode === 'home' || wing.mode === 'pad') { rearm(state, map, wing, dt); return; }
-  // the player went back to the pad without having fired: nobody starts without the player
-  if (!wing.post && heli.landed && state.firstShotT < 0 && !over) {
+  if (waitsFor(state, wing) && !over) {
     wing.targetId = 0;
     wing.mode = 'hold';
     return;

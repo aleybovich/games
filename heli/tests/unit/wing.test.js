@@ -158,11 +158,11 @@ test('sent to a place in flight it hurries there, stops most of what comes, and 
   assert.ok(said(events).some(text => text.includes(place.name)));
   for (let i = 0; i < 4; i++) addEnemy(state, flat, 'geran2', place.x + 6000 + i * 300, place.z, { up: 300, yaw: -Math.PI / 2 }).goalAsset = place.id;
   run(state, flat, 420);
-  const got = state.wing.guarded[place.id];
+  const got = state.wing.guarded[place.id].kills;
   assert.ok(got >= 1 && got <= 3, `its share of four: ${got}`);
   orderWing(state, 'stay');
   assert.equal(state.wing.post, null);
-  assert.deepEqual(state.wing.guarded, { [place.id]: got }, 'what it did there stays counted there');
+  assert.equal(state.wing.guarded[place.id].kills, got, 'what it did there stays counted there');
 });
 
 test('an order while it rearms waits until it is done', () => {
@@ -173,4 +173,36 @@ test('an order while it rearms waits until it is done', () => {
   run(state, flat, WING.REARM_S + 5);
   assert.equal(state.wing.mode, 'cover');
   assert.equal(state.wing.post.goal, state.assets[0].id);
+});
+
+test('on guard it does its part of every wave, not of the first alone', () => {
+  const state = pair(), place = state.assets[0], stopped = [];
+  Object.assign(state.wing, { x: place.x, z: place.z });
+  orderWing(state, 'guard', place.id);
+  for (let wave = 0; wave < 4; wave++) {
+    const before = state.wing.kills;
+    for (let i = 0; i < 4; i++) addEnemy(state, flat, 'geran2', place.x + 6000 + i * 400, place.z, { up: 300, yaw: -Math.PI / 2 }).goalAsset = place.id;
+    state.wing.gun = WING.ROUNDS;
+    run(state, flat, 300);
+    state.ents.length = 0;
+    stopped.push(state.wing.kills - before);
+  }
+  assert.ok(stopped[2] >= 1 && stopped[3] >= 1, stopped.join(' '));
+});
+
+test('it goes nowhere before the player lifts off, whatever it is told, and says so', () => {
+  const state = createSim(flat, 'first-watch', { seed: 2 }), asset = state.assets[0];
+  run(state, flat, 10);
+  orderWing(state, 'guard', asset.id);
+  const events = run(state, flat, 60);
+  assert.ok(said(events).some(text => /as you are up|you lift off/.test(text)), said(events).join('|'));
+  assert.ok(Math.hypot(state.wing.x - state.heli.x, state.wing.z - state.heli.z) < WING.HOLD_M * 2);
+  assert.equal(state.wing.kills, 0);
+});
+
+test('an order is answered also when there is something to shoot at', () => {
+  const state = pair();
+  addEnemy(state, flat, 'geran2', 3000, -3000, { up: 300, yaw: 0 });
+  orderWing(state, 'stay');
+  assert.ok(said(run(state, flat, 15)).some(text => /staying close|I stay there/.test(text)));
 });

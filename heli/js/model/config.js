@@ -326,7 +326,7 @@ export const WING = {
   PAD_M: 14, PAD_CLEAR_M: 900,
 };
 /** Who may talk when (model/chatter.js): the quiet a line needs before it, and how long it waits for that. */
-export const TALK = { HELLO_S: 9, GAP_S: 5, STALE_S: 9, IDLE_S: 32, SIGHT_SHARE: 0.9, BESIDE_M: 600 };
+export const TALK = { HELLO_S: 9, GAP_S: 5, STALE_S: 9, IDLE_S: 32, SIGHT_SHARE: 0.9, AT_POST_M: 4000, BESIDE_M: 600 };
 /** With the sky empty and the player up, the next wave is this near (model/missions.js). */
 export const HURRY = { NEXT_S: 18 };
 export const CONTROL = {

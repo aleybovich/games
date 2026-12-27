@@ -1622,7 +1622,7 @@ function guardGoal() {
   const sel = ui.sel, thing = selected(), world = game.sim;
   if (!sel || !thing || !world || !world.wing || (world.mission && world.mission.result)) return '';
   if (sel.type === 'asset') return thing.hp > 0 ? thing.id : '';
-  return sel.type === 'base' ? 'base:' + thing.id : '';
+  return sel.type === 'base' && world.mission && world.mission.night ? 'base:' + thing.id : '';        // only there do drones come for a base
 }
 const NAV_SAME_M = 80;
 function isSteeredTo(sel, thing) {
