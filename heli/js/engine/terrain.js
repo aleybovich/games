@@ -308,13 +308,6 @@ void main(){
   vec3 grass=mix(lin(vec3(0.47,0.50,0.27)),lin(vec3(0.66,0.61,0.38)),n1.g)*(0.80+0.40*n3.r);
   // steppe close up: clumps, dry patches where the soil shows
   grass*=1.0+(d1.r-0.5)*0.55+(d2.b-0.5)*0.45;
-#ifndef CANOPY
-  if(uPlants.x>0.5&&dist<1500.0){
-    // and its tufts and weeds one by one: the picture of a fallow field, laid across the country
-    vec4 tufts=cropTexel(${float(FALLOW)},${float(CROPS[FALLOW].tileM)},TURN*vWorld.xz,TURN*wx,TURN*wy);
-    grass*=mix(vec3(1.0),tufts.rgb*(0.85+0.4*tufts.a),0.75*(1.0-smoothstep(900.0,1500.0,dist)));
-  }
-#endif
   grass=mix(grass,dust*(0.8+0.4*d1.a),smoothstep(0.60,0.80,d2.b+(d1.r-0.5)*0.35)*0.55);
   vec4 rowsOf;
   vec3 crop;
@@ -338,6 +331,13 @@ void main(){
   vec2 midW=mid+vec2(turn.x*midQ.x-turn.y*midQ.y,turn.y*midQ.x+turn.x*midQ.y);
   float cropMid=textureLod(tCover2,clamp(midW/WORLD+0.5,0.0008,0.9992),0.0).r;
   float cropland=smoothstep(0.36,0.44,cropMid)*smoothstep(0.06,0.20,c2.r);
+#ifndef CANOPY
+  if(uPlants.x>0.5&&dist<1500.0&&(cropland<0.99||seamM<12.0)){
+    // the tufts and weeds of rough grass one by one: the picture of a fallow field, laid across the country
+    vec4 tufts=cropTexel(${float(FALLOW)},${float(CROPS[FALLOW].tileM)},TURN*vWorld.xz,TURN*wx,TURN*wy);
+    grass*=mix(vec3(1.0),tufts.rgb*(0.85+0.4*tufts.a),0.75*(1.0-smoothstep(900.0,1500.0,dist)));
+  }
+#endif
   // the marks of the last pass of the machines: broad swaths, and the rows themselves from close by
   float swathM=mix(5.0,11.0,hs.b);
   float swath=sin(across*6.2831853/swathM)*(1.0-smoothstep(0.15,0.45,pxAcross/swathM));
@@ -345,7 +345,7 @@ void main(){
   float rowsSeen=1.0-smoothstep(0.15,0.45,pxAcross/rowsOf.x);
   float row=sin(rowWave)*rowsSeen;
   float worn=rowsOf.w,combed=1.0;
-  if(uPlants.x>0.5){
+  if(uPlants.x>0.5&&cropland>0.0){
     // the crop itself, from above
     vec4 stand=fieldStand(grown);
     // the two axes of the rows in the world, and the same point in metres of the rows (round a circle every stretch of
@@ -389,8 +389,10 @@ void main(){
     // the side of a row toward the sun, and the shade it throws on the next
     vec2 sunP=vec2(dot(SUN_DIR.xz,rowAxis),dot(SUN_DIR.xz,alongAxis));
     float low=length(sunP);
-    vec4 sunward=cropTexel(grown,stand.y,p+sunP/max(low,0.01)*0.22*rowsOf.x,gx,gy);
-    combed=1.0+clamp((plant.a-sunward.a)*1.5*low*(1.0-0.8*cloud),-0.55,0.75)*told;
+    if(told>0.0){
+      vec4 sunward=cropTexel(grown,stand.y,p+sunP/max(low,0.01)*0.22*rowsOf.x,gx,gy);
+      combed=1.0+clamp((plant.a-sunward.a)*1.5*low*(1.0-0.8*cloud),-0.55,0.75)*told;
+    }
     combed*=1.0+(plant.a-mean)*0.6*told;
 #ifdef CANOPY
     // (the look through the crop stops at the tallest and brightest of it: the mean stays the field's own colour)

@@ -810,6 +810,20 @@ there is two things, both on the pattern's own rows, so they agree with the plan
 On top go the sprayer's wheel tracks (`tramM`, where no plant stands either: `onTram`), the wind in the wheat, the shade a tall crop throws on what lies
 beside it (`standAt`), and round bales on six stubble fields of ten. None of it is solid. The ground's program reads 15 pictures; a phone promises 16.
 
+What they add, counted the same way over the same fields by day (triangles / draw calls, before and after):
+
+| Place | Before | After |
+|---|---|---|
+| fields, 150 m up, full scenery | 404k / 89 | 481k / 105 |
+| fields, 60 m up, full scenery | 470k / 105 | 539k / 121 |
+| fields, 15 m, light scenery | 166k / 76 | 237k / 86 |
+| fields, 60 and 150 m, light scenery | 127k / 64 | 197k / 74 |
+| fields, 300 m, light scenery | 127k / 62 | 197k / 72 |
+
+The two crop looks (the plant, and the one toward the sun) are taken only on cropland, the second only while rows can be told apart; the
+line of sight adds up to eight on a standing crop. Drawn by a processor, a frame at 150 m takes about 15% longer than
+without any of this; what it costs a phone's chip has not been measured.
+
 What a frame draws, counted by `renderer.info` on the light scenery at 402 x 750 (triangles / draw calls):
 
 | Place | Detailed | Plain |
