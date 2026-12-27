@@ -9,8 +9,9 @@ import { lump } from './scenery-crops.js';
 import { createCanopies, makeCanopy } from '../model/canopy.js';
 import { TILE_M } from '../model/pattern.js';
 
-const VERTICES_MOST = 5000, TRIANGLES_MOST = 4600;      // no tile has more than this
+const VERTICES_MOST = 6000, TRIANGLES_MOST = 4600;      // no tile has more than this
 const AHEAD_M = 120, KEEP_M = 200;    // a tile is filled this far before it can show, and given up this far beyond
+const FILL_MS = 2;                    // a frame goes on filling tiles until this much time is spent: a new place has nearly sixty to fill
 const SINK_SHARE = 0.80;              // the crops sink into the ground over the last fifth of the range
 const TALLER = 0.25;                  // far off they stand this much taller than life: a crop's edge is only a few pixels there
 const TALLEST_M = 4;
@@ -55,6 +56,11 @@ export function createCanopyScenery({ scene, map, crops, rangeM }) {
     scene.add(mesh);
     return mesh;
   }
+  // Drawn once with nothing in it, behind the loading screen: no field may be in sight there, and the shader must be
+  // compiled before the first one is. It goes when the first real tile stands.
+  const first = makeMesh();
+  first.geometry.setDrawRange(0, 0);
+  first.frustumCulled = false;
   function send(attribute, count) {
     attribute.clearUpdateRanges();
     attribute.addUpdateRange(0, count);
@@ -71,6 +77,7 @@ export function createCanopyScenery({ scene, map, crops, rangeM }) {
     mesh.updateMatrix();
     mesh.updateMatrixWorld(true);
     mesh.visible = lists.triangles > 0;
+    if (first.visible && mesh.visible) first.visible = false;
     return { cx, cz, mesh, triangles: lists.triangles };
   }
   function layBales(ring, x, z) {
@@ -86,7 +93,7 @@ export function createCanopyScenery({ scene, map, crops, rangeM }) {
   }
   const outside = (cx, cz, x, z) => Math.hypot(Math.max(cx * TILE_M - x, 0, x - (cx + 1) * TILE_M), Math.max(cz * TILE_M - z, 0, z - (cz + 1) * TILE_M));
 
-  /** Every frame, with the eye's place: gives up what is far behind and fills the nearest missing tile (a millisecond at the most). Returns how many are still missing. */
+  /** Every frame, with the eye's place: gives up what is far behind and fills the nearest missing ones for a while (FILL_MS). Returns how many are still missing. */
   function update(x, z, ground) {
     if (!on) return 0;
     for (const [key, tile] of tiles) {
@@ -96,6 +103,16 @@ export function createCanopyScenery({ scene, map, crops, rangeM }) {
       tiles.delete(key);
       stats.triangles -= tile.triangles;
     }
+    const until = performance.now() + FILL_MS;
+    let missing = fillNearest(x, z);
+    while (missing > 0 && performance.now() < until) missing = fillNearest(x, z);
+    // (laid out once the ground round the eye is known, not again for every tile of it)
+    if (missing === 0) updateRing(bales, x, ground, z);
+    stats.tiles = tiles.size; stats.waiting = missing;
+    return missing;
+  }
+  /** Fills the nearest tile that is missing. Returns how many are missing after that. */
+  function fillNearest(x, z) {
     const ex = Math.floor(x / TILE_M), ez = Math.floor(z / TILE_M);
     let missing = 0, best = Infinity, bx = 0, bz = 0;
     for (let j = -across; j <= across; j++) {
@@ -113,9 +130,6 @@ export function createCanopyScenery({ scene, map, crops, rangeM }) {
       if (tile.mesh.userData.lists.bales > 0) bales.stale = true;
       missing--;
     }
-    // (laid out once the ground round the eye is known, not again for every tile of it)
-    if (missing === 0) updateRing(bales, x, ground, z);
-    stats.tiles = tiles.size; stats.waiting = missing;
     return missing;
   }
   const keyOf = (cx, cz) => (cx + 4096) * 8192 + cz + 4096;

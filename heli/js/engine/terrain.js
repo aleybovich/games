@@ -27,7 +27,9 @@ const KEEP_INSIDE_CELLS = 2;      // a ring draws up to this many cells inside i
 const SLOPE_RANGE = 0.6;          // the normal picture holds slopes up to this (rise over run)
 const DETAIL_ROWS_M = 24, DETAIL_WIDE_M = 71;     // the detail picture's size on the ground, laid along the rows and across the country
 
-const TROD_MOST = 12, TROD_M = 7, TROD_NEAR_M = 1600;      // this many flattened places at the most, this wide, no further from the eye
+const TROD_MOST = 12, TROD_M = 7, TROD_NEAR_M = 1600;
+const TROD_MOST_M = 45, CROP_OVER_M = 1.4;      // seen low from afar the flat place is wider: a crop this much higher than a vehicle's middle must not stand in the line of sight
+// (so many flattened places at the most, this wide at least, no further from the eye than TROD_NEAR_M)
 const trodden = { value: Array.from({ length: TROD_MOST }, () => new THREE.Vector4()) };
 const FALLOW = CROPS.length - 1;
 const STREET_TILE_M = 880;            // data/towns.bin's tiles
@@ -188,13 +190,17 @@ vec4 cropTexel(float crop,float tile,vec2 p,vec2 gx,vec2 gy){
   return vec4(t.rgb*${float(1 / MEAN)},t.a);
 }
 // How high a crop stands at a place on the district's axes, metres (0 on a track, in a field that has none).
-float standAt(vec2 q,vec2 block,vec2 salt,float pivots,float px){
+float standAt(vec2 q,vec2 block,vec2 salt,float pivots,float px,vec2 mid,vec2 turn){
   vec2 fp=q/block,cell=floor(fp)+salt,f=fract(fp);
   vec4 h=H(cell);
   float stackU=step(0.5,h.r),strips=mix(1.0+floor(h.g*2.99),1.0,pivots),t=mix(f.y,f.x,stackU)*strips,strip=floor(t);
   float side=pivots>0.5?block.x*${float(PIVOT_RADIUS)}-length((f-0.5)*block)
     :min(min(min(f.x,1.0-f.x)*block.x,min(f.y,1.0-f.y)*block.y)-2.6,min(fract(t),1.0-fract(t))/strips*mix(block.y,block.x,stackU)-0.9);
-  return fieldStand(cropAt(H(cell+vec2(strip*37.0+11.0,strip*17.0+5.0)).r,pivots)).x*smoothstep(-px,px,side);
+  // (nothing stands on a field that is not cropland, which is asked at its middle as everywhere)
+  vec2 midQ=mix((floor(fp)+mix(vec2(0.5,(strip+0.5)/strips),vec2((strip+0.5)/strips,0.5),stackU))*block,(floor(fp)+0.5)*block,pivots);
+  vec2 midW=mid+vec2(turn.x*midQ.x-turn.y*midQ.y,turn.y*midQ.x+turn.x*midQ.y);
+  float grows=smoothstep(0.36,0.44,textureLod(tCover2,clamp(midW/WORLD+0.5,0.0008,0.9992),0.0).r);
+  return fieldStand(cropAt(H(cell+vec2(strip*37.0+11.0,strip*17.0+5.0)).r,pivots)).x*smoothstep(-px,px,side)*grows;
 }
 void main(){
 #ifdef CANOPY
@@ -658,7 +664,7 @@ void main(){
 #ifdef CANOPY
       base=vStand.x*vStand.y;
 #endif
-      float a=standAt(q+toSun*0.45,block,salt,pivots,pxM)-base,b=standAt(q+toSun*1.1,block,salt,pivots,pxM)-base,c=standAt(q+toSun*1.9,block,salt,pivots,pxM)-base;
+      float a=standAt(q+toSun*0.45,block,salt,pivots,pxM,mid,turn)-base,b=standAt(q+toSun*1.1,block,salt,pivots,pxM,mid,turn)-base,c=standAt(q+toSun*1.9,block,salt,pivots,pxM,mid,turn)-base;
       float shade=max(max(smoothstep(0.3,0.6,a),smoothstep(0.95,1.25,b)),smoothstep(1.75,2.05,c));
       landSun*=1.0-0.72*shade*(1.0-paved)*(1.0-smoothstep(900.0,1300.0,dist));
     }
@@ -802,7 +808,8 @@ export function setTrodden(units) {
   for (let i = 0; i < units.length && n < TROD_MOST; i++) {
     const unit = units[i];
     if (unit.cls !== 'ground' || Math.abs(unit.x - eye.x) > TROD_NEAR_M || Math.abs(unit.z - eye.z) > TROD_NEAR_M) continue;
-    trodden.value[n++].set(unit.x, unit.z, TROD_M, 0);
+    const sightM = CROP_OVER_M * Math.hypot(unit.x - eye.x, unit.z - eye.z) / Math.max(eye.y - unit.y, 1);
+    trodden.value[n++].set(unit.x, unit.z, Math.min(TROD_MOST_M, Math.max(TROD_M, sightM)), 0);
   }
   if (n < TROD_MOST) trodden.value[n].z = 0;
 }

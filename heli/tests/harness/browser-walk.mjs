@@ -23,6 +23,8 @@ const { page } = game;
 let shots = 0;
 
 const frames = count => page.evaluate(([n, dt]) => { for (let i = 0; i < n; i++) globalThis.ShahedHunter.frameOnce(dt); }, [count, FRAME_S]);
+/** So many seconds of the game in few, long frames, for what only has to come about. */
+const wait = seconds => page.evaluate(s => { for (let i = 0; i < s * 10; i++) globalThis.ShahedHunter.frameOnce(0.1); }, seconds);
 /** Flies on for so many seconds without drawing: a machine without a graphics card is far behind after a hundred frames. */
 const fly = seconds => page.evaluate(s => { for (let i = 0; i < s * 30; i++) globalThis.ShahedHunter.stepGame(1 / 30); }, seconds);
 const mode = () => page.evaluate(() => globalThis.ShahedHunter.game.mode);
@@ -335,7 +337,7 @@ try {
     sim.ents.length = 0;
     sim.firstShotT = sim.t;
   });
-  await frames(400);
+  await wait(6.7);
   assert.equal(await mode(), 'debrief');
   await shot('campaign-debrief');
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('shahedhunter.campaign.v1')).night), 2, 'the night is in the save already');
