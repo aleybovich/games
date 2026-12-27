@@ -4,7 +4,7 @@ import { clearFx } from '../engine/fx.js';
 import { setPlants } from '../engine/scenery.js';
 import { clearViews, paintKillMarks } from './views.js';
 import { resetCamera, shakeCamera } from './camera.js';
-import { canEaseBack, easeLookBack } from '../model/look.js';
+import { isTurned, easeLookBack } from '../model/look.js';
 import { clearTape, cutTape, easeIn } from './loop.js';
 import { setPreference } from './quality.js';
 import { createSim, readySortie, quiet } from '../model/sim.js';
@@ -316,7 +316,7 @@ export function initFlow() {
   on('cmd:resume', () => setPaused(false));
   on('cmd:map', toggleMap);
   on('cmd:view', () => {
-    if (canEaseBack(game.look)) {      // looking around: first back to the normal view
+    if (isTurned(game.look)) {      // looking around: first back to the normal view
       easeLookBack(game.look);
       return;
     }

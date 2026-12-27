@@ -39,7 +39,9 @@ test('a push of the stick takes it back at once; the climb buttons do not', () =
   flyThere(state, { x: heli.x, z: heli.z - 40000, name: 'far' });
   run(state, flat, 5, input => { input.lift = 1; });
   assert.ok(heli.auto, 'climbing is not steering');
-  const events = run(state, flat, 0.1, input => { input.sx = 0.5; });
+  assert.equal(whats(run(state, flat, 0.1, input => { input.sx = 0.5; })).length, 0, 'a brush of the glass is no push');
+  run(state, flat, 0.1);
+  const events = run(state, flat, 0.3, input => { input.sx = 0.5; });
   assert.deepEqual(whats(events), ['taken']);
   assert.equal(heli.auto, null);
 });

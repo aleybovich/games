@@ -57,6 +57,23 @@ function clearView() {
 function turnView(turn) {
   if (turn && flying()) dragLook(game.look, turn.dx, turn.dy, game.view === 'cockpit');
 }
+/** The buttons that are not on the screen now, by their names in the layout. */
+function buttonsAway() {
+  away.length = 0;
+  if (!shown.ctx) away.push('ctx');
+  if (!shown.wing) away.push('wing');
+  return away;
+}
+const away = [];
+/** A mouse tells of its second button only in its moves: the right one takes the view, whatever the left one held. */
+function mouseButtons(e) {
+  const left = e.buttons & 1, right = e.buttons & 2;
+  if (right && glass.mouse.id === null) {
+    fingerUp(glass, e.pointerId);
+    mouseDown(glass, e.pointerId, e.clientX, e.clientY);
+  } else if (!right) mouseUp(glass, e.pointerId);
+  if (!left) fingerUp(glass, e.pointerId);
+}
 /** Makes `zone` a part of the view: a finger there is the stick, two look around; so does the mouse's right button. */
 function viewOn(zone) {
   zone.addEventListener('pointerdown', e => {
@@ -69,13 +86,14 @@ function viewOn(zone) {
     } else {
       viewType = e.pointerType;
       fingerDown(glass, e.pointerId, e.clientX, e.clientY, {
-        first: e.pointerType === 'touch' && e.isPrimary, beside: !mouse && besideButton(layout, e.clientX, e.clientY),
+        first: e.pointerType === 'touch' && e.isPrimary, beside: !mouse && besideButton(layout, e.clientX, e.clientY, buttonsAway()), at: e.timeStamp,
       });
       showStick();
     }
     try { zone.setPointerCapture(e.pointerId); } catch (error) { /* the finger is already gone */ }
   });
   zone.addEventListener('pointermove', e => {
+    if (e.pointerType === 'mouse') mouseButtons(e);
     turnView(fingerMove(glass, e.pointerId, e.clientX, e.clientY));
     turnView(mouseMove(glass, e.pointerId, e.clientX, e.clientY));
     showStick();

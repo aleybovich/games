@@ -187,6 +187,7 @@ export const FLIGHT = {
 /** 'land': the automatic approach to the nearest open pad. */
 export const AUTOPILOT = {
   CANCEL_STICK: 0.2,             // any push of the stick bigger than this takes the helicopter back
+  CANCEL_S: 0.15,                // and lasting longer: the first of two fingers that come to look round is no push
   THERE_M: 2000, CONTACT_M: 2500,                // here it gives the controls back: at the point, near the drone
   LEVEL_M: 7000,                 // from here on it goes to the drone's height
   CRUISE_AGL_M: 180, HIGH_AGL_M: 700, LOWEST_M: 70, OVER_M: 40,

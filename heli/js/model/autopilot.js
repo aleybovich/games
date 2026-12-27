@@ -1,6 +1,6 @@
 // Flying there by itself: what "Fly there" on the map starts. The helicopter turns for a point, or for where it will
 // meet a drone, keeps clear of everything on the way, and gives the controls back when it is there. Moving the stick
-// takes them back at once; climbing, firing and the rest are the player's all along. Pure: heli.auto is plain data.
+// takes them back; climbing, firing and the rest are the player's all along. Pure: heli.auto is plain data.
 import { AIR, AUTOPILOT, HELI } from './config.js';
 import { clamp, angleDelta, lerp } from './rng.js';
 import { headingOf } from './weapons.js';
@@ -40,7 +40,7 @@ export function flyThere(state, point) {
   heli.auto = null;
   if (!point || !heli.alive || heli.engineOut) return;
   heli.landing = false;
-  heli.auto = { x: point.x, z: point.z, id: point.ent || 0, name: point.name || '', lookT: 0, floorY: -Infinity, lostT: 0, late: false };
+  heli.auto = { x: point.x, z: point.z, id: point.ent || 0, name: point.name || '', lookT: 0, pushT: 0, floorY: -Infinity, lostT: 0, late: false };
 }
 function giveBack(state, what) {
   const { heli } = state;
@@ -61,7 +61,9 @@ function lookDown(state, map) {
 export function autoStick(state, map, dt, stick) {
   const { heli } = state, { auto } = heli;
   if (heli.engineOut) { heli.auto = null; return; }
-  if (Math.abs(stick.sx) > AUTOPILOT.CANCEL_STICK || Math.abs(stick.sy) > AUTOPILOT.CANCEL_STICK) { giveBack(state, 'taken'); return; }
+  const pushed = Math.abs(stick.sx) > AUTOPILOT.CANCEL_STICK || Math.abs(stick.sy) > AUTOPILOT.CANCEL_STICK;
+  auto.pushT = pushed ? auto.pushT + dt : 0;
+  if (auto.pushT > AUTOPILOT.CANCEL_S) { giveBack(state, 'taken'); return; }
   const ent = auto.id ? state.ents.find(one => one.id === auto.id) : null;
   if (auto.id) {
     if (!ent || !ent.alive) { giveBack(state, 'gone'); return; }

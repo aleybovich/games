@@ -10,25 +10,26 @@ import { stickPush } from './stick.js';
 export const GLASS = {
   SLOP_PX: 6,                    // a mouse that moved less than this is not looking around yet
   BESIDE_PX: 8,                  // a thumb that misses a button by no more than this meant the button
+  HELD_MS: 400,                  // and one that has stood there this long is not the first of two that look around
 };
-const THUMB_BUTTONS = ['liftUp', 'liftDown', 'gun', 'msl', 'rkt', 'flr', 'tgt'];
+const BUTTONS = ['liftUp', 'liftDown', 'gun', 'msl', 'rkt', 'flr', 'tgt', 'ctx', 'wing', 'bView', 'bMenu', 'scope', 'rangeHit', 'mapTagHit'];
 
 export function createGlass() {
   return {
     stick: { id: null, x0: 0, y0: 0, sx: 0, sy: 0, knobX: 0, knobY: 0 },     // sx, sy: the push (model/stick.js)
     stickOff: false,             // two fingers have looked around, and not all of them have lifted
-    fingers: [],                 // { id, x, y }: at most two
+    fingers: [],                 // { id, x, y, beside, at }: at most two
     midX: 0, midY: 0,            // the middle between the two at the last move
     mouse: { id: null, x: 0, y: 0, dragging: false },
     turn: { dx: 0, dy: 0 },      // what the move functions return, px
   };
 }
 
-/** The point is on a thumb button of the flight layout, or missed it by a hair. */
-export function besideButton(layout, x, y) {
-  for (const name of THUMB_BUTTONS) {
+/** The point is on a button of the flight layout, or missed it by a hair. `away`: the names of those not shown now. */
+export function besideButton(layout, x, y, away = []) {
+  for (const name of BUTTONS) {
     const b = layout && layout[name];
-    if (!b) continue;
+    if (!b || away.includes(name)) continue;
     const r = b.round ? b.w / 2 : 0;                  // a round button is its middle, with its radius to spare
     const dx = Math.max(b.x + r - x, x - (b.x + b.w - r), 0), dy = Math.max(b.y + r - y, y - (b.y + b.h - r), 0);
     if (Math.hypot(dx, dy) <= r + GLASS.BESIDE_PX) return true;
@@ -59,11 +60,16 @@ export function clearGlass(glass) {
 /**
  * A finger (or the mouse's left button) landed on the view. `first`: the browser says that no other finger is on the
  * glass, so whatever was thought to be there has gone. `beside`: it missed a button by a hair (besideButton): it
- * may be the stick, like any first finger, but does not turn a thumb that is steering into a look around.
+ * may be the stick, like any first finger, but does not turn a thumb that is steering into a look around; and when
+ * it has been held there for a while, thinking it has the button, the next finger gets the stick. at: when, ms.
  */
-export function fingerDown(glass, id, x, y, { first = false, beside = false } = {}) {
+export function fingerDown(glass, id, x, y, { first = false, beside = false, at = 0 } = {}) {
   const { stick, fingers } = glass;
   if (first || fingers.some(finger => finger.id === id)) clearGlass(glass);
+  if (!beside && fingers.length === 1 && fingers[0].beside && !glass.stickOff && at - fingers[0].at > GLASS.HELD_MS) {
+    fingers.length = 0;
+    letGo(stick);
+  }
   if (stick.id === null && !glass.stickOff) {
     stick.id = id;
     stick.x0 = stick.knobX = x;
@@ -71,7 +77,7 @@ export function fingerDown(glass, id, x, y, { first = false, beside = false } = 
     stick.sx = stick.sy = 0;
   } else if (beside) return;
   if (fingers.length === 2) return;
-  fingers.push({ id, x, y });
+  fingers.push({ id, x, y, beside, at });
   if (fingers.length < 2) return;
   letGo(stick);
   glass.stickOff = true;

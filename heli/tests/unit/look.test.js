@@ -75,9 +75,9 @@ test('beside a button is within a few px of it; the open view is not', () => {
     assert.ok(besideButton(PHONE, x, y), name);
     assert.ok(besideButton(PHONE, x, b.y - GLASS.BESIDE_PX + 1), name);
   }
-  assert.ok(!besideButton(PHONE, PHONE.liftUp.x + PHONE.liftUp.w / 2, PHONE.liftUp.y - GLASS.BESIDE_PX - 2));
+  assert.ok(!besideButton(PHONE, PHONE.liftUp.x + PHONE.liftUp.w / 2, PHONE.liftUp.y - GLASS.BESIDE_PX - 2, ['ctx']));
   assert.ok(!besideButton(PHONE, 201, 350) && !besideButton(PHONE, 60, 420));
-  assert.ok(!besideButton(flightLayout({ W: 1280, H: 720 }), 1200, 650), 'no thumb buttons on a desktop');
+  assert.ok(!besideButton(flightLayout({ W: 1280, H: 720 }), 1200, 650), 'no buttons there on a desktop');
   assert.ok(!besideButton(null, 10, 10));
 });
 
@@ -113,7 +113,8 @@ test('the autopilot flies on through a look around, and still gives way to a pus
   flyThere(state, { x: heli.x, z: heli.z - 40000, name: 'far' });
   const steer = input => { [input.sx, input.sy] = push(glass); };
   fingerDown(glass, 1, 100, 400, { first: true });
-  run(state, flat, 0.1, steer);
+  fingerMove(glass, 1, 150, 400);                      // the first of the two drags a little before the second is there
+  run(state, flat, AUTOPILOT.CANCEL_S - 0.05, steer);
   fingerDown(glass, 2, 200, 400);
   for (let i = 1; i < 20; i++) {
     fingerMove(glass, 1, 100 + i * 8, 400);
@@ -128,7 +129,7 @@ test('the autopilot flies on through a look around, and still gives way to a pus
   fingerDown(glass, 3, 100, 400, { first: true });
   fingerMove(glass, 3, 150, 400);
   assert.ok(glass.stick.sx > AUTOPILOT.CANCEL_STICK);
-  run(state, flat, 0.1, steer);
+  run(state, flat, AUTOPILOT.CANCEL_S + 0.05, steer);
   assert.equal(heli.auto, null);
 });
 
@@ -188,4 +189,28 @@ test('the view stays where it was put; only the way back moves it, eased and the
   dragLook(look, 50, 50);
   clearLook(look);
   assert.ok(!isTurned(look));
+});
+
+test('a thumb held just off a button leaves the stick to the next one; two fingers landing together there still look', () => {
+  const glass = createGlass();
+  fingerDown(glass, 1, 300, 700, { first: true, beside: true, at: 1000 });
+  fingerDown(glass, 2, 100, 400, { at: 2000 });
+  assert.equal(isLooking(glass), false);
+  fingerMove(glass, 2, 150, 400);
+  fingerMove(glass, 1, 300, 600);
+  assert.ok(glass.stick.sx > 0 && glass.stick.id === 2, 'the second one steers, from where it landed');
+  clearGlass(glass);
+  fingerDown(glass, 1, 300, 700, { first: true, beside: true, at: 1000 });
+  fingerDown(glass, 2, 100, 400, { at: 1100 });
+  assert.ok(isLooking(glass) && glass.stick.id === null);
+});
+
+test('every button of the flight screen has its margin, but not one that is not shown', () => {
+  const layout = flightLayout({ W: 402, H: 750, touch: true, leftHand: false });
+  for (const name of ['ctx', 'wing', 'bView', 'bMenu', 'gun', 'liftUp']) {
+    const b = layout[name];
+    assert.ok(besideButton(layout, b.x - 3, b.y + b.h / 2), name);
+  }
+  const { ctx } = layout;
+  assert.equal(besideButton(layout, ctx.x + ctx.w - 20, ctx.y + 10, ['ctx']), false);
 });
