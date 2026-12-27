@@ -249,10 +249,9 @@ function contextState(sim) {
   if (!heli.alive) return rewindOnOffer() ? 'rewind' : '';
   if (heli.landed) return heli.serviceOn ? 'busy' : '';
   if (heli.landing) return 'cancel';
+  if (game.fast) return game.fast === 4 ? 'faster' : 'slow';
   const base = nearestBase(sim, heli.x, heli.z, true);
-  const near = base && Math.hypot(base.x - heli.x, base.z - heli.z) <= AUTOLAND.RANGE_M;
-  if (game.fast) return game.fast === 4 && !near ? 'faster' : 'slow';
-  if (near) return 'land';
+  if (base && Math.hypot(base.x - heli.x, base.z - heli.z) <= AUTOLAND.RANGE_M) return 'land';
   return quiet(sim) ? 'fast' : '';
 }
 const CONTEXT = {

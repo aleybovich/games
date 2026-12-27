@@ -173,7 +173,7 @@ export function interceptPoint(heli, ent, state = null) {
  */
 export function quiet(state) {
   const heli = state.heli;
-  if (!heli.alive || heli.landed || heli.landing || heli.warn.radar > 1 || heli.warn.missiles > 0) return false;
+  if (!heli.alive || heli.landed || heli.landing || heli.engineOut || heli.warn.radar > 1 || heli.warn.missiles > 0) return false;
   for (const ent of state.ents) {
     if (!ent.alive || !ent.seen || ent.side !== 'ru') continue;
     if (Math.abs(ent.x - heli.x) < QUIET_RANGE_M && Math.abs(ent.z - heli.z) < QUIET_RANGE_M) return false;
