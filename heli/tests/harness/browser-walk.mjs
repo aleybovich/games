@@ -284,8 +284,9 @@ try {
   await press('#bMapTag');
   await frames(2);
   const site = await page.evaluate(async () => {
-    const { worldToScreen } = await import('./js/model/map-model.js'), { LAUNCH_SITES } = await import('./js/model/places.js');
+    const { fit, worldToScreen } = await import('./js/model/map-model.js'), { LAUNCH_SITES } = await import('./js/model/places.js');
     const at = { x: 0, y: 0 };
+    fit(globalThis.ShahedHunter.mapView(), innerWidth, innerHeight);      // (it keeps the zoom it was left with)
     worldToScreen(globalThis.ShahedHunter.mapView(), LAUNCH_SITES[3].x, LAUNCH_SITES[3].z, at);
     return at;
   });
