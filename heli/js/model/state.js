@@ -99,12 +99,14 @@ export function newState(seed = 1) {
     // added with the simulation:
     options: { threats: 'easy', fuel: 'game', aim: 'full' },   // the settings this sortie was started with
     groups: [],         // waves, for ground control: { id, goal (a name), size, alive, leaked, called, cleared, quiet }
+    groupsMade: 0,      // how many there have been: the number of the last one
     firstShotT: -1,     // when the player first fired anything, or -1
     store: null,        // R-60 left in the campaign's store, or null: bases have as many as are asked for
     radarShare: 1,      // how far Control's radar sees, of its full range (the campaign's power plants)
     wing: null,         // the second helicopter (model/wingman.js), where a mission has one
     talk: null,         // who has said what on the radio (model/chatter.js)
     tanker: null,       // the fuel truck that comes to a helicopter with dry tanks (model/tanker.js), or null
+    front: null,        // the endless world's ledger (model/front.js), or null in a mission
     leaks: 0,           // drones that reached what they came for
     // what the fighting has changed on the ground (model/obstacles.js: wreck). Each is { mark, list }: the mark
     // changes whenever the list does, so the world's solids and the scenery's tiles know when they are stale.

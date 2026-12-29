@@ -1,10 +1,11 @@
 // Flying there by itself: what "Fly there" on the map starts. The helicopter turns for a point, or for where it will
 // meet a drone, keeps clear of everything on the way, and gives the controls back when it is there. Moving the stick
 // takes them back; climbing, firing and the rest are the player's all along. Pure: heli.auto is plain data.
-import { AIR, AUTOPILOT, HELI } from './config.js';
+import { AIR, AUTOPILOT, HELI, WORLD } from './config.js';
 import { clamp, angleDelta, lerp } from './rng.js';
 import { headingOf } from './weapons.js';
 import { worldOf } from './world.js';
+import { threatRings } from './ground-ai.js';
 
 const goalOf = (state, ent) => (ent.goalAsset.startsWith('base:') ? state.bases.find(base => base.id === ent.goalAsset.slice(5)) : state.assets.find(asset => asset.id === ent.goalAsset));
 
@@ -57,6 +58,20 @@ function lookDown(state, map) {
   }
   return floor;
 }
+/**
+ * In the endless world: 'front' with the enemy's ground a little way ahead, 'defence' with the reach of air defence that
+ * is known there, else ''. The way out of either is flown.
+ */
+function stopsFor(state, map) {
+  const { heli } = state, { auto } = heli, dx = auto.x - heli.x, dz = auto.z - heli.z, far = Math.hypot(dx, dz), share = Math.min(1, WORLD.FRONT_AHEAD_M / Math.max(1, far));
+  const x = heli.x + dx * share, z = heli.z + dz * share;
+  if (map.isOccupied(x, z) && (!map.isOccupied(heli.x, heli.z) || map.isOccupied(auto.x, auto.z))) return 'front';
+  for (const ring of threatRings(state)) {
+    const inside = (px, pz) => Math.hypot(px - ring.x, pz - ring.z) < ring.rangeM;
+    if (inside(x, z) && (!inside(heli.x, heli.z) || inside(auto.x, auto.z))) return 'defence';
+  }
+  return '';
+}
 /** Fills the stick as a pilot would, or gives the controls back. */
 export function autoStick(state, map, dt, stick) {
   const { heli } = state, { auto } = heli;
@@ -85,6 +100,8 @@ export function autoStick(state, map, dt, stick) {
       auto.z = meet.z;
       auto.late = Boolean(meet.late);
     }
+    const stop = state.front ? stopsFor(state, map) : '';
+    if (stop) { giveBack(state, stop); return; }
   }
   const dx = auto.x - heli.x, dz = auto.z - heli.z, away = Math.hypot(dx, dz);
   if (away < AUTOPILOT.THERE_M && (!ent || auto.late)) { giveBack(state, 'there'); return; }

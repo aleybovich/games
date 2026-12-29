@@ -11,7 +11,7 @@ import { BASES, ASSETS } from './places.js';
 import { stepFlight, nearestBase, baseById, rangeLeftM } from './flight.js';
 import { stepWeapons, stepShots, stepWrecks, entityById, rocketImpactPoint, warheadReachM, missileFor } from './weapons.js';
 import { stepAir } from './air-ai.js';
-import { stepGround, isAirDefence, defenceRangeM } from './ground-ai.js';
+import { stepGround, isAirDefence, defenceRangeM, threatRings } from './ground-ai.js';
 import { newWing, stepWing } from './wingman.js';
 import { stepTanker, awaitsFuel } from './tanker.js';
 import { meetOnRoute, straightMeet } from './autopilot.js';
@@ -39,7 +39,7 @@ function firstLeg(state) {
 }
 /**
  * A new sortie. options: { seed, threats 'off' | 'easy' | 'real', fuel 'off' | 'game' | 'real', aim 'full' | 'light' }
- * (the settings), and `night` for a night of the campaign. The helicopter stands on the mission's base, rotor turning, ready to lift.
+ * (the settings), `night` for a night of the campaign, `kept` for a world that was begun before. The helicopter stands on the mission's base, rotor turning, ready to lift.
  *
  * The ground the sortie starts over is worked out here, before the first step (tens of milliseconds, up to a
  * couple of hundred, the first time a mission is started). A caller with a picture to keep moving has it worked
@@ -64,8 +64,10 @@ export function createSim(map, missionId, options = {}) {
   }
   const heli = state.heli;
   const night = options.night || null;               // a night of the campaign (model/campaign.js nightOf)
+  const kept = options.kept || null;                 // what is left of the world from before (model/front-save.js)
   if (night) state.hour = night.hour;
-  const home = baseById(state, night ? night.baseId : mission.baseId);
+  if (kept) state.hour = kept.hour;
+  const home = baseById(state, night ? night.baseId : (kept && kept.baseId) || mission.baseId);
   heli.x = home.x;
   heli.z = home.z;
   heli.y = home.y + HELI.GEAR_HEIGHT_M;
@@ -80,7 +82,7 @@ export function createSim(map, missionId, options = {}) {
     heli.aam = Math.min(heli.aam, night.stock);
     state.store = night.stock - heli.aam;
   }
-  setupMission(state, map, missionId, night ? JSON.parse(JSON.stringify(night)) : null);
+  setupMission(state, map, missionId, night ? JSON.parse(JSON.stringify(night)) : null, kept);
   if (hasWing(missionId)) state.wing = newWing(state, map, night && night.post);
   state.talk = newTalk(state.seed);
   sweepAll(state, map);
@@ -147,19 +149,6 @@ export function stepSim(state, map, input, dt) {
 // ---- what the screens ask ---------------------------------------------------------------------------------------
 
 /**
- * The reach of every air-defence unit the pilot knows of, for the map: [{ id, x, z, rangeM, kind }]. Empty with
- * threats off.
- */
-export function threatRings(state) {
-  const rings = [];
-  for (const ent of state.ents) {
-    if (!ent.alive || !ent.seen || !isAirDefence(ent)) continue;
-    const rangeM = defenceRangeM(ent.kind, state.options.threats);
-    if (rangeM > 0) rings.push({ id: ent.id, x: ent.x, z: ent.z, rangeM, kind: ent.kind });
-  }
-  return rings;
-}
-/**
  * Where to fly to meet a contact that keeps its course: { x, z, t, ok }. The helicopter is taken to fly at its
  * cruise speed (or faster if it already is). ok is false when it cannot be caught: then the point is where the
  * contact will be in half a minute.
@@ -171,5 +160,5 @@ export function interceptPoint(heli, ent, state = null) {
 
 export {
   entityById, nearestBase, baseById, bearingDeg, altitudeBand, rangeLeftM, rocketImpactPoint, warheadReachM, missileFor,
-  isAirDefence, defenceRangeM, MISSIONS, missionById,
+  isAirDefence, defenceRangeM, threatRings, MISSIONS, missionById,
 };

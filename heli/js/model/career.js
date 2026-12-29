@@ -10,6 +10,7 @@ export function newCareer() {
     kills: {},           // entity kind -> how many, over all sorties (the kill marks on the nose)
     sorties: 0,
     tips: 0,
+    front: {},           // of those kills, the ones in the endless world as it stands (bookFront)
   };
 }
 export function reviveCareer(text) {
@@ -32,6 +33,15 @@ export function recordSortie(career, missionId, won, score, kills) {
   career.sorties += 1;
   if (won) career.done[missionId] = Math.max(career.done[missionId] || 0, score);
   for (const kind of Object.keys(kills)) career.kills[kind] = (career.kills[kind] || 0) + kills[kind];
+}
+/** The endless world has no end to book at: what is new since the last time is counted in. */
+export function bookFront(career, kills) {
+  for (const kind of Object.keys(kills)) {
+    const more = kills[kind] - (career.front[kind] || 0);
+    if (more <= 0) continue;
+    career.kills[kind] = (career.kills[kind] || 0) + more;
+    career.front[kind] = kills[kind];
+  }
 }
 export const totalKills = career => Object.values(career.kills).reduce((sum, n) => sum + n, 0);
 

@@ -120,7 +120,7 @@ export function killEntity(state, ent, by) {
     // (the second helicopter's: its own count, no score of the player's)
     if (state.wing) state.wing.kills += 1;
     state.events.push({ type: 'kill', id: ent.id, kind: ent.kind, by, score: 0 });
-  } else if (by !== 'wall') {
+  } else if (by !== 'wall' && by !== 'guns') {        // (the guns round a place, model/front.js: ours, but nobody's score)
     state.kills[ent.kind] = (state.kills[ent.kind] || 0) + 1;
     state.score += spec.score;
     state.events.push({ type: 'kill', id: ent.id, kind: ent.kind, by, score: spec.score });

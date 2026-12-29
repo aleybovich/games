@@ -8,6 +8,7 @@
 // between, or stay out of range. A heat seeker (Strela-10, Igla) needs a clear line and its own track time, and
 // flares fool it. Guns hurt most head-on and close.
 import { GROUND, SAM, DEFENCE } from './config.js';
+import { LAUNCH_SITES } from './places.js';
 import { clamp, angleDelta } from './rng.js';
 import { launchAtHeli, enemyGun, headingOf } from './weapons.js';
 import { clearSight, treeScreen } from './obstacles.js';
@@ -125,4 +126,23 @@ export function defenceRangeM(kind, threats) {
   if (!spec || threats === 'off') return 0;
   const missile = (spec.rangeM || 0) * (threats === 'easy' ? DEFENCE.EASY_RANGE_FACTOR : 1);
   return Math.max(missile, spec.gunRangeM || 0);
+}
+
+/**
+ * The reach of every air-defence unit the pilot knows of: [{ id, x, z, rangeM, kind }]. Empty with threats off. In the
+ * endless world also of those that stand at a site too far off to have its units in the field (their id is negative).
+ */
+export function threatRings(state) {
+  const rings = [], threats = state.options.threats;
+  const add = (id, x, z, kind) => {
+    const rangeM = defenceRangeM(kind, threats);
+    if (rangeM > 0) rings.push({ id, x, z, rangeM, kind });
+  };
+  for (const ent of state.ents) if (ent.alive && ent.seen && isAirDefence(ent)) add(ent.id, ent.x, ent.z, ent.kind);
+  if (!state.front) return rings;
+  LAUNCH_SITES.forEach((place, i) => place.units.forEach(([kind, east, south], k) => {
+    const unit = state.front.sites[i].units[k];
+    if (unit.known && !unit.back && !unit.ent) add(-1 - i * 20 - k, place.x + east, place.z + south, kind);
+  }));
+  return rings;
 }

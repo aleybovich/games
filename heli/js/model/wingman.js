@@ -7,6 +7,7 @@
 import { AIR, GUN, HELI, WING } from './config.js';
 import { nextRandom, clamp, angleDelta, approach } from './rng.js';
 import { worldOf } from './world.js';
+import { nearestBase } from './flight.js';
 import { damageEntity, hitChance, warheadReachM } from './weapons.js';
 
 const TURN = Math.PI * 2;
@@ -31,6 +32,8 @@ export function newWing(state, map, post = null) {
     order: post ? 'guard' : 'hunt', post, guarded: {}, kills: 0, news: null, seed: (state.seed * 31 + 77) | 0,
   };
 }
+/** In the endless world it defends unless told otherwise: it waits for nobody, counts no share, and has a base of its own to go back to. */
+const defends = (state, wing) => Boolean(state.front) && wing.order === 'hunt';
 const byId = (state, id) => state.ents.find(ent => ent.id === id);
 function change(wing, mode, what, ent) {
   wing.mode = mode;
@@ -52,9 +55,10 @@ function watch(state, wing) {
   return record;
 }
 /** The player is on the pad and has not fired: nobody starts without the player. In the campaign it is sent out alone. */
-const waitsFor = (state, wing) => state.heli.landed && state.firstShotT < 0 && !(wing.post && state.mission && state.mission.night);
+const waitsFor = (state, wing) => !state.front && state.heli.landed && state.firstShotT < 0 && !(wing.post && state.mission && state.mission.night);
 /** It takes its share and no more: at most WING.LEAD kills ahead of the player, whose fight this is. */
 function hadItsShare(state, wing) {
+  if (state.front) return false;
   if (wing.post) {
     const { kills, seen } = watch(state, wing);
     return kills >= Math.max(1, Math.round(seen.length * WING.POST_SHARE));
@@ -66,12 +70,13 @@ function hadItsShare(state, wing) {
   return wing.kills - guarding >= own + WING.LEAD;
 }
 /** The best drone for it: near, but not the player's, nor one of the group the player is among. */
-function choose(state, wing) {
+function choose(state, map, wing) {
   const heli = state.heli, marked = heli.alive ? byId(state, heli.targetId) : null;
   let best = null, least = WING.REACH_M;
   if (hadItsShare(state, wing)) return best;
   for (const ent of state.ents) {
     if (!huntable(ent)) continue;
+    if (state.front && map.isOccupied(ent.x, ent.z)) continue;           // it does not follow them behind the front: they come to it
     const away = Math.hypot(ent.x - wing.x, ent.z - wing.z), fromPlayer = Math.hypot(ent.x - heli.x, ent.z - heli.z);
     if (ent === marked && !heli.landed && fromPlayer < WING.YIELD_M) continue;
     if (wing.order === 'stay' && fromPlayer > WING.STAY_M) continue;
@@ -104,7 +109,7 @@ export function orderWing(state, order, goal = '') {
   wing.news = { what: word, kind: '', id: 0, order: true };
   return true;
 }
-function think(state, wing) {
+function think(state, map, wing) {
   const heli = state.heli;
   const ent = byId(state, wing.targetId);
   if (wing.targetId && (!ent || !ent.alive)) wing.targetId = 0;
@@ -113,17 +118,17 @@ function think(state, wing) {
   // the player has marked the same one and is on it: it is the player's
   if (ent && ent.alive && heli.targetId === ent.id && !heli.landed
     && Math.hypot(ent.x - heli.x, ent.z - heli.z) < WING.YIELD_M) {
-    const other = choose(state, wing);
+    const other = choose(state, map, wing);
     wing.targetId = other ? other.id : 0;
     if (!other) wing.mode = 'cover';
     wing.news = { what: other ? 'yours' : 'allyours', kind: ent.kind, id: ent.id };
   }
   if (wing.targetId) return;
-  const next = choose(state, wing);
+  const next = choose(state, map, wing);
   if (next) {
     wing.targetId = next.id;
     change(wing, 'hunt', 'taking', next);
-  } else if (wing.mode === 'hunt') change(wing, 'cover', hadItsShare(state, wing) ? 'share' : 'joining');
+  } else if (wing.mode === 'hunt') change(wing, 'cover', defends(state, wing) ? '' : hadItsShare(state, wing) ? 'share' : 'joining');
 }
 function nearestPad(state, wing) {
   let best = null, least = Infinity;
@@ -178,6 +183,8 @@ function circle(state, map, wing, x, z, dt) {
 function formation(state, map, wing, dt) {
   const heli = state.heli;
   if (wing.post) { circle(state, map, wing, wing.post.x, wing.post.z, dt); return; }
+  const home = defends(state, wing) ? nearestBase(state, wing.x, wing.z, true) : null;
+  if (home) { circle(state, map, wing, home.x, home.z, dt); return; }
   if (!heli.alive || heli.landed || Math.abs(heli.speed) < WING.SLOWEST_MS) { circle(state, map, wing, heli.x, heli.z, dt); return; }
   const sin = Math.sin(heli.yaw), cos = Math.cos(heli.yaw);
   const px = heli.x + cos * WING.ASIDE_M - sin * WING.BEHIND_M, pz = heli.z + sin * WING.ASIDE_M + cos * WING.BEHIND_M;
@@ -222,7 +229,7 @@ function shoot(state, map, wing, ent, dt) {
   if (hits) damageEntity(state, ent, hits * GUN.DAMAGE, 'wing');
   if (ent.alive) return;
   wing.news = { what: 'kill', kind: ent.kind, id: ent.id };
-  if (wing.post) watch(state, wing).kills += 1;
+  if (wing.post && !state.front) watch(state, wing).kills += 1;
 }
 
 // ---- a step -----------------------------------------------------------------------------------------------------
@@ -265,7 +272,7 @@ export function stepWing(state, map, dt) {
   if (!wing) return;
   wing.busyT += dt;
   const heli = state.heli, over = state.mission && state.mission.result;
-  if (wing.mode === 'hold' && !(wing.post && state.mission && state.mission.night)) {
+  if (wing.mode === 'hold' && !state.front && !(wing.post && state.mission && state.mission.night)) {
     circle(state, map, wing, heli.x, heli.z, dt);
     if (!heli.landed && heli.agl > WING.PLAYER_UP_M) change(wing, 'cover', 'joining');
     return;
@@ -286,7 +293,7 @@ export function stepWing(state, map, dt) {
   if (wing.lookT <= 0) {
     wing.lookT = WING.LOOK_S;
     if (over) wing.targetId = 0;
-    else think(state, wing);
+    else think(state, map, wing);
   }
   const ent = wing.targetId ? byId(state, wing.targetId) : null;
   if (ent && ent.alive) {

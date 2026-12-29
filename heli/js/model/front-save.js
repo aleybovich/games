@@ -1,0 +1,72 @@
+// Keeping the endless world between visits. Two things are saved together: the whole state, to go on from the very
+// moment, and what lasts of it (the ledger, the places, the store, the hour), which is enough to go on from a base when
+// the state is from a version of the game that had it otherwise. Pure: the storage is passed in.
+import { WORLD } from './config.js';
+import { ASSETS, BASES, LAUNCH_SITES } from './places.js';
+import { newHeli, newState } from './state.js';
+import { createSim } from './sim.js';
+import { nearestBase } from './flight.js';
+import { newHelicopter } from './front.js';
+
+export const WORLD_KEY = 'shahedhunter.world.v1';
+/** Goes up by one whenever something in the state changes its meaning; what is missing from it is noticed anyway. */
+export const STATE_VERSION = 1;
+
+/** The world as text. */
+export function packWorld(state) {
+  const { events, heli } = state, base = nearestBase(state, heli.x, heli.z, true);
+  const places = {};
+  for (const asset of state.assets) places[asset.id] = asset.hp;
+  state.events = [];
+  const text = JSON.stringify({
+    v: STATE_VERSION, kept: { front: state.front, places, store: state.store + heli.aam, hour: state.hour, baseId: base ? base.id : WORLD.FIRST_BASE, kills: state.kills, score: state.score }, state,
+  });
+  state.events = events;
+  return text;
+}
+/** Returns whether it was kept. */
+export function saveWorld(storage, state) {
+  try { storage.setItem(WORLD_KEY, packWorld(state)); return true; } catch (error) { return false; }        // private mode or full: play on unsaved
+}
+export function forgetWorld(storage) {
+  try { storage.removeItem(WORLD_KEY); } catch (error) { /* nothing was kept */ }
+}
+/** What is kept: { v, kept, state }, or null when there is nothing that can be used. */
+export function readWorld(storage) {
+  try {
+    const saved = JSON.parse(storage.getItem(WORLD_KEY));
+    const { kept } = saved;
+    return kept && kept.front && typeof kept.places === 'object' && kept.places && Number.isFinite(kept.hour) && Number.isFinite(kept.store) ? saved : null;
+  } catch (error) { return null; }
+}
+
+const sameKeys = (thing, fresh) => Boolean(thing) && typeof thing === 'object' && Object.keys(fresh).every(key => thing[key] !== undefined);
+const sameSpots = (list, places) => Array.isArray(list) && list.length === places.length && places.every((place, i) => list[i].id === place.id && Math.hypot(list[i].x - place.x, list[i].z - place.z) < 1);
+const sound = (thing, fresh) => Object.keys(fresh).every(key => typeof fresh[key] !== 'number' || Number.isFinite(thing[key]));
+/** Whether a saved state is one this version can fly on from. */
+function flies(saved) {
+  const { state } = saved;
+  if (saved.v !== STATE_VERSION || !sameKeys(state, newState()) || !sameKeys(state.heli, newHeli()) || !sound(state, newState()) || !sound(state.heli, newHeli())) return false;
+  if (!sameSpots(state.bases, BASES) || !sameSpots(state.assets, ASSETS) || !state.mission || state.mission.id !== 'world' || !state.front) return false;
+  const { sites } = state.front;
+  return Array.isArray(sites) && sites.length === LAUNCH_SITES.length && LAUNCH_SITES.every((place, i) => sites[i].id === place.id && sites[i].units.length === place.units.length)
+    && Array.isArray(state.ents) && state.ents.every(ent => Number.isFinite(ent.x + ent.y + ent.z));
+}
+/** The state to go on with, from what readWorld gave. options: as createSim's. A helicopter that was lost is replaced. */
+export function resumeWorld(map, saved, options = {}) {
+  let state = null;
+  try { state = flies(saved) ? saved.state : null; } catch (error) { state = null; }
+  if (!state) {
+    state = createSim(map, 'world', { ...options, kept: saved.kept });
+    Object.assign(state.kills, saved.kept.kills);
+    state.score = Number(saved.kept.score) || 0;
+    return state;
+  }
+  for (const key of ['threats', 'fuel', 'aim']) if (options[key]) state.options[key] = options[key];
+  state.events = [];
+  state.heli.auto = null;
+  if (state.heli.alive && !(state.heli.crashT > 0) && !state.front.down) return state;
+  if (!state.front.down) state.front.lost += 1;
+  newHelicopter(state, map);
+  return state;
+}
