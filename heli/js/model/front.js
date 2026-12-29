@@ -39,7 +39,7 @@ const newSite = place => ({ id: place.id, drones: planned(place, 'launcher') * W
  *   convoys    on the road: { id, to (the number of the site), at (metres along the way), units: [{ kind, hp, ent, load
  *              (drones), part (the unit of the site it replaces, or -1), fell (where on the way it was destroyed) }],
  *              known, said, there (it has arrived) }. convoysMade: how many there have been
- *   raidT      state.t of the next raid. raids: those still taking off: { site, goal, kinds, nextT, alt, aside, group, up }
+ *   raidT      state.t of the next raid. calmT: none before this (a site was just put out of action). raids: those still taking off: { site, goal, kinds, nextT, alt, aside, group, up }
  *   spares     helicopters left; spareAt, supplyAt, repairAt: the hours of the next delivery and repair
  *   sky        the weather: { from, to, at (the hour it began to turn), until }
  *   lost       helicopters lost. outs: times a site was put out of action. down: why the present one is lost, or ''
@@ -48,7 +48,7 @@ export function newLedger() {
   return {
     v: LEDGER_VERSION, hours: 0, tickT: 0, sites: LAUNCH_SITES.map(newSite),
     radars: RADARS.map(place => newRadar(place, newUnit)), dumps: DUMPS.map(place => newDump(place, newUnit)), convoys: [], convoysMade: 0,
-    raidT: WORLD.FIRST_RAID_S, raids: [],
+    raidT: WORLD.FIRST_RAID_S, calmT: 0, raids: [],
     spares: WORLD.SPARES, spareAt: 0, supplyAt: WORLD.SUPPLY_H, repairAt: 0, sky: { from: 'fair', to: 'fair', at: 0, until: WORLD.SKY_H[0] },
     lost: 0, outs: 0, down: '',
   };
@@ -124,7 +124,8 @@ function noteSite(state, place, site) {
   if (site.out || launchersUp(site)) return;
   site.out = true;
   front.outs += 1;
-  front.raidT = Math.max(front.raidT, state.t + WORLD.RESPITE_S);
+  front.calmT = state.t + WORLD.RESPITE_S;
+  front.raidT = Math.max(front.raidT, front.calmT);
   state.events.push({ type: 'site', id: site.id, name: place.name });
   radio(state, 'Control: the launch site at ' + place.name + ' is out. Nothing will come from there until lorries bring a new launcher.');
 }
@@ -243,8 +244,8 @@ function tickRaids(state, map) {
   for (const raid of front.raids) if (raid.nextT <= state.t) launch(state, map, raid);
   front.raids = front.raids.filter(raid => raid.kinds.length > 0);
   const inAir = countRaiders(state);
-  if (!inAir && !front.raids.length && !heli.landed && !map.isOccupied(heli.x, heli.z)) front.raidT = Math.min(front.raidT, state.t + WORLD.QUIET_S);
-  const standing = sitesAtWork(front), all = front.sites.length;
+  const standing = sitesAtWork(front), all = front.sites.length, quiet = WORLD.QUIET_S + (all - standing) * WORLD.QUIET_MORE_S;
+  if (!inAir && !front.raids.length && !heli.landed && !map.isOccupied(heli.x, heli.z)) front.raidT = Math.min(front.raidT, Math.max(state.t + quiet, front.calmT));
   if (state.t < front.raidT || inAir >= WORLD.AIR_LEAST + standing * WORLD.AIR_MORE) return;
   const beyond = nextRandom(state) < 1 - (1 - WORLD.BEYOND) * standing / all && front.hours > 1;
   let gone = false;

@@ -3,20 +3,20 @@
 import { AIR, WORLD } from './config.js';
 import { ASSETS, DUMPS, LAUNCH_SITES, RADARS } from './places.js';
 import { away, planned, standing } from './front-units.js';
-import { arrivesIn, cargoOf, convoyAt, dumpOf, launcherIn, sitesOf, stacksUp } from './front-supply.js';
+import { arrivesIn, cargoOf, convoyAt, dumpOf, isOnRoad, launcherIn, sitesOf, stacksUp, stopIt } from './front-supply.js';
 
 const NEAR_SITE_M = 13000, NEAR_CONVOY_M = 7000;
 export const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
-/** What stands of a site: { launchers, launchersAll, store, drones, guards: [names Control knows of], back (hours until a lorry can bring the next launcher, or 0), sent (it is on the road) }. */
+/** What stands of a site: { launchers, launchersAll, store, drones, guards: [names Control knows of], back (hours until a lorry can bring the next launcher, or 0), sent (it is on the road), there (it has arrived, and is set up when nobody looks) }. */
 export function siteFacts(front, i) {
-  const site = front.sites[i], { units } = LAUNCH_SITES[i], facts = { launchers: 0, launchersAll: 0, store: false, drones: site.drones, guards: [], back: 0, sent: false };
+  const site = front.sites[i], { units } = LAUNCH_SITES[i], facts = { launchers: 0, launchersAll: 0, store: false, drones: site.drones, guards: [], back: 0, sent: false, there: false };
   units.forEach(([kind], k) => {
     const unit = site.units[k];
     if (kind === 'launcher') {
       facts.launchersAll += 1;
       if (!unit.back) facts.launchers += 1;
-      else if (unit.sent) facts.sent = true;
+      else if (unit.sent) { facts.sent = true; facts.there = facts.there || unit.sent === 2; }
     } else if (kind === 'depot') facts.store = !unit.back;
     else if (unit.known && !unit.back) facts.guards.push(kind);
   });
@@ -54,11 +54,11 @@ export function cargoWords(cargo) {
   return list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1] : list[0] || 'nothing any more';
 }
 /** A convoy on the road: { cargo, to, time (seconds of play until it is there), note }. */
-export function convoyFacts(convoy) {
+export function convoyFacts(front, convoy) {
   const cargo = cargoOf(convoy), to = LAUNCH_SITES[convoy.to].name;
   return {
     cargo, to, time: arrivesIn(convoy),
-    note: convoy.there ? 'It has arrived and is empty.' : cargo.launchers ? `Stop it, and nothing new takes off at ${to} for a long time.` : `Stop it, and ${to} has to do with what it has.`,
+    note: convoy.there ? 'It has arrived and is empty.' : cargo.launchers ? stopIt(front, convoy.to) : `Stop it, and ${to} has to do with what it has.`,
   };
 }
 /** Who feeds a launch site: "West dump", or "West dump, gone". */
@@ -139,7 +139,7 @@ export function playTime(hours) {
 /** Where things stand, for the pause menu and Continue: [[name, value, bad]]. */
 export function standLines(state) {
   const { front } = state, up = front.sites.filter((site, i) => siteFacts(front, i).launchers > 0).length;
-  const known = front.convoys.filter(convoy => convoy.known && !convoy.there).length;
+  const known = front.convoys.filter(isOnRoad).length;
   const lost = state.assets.filter(asset => asset.hp <= 0), hit = state.assets.filter(asset => asset.hp > 0 && asset.hp < asset.maxHp);
   const rows = [
     ['Launch sites working', `${up} of ${front.sites.length}`, false],

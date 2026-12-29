@@ -47,7 +47,7 @@ function upgrade(saved) {
   if (saved.v !== 1 || !front || !Array.isArray(front.sites)) return;
   const fresh = newLedger();
   front.v = fresh.v;
-  for (const key of ['radars', 'dumps', 'convoys', 'convoysMade']) front[key] = fresh[key];
+  for (const key of ['radars', 'dumps', 'convoys', 'convoysMade', 'calmT']) front[key] = fresh[key];
   front.sites.forEach((site, i) => {
     site.nextAt = 0;
     delete site.refill;

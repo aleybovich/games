@@ -480,6 +480,7 @@ export const WORLD = {
   FIRST_RAID_S: 20,
   GAP_S: 460, GAP_LESS_S: 36,    // between raids: so long with every site out, and so much less for each that stands
   GAP_VARY: 0.25, QUIET_S: 60,   // with the sky empty and the player up on our side, the next one is this near
+  QUIET_MORE_S: 35,              // and so much later for each site that is out: every one of them is felt
   RESPITE_S: 300,                // and none at all for so long after a site was put out of action
   SIZE: 1.2, SIZE_MORE: 0.42, SIZE_VARY: 1.6, RAMP_S: 1200,       // drones in one: so many, more for each site standing; small at first
   AIR_LEAST: 2, AIR_MORE: 1.6,   // with so many in the air, and so many more for each site standing, no raid starts

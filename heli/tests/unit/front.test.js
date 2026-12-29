@@ -292,3 +292,14 @@ test('Two makes room on the pad where the new helicopter is put, and the guns ro
     assert.ok(Math.hypot(state.wing.x - state.heli.x, state.wing.y - state.heli.y, state.wing.z - state.heli.z) > 20);
   }
 });
+test('the quiet after a site is out lasts, also when the pilot flies home', () => {
+  const state = begin();
+  run(state, map, 5);
+  state.front.raids.length = 0;
+  state.ents = state.ents.filter(ent => ent.cls !== 'air');
+  hang(state, state.heli.x, state.heli.z, 300);
+  state.front.calmT = state.t + WORLD.RESPITE_S;
+  state.front.raidT = state.front.calmT;
+  run(state, map, 90);
+  assert.ok(state.front.raidT >= state.front.calmT && state.front.raids.length === 0);
+});

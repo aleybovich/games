@@ -48,15 +48,19 @@ const names = ids => {
 };
 /** "Oleshky, Hola Prystan and Kinburn Spit": the launch sites of a dump or of a radar's area. */
 export const sitesOf = place => names(place.feeds || place.covers);
+/** Everything a radar warns, by name: launch sites and dumps. */
+export const areaOf = radar => [...DUMPS, ...LAUNCH_SITES].filter(place => radar.covers.includes(place.id));
 const POST_H = { radar: WORLD.RADAR_H, depot: WORLD.DUMP_H, tor: WORLD.RADAR_GUARD_H, pantsir: WORLD.RADAR_GUARD_H };
 export const stacksUp = (front, d) => standing(DUMPS[d], front.dumps[d], 'depot');
 
 function tickPost(state, map, place, holder, lost, back) {
   const { front, heli } = state;
+  const gone = [];                              // (said when all of it is counted: one blast can take both stacks)
   note(state, place, holder, (k, kind) => {
     holder.units[k].back = front.hours + (POST_H[kind] || WORLD.GUARD_H);
-    lost(kind);
+    if (!gone.includes(kind)) gone.push(kind);
   });
+  gone.forEach(lost);
   for (let k = 0; k < holder.units.length; k++) {
     const unit = holder.units[k];
     if (!unit.back || unit.back > front.hours || away(heli, unitAt(place, k)) < WORLD.UNSEEN_M) continue;
@@ -130,6 +134,8 @@ function send(state, i) {
   front.convoys.push({ id: front.convoysMade, to: i, at: (units.length - 1) * WORLD.CONVOY_GAP_M, units, known: false, said: false, there: false });
   site.nextAt = front.hours + WORLD.SEND_H;
 }
+/** Whether there is anything to stop: known, on the road, and a lorry left (an escort alone carries nothing). */
+export const isOnRoad = convoy => convoy.known && !convoy.there && lorriesLeft(convoy) > 0;
 const lorriesLeft = convoy => convoy.units.reduce((sum, unit) => sum + (unit.kind === 'truck' && unit.hp > 0 ? 1 : 0), 0);
 /** What a convoy has on board: { lorries, drones, launchers, store, guards }. */
 export function cargoOf(convoy) {
@@ -151,11 +157,14 @@ function lose(state, convoy, unit, s) {
   unit.hp = 0;
   unit.ent = 0;
   unit.fell = s;
+  // (one that has arrived may be set up already: then only the empty lorry burns)
+  if (unit.part >= 0 && convoy.there && !site.units[unit.part].back) unit.part = -1;
   if (unit.part >= 0) Object.assign(site.units[unit.part], { sent: 0, back: front.hours + WORLD.AGAIN_H + travelH(convoy.to) });
   const wasLauncher = unit.part >= 0 && place.units[unit.part][0] === 'launcher';
   convoy.lostLauncher = convoy.lostLauncher || wasLauncher;
   unit.load = 0;
   unit.part = -1;
+  if (convoy.there && wasLauncher) radio(state, `Control: that was the new launcher for ${place.name}, burnt with its lorry. It will be a long time before they send another.`);
   if (unit.kind !== 'truck' || convoy.there) return;
   site.nextAt = Math.max(site.nextAt, front.hours + WORLD.AGAIN_H);
   if (lorriesLeft(convoy)) return;
@@ -170,8 +179,7 @@ function arrive(state, convoy) {
   const room = roomAt(front, convoy.to, false);
   for (const unit of convoy.units) {
     if (unit.hp > 0) site.drones = Math.max(site.drones, Math.min(room, site.drones + unit.load));
-    unit.load = 0;
-    unit.part = -1;
+    unit.load = 0;                            // (what replaces something stays on its lorry until it is set up: burnt there, it is lost)
   }
 }
 
@@ -216,6 +224,9 @@ export function driveConvoys(state, dt) {
   }
 }
 const spot = { x: 0, z: 0, deck: 0 };
+/** What stopping a new launcher does: with another one still standing there, drones go on coming. */
+export const stopIt = (front, to) => (front.sites[to].units.some((unit, k) => LAUNCH_SITES[to].units[k][0] === 'launcher' && !unit.back)
+  ? 'Stop it, and they stay a launcher short.' : 'Stop it, and nothing takes off there for a long time.');
 /** Whether Control knows of a convoy: seen by the crew, or near one of our forward bases. */
 function lookAt(state, convoy) {
   for (const base of state.bases) if (base.kind === 'farp' && base.closedUntil <= state.t && away(base, spot) < WORLD.WATCHED_M) convoy.known = true;
@@ -225,9 +236,9 @@ function lookAt(state, convoy) {
     if (ent) ent.known = convoy.known;
   }
   if (!convoy.known || convoy.said || convoy.there) return;
-  const { launchers } = cargoOf(convoy), { name } = LAUNCH_SITES[convoy.to], { heli } = state;
-  if (launchers) radio(state, `Control: a convoy with a new launcher is on the road to ${name}. It is on your map. Stop it, and nothing takes off there.`);
-  else if (!heli.landed && away(heli, spot) < WORLD.TELL_M) radio(state, `Control: lorries with drones for ${name} on the road near you.`);
+  const { launchers, drones } = cargoOf(convoy), { name } = LAUNCH_SITES[convoy.to], { front, heli } = state;
+  if (launchers) radio(state, `Control: a convoy with a new launcher is on the road to ${name}. It is on your map. ${stopIt(front, convoy.to)}`);
+  else if (!heli.landed && away(heli, spot) < WORLD.TELL_M) radio(state, `Control: ${drones ? 'lorries with drones' : 'supply lorries'} for ${name} on the road near you.`);
   else return;
   convoy.said = true;
 }
@@ -296,6 +307,3 @@ export function meetConvoy(convoy, heli, speedMs, out) {
   }
   return pointOn(convoy.to, ways[convoy.to].lengthM, out);
 }
-/** How wide a radar's area is: it takes in everything that is in it. */
-const areas = RADARS.map(radar => 4000 + Math.max(...[...LAUNCH_SITES, ...DUMPS].filter(place => radar.covers.includes(place.id)).map(place => away(place, radar))));
-export const areaM = i => areas[i];

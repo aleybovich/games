@@ -1796,6 +1796,7 @@ function refreshInfo() {
     put('behind', `${thing.km} km`);
     put('fed', feederOf(world.front, LAUNCH_SITES.indexOf(thing)));
     noteText = facts.launchers ? 'The autopilot hands over to you before the front.'
+      : facts.there ? 'A new launcher has arrived on a lorry here. It is set up as soon as you are gone: burn the lorries first.'
       : `Nothing takes off here now. A new launcher ${facts.sent ? 'is on the road, and there' : 'comes by lorry'} in ${playTime(facts.back)} of play, if you let it through.`;
   } else if (POST_ROWS[sel.type]) {
     noteText = describePost(world, sel, thing, put, flag);
