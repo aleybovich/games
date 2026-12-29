@@ -508,6 +508,11 @@ export const WORLD = {
   LIFT_OFF_M: 4200,              // a drone this near the base the player stands on is a reason to lift off now
   SHUT_H: 2.7, SHUT_NO_BRIDGE: 1.5,      // a base that was hit is closed for so long, and so many times longer without the bridge
   BATTERY_H: 24,
+  // the pair of Ka-52s (model/front-patrol.js)
+  PATROL_LEAST: 1,               // none comes to somebody who has done less than this lately
+  PATROL_S: 600, PATROL_AGAIN_S: 1500,   // seconds until the next pair while they are angry (longer when they are less so); after a pair was shot down
+  PATROL_OVER_S: 60,             // and the helicopter has been behind the front this long
+  PATROL_FROM_M: 17000, PATROL_ROUND_M: 4000, PATROL_TOLD_M: 13000, PATROL_GONE_M: 11000, PATROL_STAY_S: 480,
   // the autopilot
   FRONT_AHEAD_M: 3000,           // it hands over with the front this near ahead
   SAVE_EVERY_S: 20,

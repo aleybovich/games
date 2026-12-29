@@ -169,3 +169,60 @@ test('a base that is closed is so after a return, whichever way the world comes 
   }
   assert.ok(GROUND.artillery.hp > 0 && LAUNCH_SITES.length > 0);
 });
+
+/** Somebody who has just hit a site, some kilometres behind the front. */
+function angry(options = {}) {
+  const state = begin(options);
+  state.wing = null;
+  state.front.raidT = 1e9;
+  state.front.strikeIn = 1e9;
+  state.front.anger = WORLD.ANGER_FULL * 1.5;
+  state.front.patrol.wait = 5;
+  hang(state, LAUNCH_SITES[0].x + 9000, LAUNCH_SITES[0].z - 1000, 400);
+  return state;
+}
+const gunships = state => state.ents.filter(ent => ent.alive && ent.kind === 'ka52');
+test('a pair of Ka-52s comes for one who has done damage, is announced before it can shoot, and stays on its side', () => {
+  const state = angry({ threats: 'real' });
+  let told = 0, first = Infinity, events = [];
+  for (let i = 0; i < 420 && gunships(state).length === 0; i++) run(state, map, 1);
+  const pair = gunships(state);
+  assert.equal(pair.length, 2);
+  assert.ok(pair.every(ent => map.isOccupied(ent.x, ent.z) && Math.hypot(ent.x - state.heli.x, ent.z - state.heli.z) > 12000));
+  for (let i = 0; i < 300 && first === Infinity; i++) {
+    events = run(state, map, 1);
+    if (!told && said(events, /two Ka-52 gunships \d+ km .* of you, looking for you/)) { told = state.t; assert.match(nowLine(state), /^Two Ka-52 gunships, \d+ km from you/); }
+    if (ofType(events, 'launch').some(event => event.owner !== -1)) first = state.t;
+    state.heli.hp = 100;
+  }
+  assert.ok(told && first - told > 20, `told ${told}, first shot ${first}`);
+  // home over the river: they do not follow far
+  const base = baseOf(state, 'farp-chornobaivka');
+  hang(state, base.x, base.z, 300);
+  let deepest = 0;
+  for (let i = 0; i < 700 && gunships(state).length; i++) {
+    run(state, map, 1);
+    for (const ent of gunships(state)) {
+      let near = Infinity;
+      for (let k = 0; k < 16; k++) for (let r = 0; r <= 8000; r += 500) if (r < near && map.isOccupied(ent.x + Math.sin(k * 0.393) * r, ent.z + Math.cos(k * 0.393) * r)) near = r;
+      deepest = Math.max(deepest, near);
+    }
+  }
+  assert.ok(deepest <= 6000, `${deepest} m`);
+  assert.equal(gunships(state).length, 0, 'and go home');
+  assert.ok(state.front.patrol.ids.length === 0 && state.front.patrol.wait > 100);
+});
+test('nobody hunts who only defends, nor with the threats off; both shot down, the next are long in coming', () => {
+  const calm = angry();
+  calm.front.anger = 0.5;
+  run(calm, map, 300);
+  assert.equal(gunships(calm).length, 0);
+  const off = angry({ threats: 'off' });
+  run(off, map, 200);
+  assert.equal(gunships(off).length, 0);
+  const state = angry();
+  for (let i = 0; i < 300 && !gunships(state).length; i++) run(state, map, 1);
+  for (const ent of gunships(state)) killEntity(state, ent, 'r60');
+  assert.ok(said(run(state, map, 2), /both gunships are down/));
+  assert.ok(state.front.patrol.wait > WORLD.PATROL_AGAIN_S - 5);
+});

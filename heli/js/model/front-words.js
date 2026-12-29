@@ -5,6 +5,7 @@ import { nearestBase } from './flight.js';
 import { ASSETS, BASES, BATTERIES, DUMPS, LAUNCH_SITES, RADARS } from './places.js';
 import { away, planned, standing } from './front-units.js';
 import { gunsUp, hasBridge, isPlotted } from './front-strikes.js';
+import { gunshipsNear } from './front-patrol.js';
 import { arrivesIn, cargoOf, convoyAt, dumpOf, isOnRoad, launcherIn, sitesOf, stacksUp, stopIt } from './front-supply.js';
 
 const NEAR_SITE_M = 13000, NEAR_CONVOY_M = 7000;
@@ -133,7 +134,8 @@ function raidLine(state) {
 }
 /** What goes on now, or with nothing going on where there is something to do. */
 export function nowLine(state) {
-  const { front, heli } = state;
+  const { front, heli } = state, hunters = gunshipsNear(state);
+  if (hunters && hunters.km < 14) return `${hunters.n === 1 ? 'A Ka-52 gunship' : 'Two Ka-52 gunships'}, ${hunters.km} km from you`;
   let near = -1, least = Infinity, standing = -1, leastStanding = Infinity;
   for (let i = 0; i < LAUNCH_SITES.length; i++) {
     const range = Math.hypot(LAUNCH_SITES[i].x - heli.x, LAUNCH_SITES[i].z - heli.z), up = siteFacts(front, i).launchers > 0;

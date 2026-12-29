@@ -51,7 +51,7 @@ function crewSees(state, map, ent, rangeM) {
 function lookAt(state, map, ent) {
   if (!ent.alive) return;
   if (ent.cls === 'air') {
-    ent.seen = controlSees(state, map, ent) || crewSees(state, map, ent, CONTROL.EYES_AIR_M);
+    ent.seen = Boolean(ent.ai.told) || controlSees(state, map, ent) || crewSees(state, map, ent, CONTROL.EYES_AIR_M);
     return;
   }
   if (ent.known) {

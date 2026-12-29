@@ -4,7 +4,7 @@
 // All of it that lasts is the ledger, state.front: a few numbers for each site. A site has units (state.ents) only
 // while the helicopter is near; what happens to them is written back every second, so nothing is lost when the site
 // goes back to numbers (front-units.js). What the sites hang on, the radars, the dumps and the lorries that bring
-// everything, has rules of its own: front-supply.js; how they hit back, front-strikes.js. Two clocks: state.t is
+// everything, has rules of its own: front-supply.js; how they hit back, front-strikes.js and front-patrol.js. Two clocks: state.t is
 // seconds of play, front.hours the hours of this world (WORLD.CLOCK times as fast), by which things are replaced and mended.
 //
 //   ports     each two standing bring an R-60 for the store every few hours
@@ -21,6 +21,7 @@ import { addGroup, between, goalPoint, headingTo, oneOf, radio, spawnAir, spawnW
 import { away, hasRadar, newUnit, note, replace, rile, standing, planned, unitAt, wakeOrSleep } from './front-units.js';
 import { driveConvoys, newDump, newRadar, passConvoys, roomAt, tickConvoys, tickPosts } from './front-supply.js';
 import { mendBase, newStrikes, passStrikes, tickStrikes } from './front-strikes.js';
+import { newPatrol, passPatrol, tickPatrol } from './front-patrol.js';
 import { nowLine } from './front-words.js';
 
 const KM = 1000;
@@ -43,7 +44,7 @@ const newSite = place => ({ id: place.id, drones: planned(place, 'launcher') * W
  *   raidT      state.t of the next raid. calmT: none before this (a site was just put out of action). raids: those still taking off: { site, goal, kinds, nextT, alt, aside, group, up }
  *   spares     helicopters left; spareAt, supplyAt, repairAt: the hours of the next delivery and repair
  *   sky        the weather: { from, to, at (the hour it began to turn), until }
- *   batteries, anger, strike, shut ...: front-strikes.js
+ *   batteries, anger, strike, shut ...: front-strikes.js. patrol: front-patrol.js
  *   lost       helicopters lost. outs: times a site was put out of action. down: why the present one is lost, or ''
  */
 export function newLedger() {
@@ -52,7 +53,7 @@ export function newLedger() {
     radars: RADARS.map(place => newRadar(place, newUnit)), dumps: DUMPS.map(place => newDump(place, newUnit)), convoys: [], convoysMade: 0,
     raidT: WORLD.FIRST_RAID_S, calmT: 0, raids: [],
     spares: WORLD.SPARES, spareAt: 0, supplyAt: WORLD.SUPPLY_H, repairAt: 0, sky: { from: 'fair', to: 'fair', at: 0, until: WORLD.SKY_H[0] },
-    ...newStrikes(), lost: 0, outs: 0, down: '',
+    ...newStrikes(), patrol: newPatrol(), lost: 0, outs: 0, down: '',
   };
 }
 const placeOf = site => LAUNCH_SITES.find(place => place.id === site.id);
@@ -372,6 +373,7 @@ function passHours(state, map, hours) {
   const front = state.front, steps = Math.ceil(hours / 0.25);
   state.ents = state.ents.filter(ent => ent.cls !== 'air');
   front.raids = [];
+  passPatrol(front);
   for (const group of state.groups) group.more = false;
   for (let i = 0; i < steps; i++) {
     front.hours += hours / steps;
@@ -430,6 +432,7 @@ export function stepFront(state, map, dt) {
   tickLedger(state, map);
   tickStrikes(state, map, (i, base, size) => sendRaid(state, map, i, base, 'base:' + base.id, size));
   tickRaids(state, map);
+  tickPatrol(state, map);
   tickGuns(state);
   repair(state);
   deliver(state);
