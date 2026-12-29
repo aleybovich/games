@@ -23,7 +23,7 @@ const DOOR_PULL = [0.933, 1.612, 1.347];         // where the driver's hand find
 const SLING = [-0.347, 1.539, -0.009];           // where the hose lies over the shoulder, by the chest
 const DRAGGED = 30, SLUNG = 10;       // points of the hose: truck to shoulder, shoulder to nozzle
 const LAMP_DAY = 0.5, LAMP_NIGHT = 0.4, BEACON_DAY = 1.6, BEACON_NIGHT = 1.3;
-const WORK_LIGHT = 0.14;              // at night they work by lamplight: this much of their own colour shows without any other light
+const WORK_LIGHT = 0.1;               // at night they work by lamplight: this much of their own colour shows without any other light
 
 let truck = null, person = null, nozzle = null, hose = null, feet = null;
 let warming = false;
