@@ -106,7 +106,7 @@ export const WORLD_MISSION = {
   summary: 'One mission that never ends: stop the drones, and go where they come from.', briefing: [
     'The drones that come up the coast take off at launch sites behind the front, and fly to our ports, our power plants and the bridge. This does not end: stop them on the way, or go to where they come from.',
     'Hit the launchers of a site and nothing takes off there for hours. Everything they need comes by lorry from three ammunition dumps, and three radars watch over it all. Tap any of them on the map to see what hangs on it.',
-    'The bases along the Dnipro rearm, refuel and repair you. Two guards the coast while you are away. The game saves itself as you fly.',
+    'When it is quiet, Control suggests what to go for: it is marked on the map. The bases along the Dnipro rearm, refuel and repair you, but do enough damage and they hit back, at a base or at you. Two defends the coast, or comes along when you tell it to. The game saves itself as you fly.',
   ],
 };
 export const missionById = id => (id === 'campaign' ? CAMPAIGN_MISSION : id === 'world' ? WORLD_MISSION : MISSIONS.find(mission => mission.id === id) || null);

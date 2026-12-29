@@ -68,6 +68,12 @@ heli/
     front-units.js         what every place with units there has in common: awake near the helicopter, numbers elsewhere; which radar is whose
     front-supply.js        its radars, ammunition dumps and convoys: what is sent, what arrives, the lorries on the road
     supply-roads.js        the ways of the lorries, baked by tools/bake-supply.mjs; do not edit
+    front-strikes.js       how they hit back at a forward base: anger, howitzer batteries, shells, a base closed and mended
+    front-patrol.js        the pair of Ka-52s that looks for a player who has done damage
+    front-advice.js        the one thing Control suggests, and why
+    front-day.js           the count of each day and the word on it at midnight; what comes back when
+    wing-ground.js         Two in the endless world told to come along: targets on the ground, the reaches it keeps out of, its hull
+    tips.js                the tip about rockets, for a drone or for something on the ground
     front-words.js         what the screens say about it: the line of what goes on, a site's facts, where things stand
     front-save.js          keeping it between visits, and taking it up again
     rewind.js              the last 30 seconds: snapshots, replay poses, going back
@@ -122,6 +128,7 @@ heli/
     views.js               keeps a 3D object in step with every entity of the simulation
     camera.js              chase and front-seat cameras, the replay and title cameras, shake
     title.js               what flies behind the title
+    tips.js                the tips of the first flights, on the message line; which one about rockets, and when
     flow.js                title, briefing, flight, replay, debrief: what each command does
     audio.js               generated sound (Web Audio, no files)
     voice.js               the radio read aloud by the device's own voices (speech synthesis; Settings > Radio voices)
@@ -137,7 +144,8 @@ heli/
     help-scenes.js         the staged moments its pictures show, as data, and the made-up `game` each becomes
     help-picture.js        paints one picture with the HUD's own painter and puts the callouts on what it drew
     map-ui.js              the tactical map and the HUD's radar scope
-    map-front.js           on that map: the endless world's radars, dumps and convoys, and what the panel says about each
+    map-orders.js          on that map: what Control suggests (rings, the bar), Two's panel and the orders it can get
+    map-front.js           on that map: the endless world's radars, dumps, batteries and convoys, and what the panel says about each
   tools/bake-map.py        bakes data/ from open geodata (development)
   tools/bake-supply.mjs    bakes js/model/supply-roads.js, the ways from the dumps to the launch sites (development)
   tools/bake-towns.py      bakes data/towns.bin, the real buildings and streets, from OpenStreetMap (development)
@@ -399,14 +407,30 @@ helicopter is up again). Angles called `turn` in these files are the models' own
   (`tidy`). `front.test.js` flies twelve hours and holds entities, size and time per step to a limit.
 - *The autopilot* hands over before the front ('front') and before the reach of air defence that is known ('defence');
   `threatRings` also lists what stands at sites whose units are not in the field.
-- *Two*, while told to hunt, defends the coast from its own base and does not cross the front.
+- *They hit back* (`front-strikes.js`). Every loss of theirs goes through `rile()`: it adds `WORLD.ANGER[kind]` to
+  `front.anger`, which fades with the hours (`ANGER_H`), and counts for the day. Anger moves the clock to the next strike
+  (`strikeIn`; without any it runs at `STRIKE_SLOW`): howitzers of a battery that stands, or drones, at one of the
+  forward bases. One base at a time (`front.shut`), never an airfield, and always with a warning; when the player stands
+  there, with time to lift off. `mendBase` turns the hours of work left into `base.closedUntil`, which is what everybody
+  else asks. A battery is a post like the others (`places.js: BATTERIES`), on the map once `isPlotted`.
+- *Gunships* (`front-patrol.js`): no pair without `PATROL_LEAST` anger and the player over their side; told of
+  (`ent.ai.told`: seen without radar) before they can shoot, home after `PATROL_STAY_S`, a few kilometres past the front
+  at most.
+- *What Control suggests* (`front-advice.js`): `front.advice.pick` is only type, id and the key of the reason. The words
+  are made afresh from the ledger (`adviceNow`), and when that reason is no longer so there is nothing to show: a new
+  reason is a new key, with a test that it is true.
+- *Two* has the orders of the missions, and here they mean: 'hunt', it defends the coast from its own base and does not
+  cross the front; 'stay', it comes along and attacks what stands near the player (`wing-ground.js`), who shoots first,
+  then launchers. `wing.keep` are the reaches of radar missiles it flies round; under `HURT_HP` it goes home, and the pad
+  mends it. It is never lost. 'guard' takes a forward base too.
+- *The day* (`front-day.js`): `front.day` is counted up, at midnight it becomes `front.word`; both are a handful of numbers.
 
 **Keeping it** (`model/front-save.js`, key `shahedhunter.world.v1`): the whole state, and beside it what lasts (`kept`:
 ledger, places, store, hour, base). Continue flies on from the state when this version of the game can: same
 `STATE_VERSION`, every field of `newState` and `newHeli` there, bases, landmarks and sites the same. Otherwise a new state is
 made from `kept`, on a base. **Raise `STATE_VERSION` when a field changes its meaning**; a field that is new or a place that
 moved is noticed by itself. A save of version 1 (before there were radars, dumps and convoys) gets those as new
-(`upgrade`) and flies on. `flow.js: keepWorld` saves every `SAVE_EVERY_S`, at a pause, on landing, on leaving.
+(`upgrade`) and flies on, and so does one of version 2 (before they hit back: `tests/unit/world-save-v2.json` is one). `flow.js: keepWorld` saves every `SAVE_EVERY_S`, at a pause, on landing, on leaving.
 
 ### Solid things
 
@@ -537,7 +561,7 @@ of the flight.
 ## 6. The bus
 
 News (`emit(name, ...)`, anyone may listen):
-`msg(text, kind, urgent)` a message on the flight screen's line of words (kind '' 'good' 'warn' 'bad' 'radio';
+`unmsg(text)` takes one back that no longer fits; `msg(text, kind, urgent)` a message on the flight screen's line of words (kind '' 'good' 'warn' 'bad' 'radio';
 urgent: it does not wait behind the others);
 `banner(title, sub)`; `flash(css, opacity)`; `mode(mode)` the screen changed
 (`title briefing flight replay debrief`); `paused(bool)`; `sim(event)` every simulation event;

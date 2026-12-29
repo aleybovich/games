@@ -283,6 +283,16 @@ try {
   await shot('world-raid');
   await press('#bMapTag');
   await frames(2);
+  // Control suggests something: the bar leads to it, and Two can be told to come along there
+  assert.match(await page.locator('#mAdvice').textContent(), /^Control suggests/);
+  await shot('world-map-advice');
+  await press('#mAdvice');
+  await frames(2);
+  assert.match(await page.locator('#mInfo .mi-note').textContent(), /^Control suggests it: /);
+  assert.ok(!await shown('#mAdvice'));
+  await press('#miWing');
+  assert.equal(await page.evaluate(() => globalThis.ShahedHunter.game.sim.wing.order), 'stay');
+  await press('#miX');
   const spotOf = (list, i) => page.evaluate(async ([list, i]) => {
     const { fit, worldToScreen } = await import('./js/model/map-model.js'), place = (await import('./js/model/places.js'))[list][i];
     const at = { x: 0, y: 0 };
