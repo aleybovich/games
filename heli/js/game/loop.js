@@ -1,6 +1,7 @@
 // The frame: run the simulation (or move the replay), place the camera, bring every 3D object into step, draw.
 import { gfx, syncLights, renderFrame, pixelScale } from '../engine/gfx.js';
 import { env, setHour, setMood, setDark, stepEnv, writeEnv } from '../engine/env.js';
+import { blendOf } from '../engine/moods.js';
 import { updateShadows } from '../engine/shadow.js';
 import { updateTerrain, setTrodden } from '../engine/terrain.js';
 import { updateSky } from '../engine/sky.js';
@@ -11,6 +12,7 @@ import { truckNoise } from '../engine/tanker.js';
 import { stepSim } from '../model/sim.js';
 import { record, poseAt } from '../model/rewind.js';
 import { missionById } from '../model/missions.js';
+import { skyShare } from '../model/front.js';
 import { TOWNS } from '../model/places.js';
 import { game, flying } from './state.js';
 import { emit } from './bus.js';
@@ -25,7 +27,7 @@ const MAX_STEP_S = 1 / 50;            // a frame longer than this is simulated i
 const RECORD_AFTER_LOSS_S = 0.8;      // the history stops soon after a crash, so that it holds the half minute before it
 const EVENT_KEEP_S = 34;
 const EASE_IN_S = 2.2, EASE_FROM = 0.25;    // time runs slow just after taking over from a replay
-const HOUR_REFRESH_S = 1;
+const HOUR_REFRESH_S = 1, HOUR_STEP_H = 0.05, WORLD_STEP_H = 0.004;      // (the day goes by fast in the endless world: small steps of the sun)
 const TITLE_SKY = 'golden';           // the weather behind the title and the briefing (engine/moods.js)
 
 const tape = [];                      // { t, event }: what flashed and banged, to be shown again in a replay
@@ -106,6 +108,10 @@ function stepReplay(dt) {
 /** The weather of what is on the screen: the mission's own, or the title's evening. */
 function skyNow() {
   const flown = game.mode !== 'title' && game.mode !== 'briefing' && game.sim;
+  if (flown && game.sim.front) {                // the endless world has a weather that turns
+    const { from, to } = game.sim.front.sky;
+    return blendOf(from, to, skyShare(game.sim.front));
+  }
   const mission = flown ? missionById(game.sim.mission.id) : null;
   return mission ? game.sim.mission.sky || mission.sky : TITLE_SKY;
 }
@@ -126,7 +132,7 @@ function keepHour(sim, dt) {
   setMood(skyNow());
   const hour = settings && settings.hourOverride >= 0 && game.mode !== 'title' ? settings.hourOverride : sim.hour;
   hourTimer -= dt;
-  if (hourTimer > 0 && Math.abs(hour - hourShown) < 0.05) return;
+  if (hourTimer > 0 && Math.abs(hour - hourShown) < (sim.front ? WORLD_STEP_H : HOUR_STEP_H)) return;
   hourTimer = HOUR_REFRESH_S;
   hourShown = hour;
   setHour(hour);
@@ -149,7 +155,7 @@ export function frameOnce(dt, blank = false) {
     pose = titlePose(dt);
     moved = dt;
   } else {
-    const running = flying() || (game.mode === 'debrief' && !game.sim.heli.alive);
+    const running = flying() || (game.mode === 'debrief' && !game.sim.heli.alive && !game.sim.front);
     if (running) {
       moved = dt * (game.mode === 'flight' ? timeScale(dt) : 1);
       stepGame(moved);

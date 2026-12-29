@@ -10,6 +10,7 @@ const heading = (dx, dz) => Math.atan2(dx, -dz);
 
 export function createPilot(options = {}) {
   return {
+    only: options.only || null,       // go for these alone: ent => boolean
     lowM: options.lowM || 0,          // > 0: stay at this height over the ground (for missions with air defence)
     flareT: 0, landT: 0, fired: 0, goingHome: false, log: options.log || null,
   };
@@ -30,11 +31,11 @@ function fullyServed(heli) {
   return heli.gun === LOAD.GUN_ROUNDS && heli.aam === LOAD.AAM && heli.atgm === LOAD.ATGM && heli.fuelL > HELI.FUEL_L * 0.97 && heli.hp >= HELI.HP - 1;
 }
 /** What to go for: the raider that can be met soonest; on the ground, air defence within reach before the rest. */
-function pickQuarry(state) {
+function pickQuarry(state, only) {
   const heli = state.heli;
   let best = null, bestScore = Infinity;
   for (const ent of state.ents) {
-    if (!ent.alive || ent.side !== 'ru' || !ent.seen) continue;
+    if (!ent.alive || ent.side !== 'ru' || !ent.seen || (only && !only(ent))) continue;
     let score = Math.hypot(ent.x - heli.x, ent.z - heli.z);
     if (RAIDER(ent)) {
       const meet = interceptPoint(heli, ent);
@@ -157,7 +158,7 @@ export function pilotStep(pilot, state, map, input) {
     input.cmd.push('flare');
   }
   if (needsService(state)) pilot.goingHome = true;
-  const quarry = done || pilot.goingHome ? null : pickQuarry(state);
+  const quarry = done || pilot.goingHome ? null : pickQuarry(state, pilot.only);
   if (quarry) {
     attack(pilot, state, map, input, quarry);
     heedObstacle(heli, input);

@@ -63,9 +63,13 @@ heli/
     ground-ai.js           air defence, vehicles, boats
     radar.js               what friendly radar sees, ground control's calls
     missions.js            the missions: who comes from where, objectives, win and loss, the hour and the weather
+    spawn.js               putting enemies on the map: a wave on its way, a unit where it stands (missions.js and front.js)
+    front.js               the endless world, "The front": its ledger (state.front), launch sites, raids, repairs, helicopters
+    front-words.js         what the screens say about it: the line of what goes on, a site's facts, where things stand
+    front-save.js          keeping it between visits, and taking it up again
     rewind.js              the last 30 seconds: snapshots, replay poses, going back
     career.js              the save and the settings
-    campaign.js            the ten nights: what each is made of (planNight), what the simulation gets (nightOf ->
+    campaign.js            the ten nights (no button leads there now; the screens and what is saved are kept): what each is made of (planNight), what the simulation gets (nightOf ->
                            options.night -> state.mission.night), what a flown night leaves behind (applyNight)
     quality-levels.js      the ten levels of the picture, what each sets, and how a device starts: which level, which scenery
     governor.js            when the picture gets lighter or heavier: frame times in, a level out
@@ -125,7 +129,7 @@ heli/
     input.js               keyboard, mouse, touch: fills game.input
     menu-ui.js             title, mission list, briefing, pause, settings, debrief
     perf-ui.js             the frame rate read-out (off unless switched on in Settings)
-    help-ui.js             how to fly: four pages of pictures and words, in the title's and the pause menu's sheet
+    help-ui.js             how to fly: five pages of pictures and words, in the title's and the pause menu's sheet
     help-pages.js          what the help says: its sentences, its figures (from config.js), what each callout points at
     help-scenes.js         the staged moments its pictures show, as data, and the made-up `game` each becomes
     help-picture.js        paints one picture with the HUD's own painter and puts the callouts on what it drew
@@ -321,11 +325,14 @@ screens, then empties the list. Every event is `{ type, ... }`:
 | `assetLost` | `asset`, `x z` | a landmark took its last hit (its wreck stands from now on) |
 | `objective` | `index`, `done`, `failed` | an objective changed |
 | `end` | `result` ('won' 'lost'), `reason` | the mission is over |
+| `site` | `id`, `name` | the front: the last launcher of a launch site is gone |
+| `down` | `reason` ('heli' 'front') | the front: the helicopter is lost, and the world goes on |
 
 A mission's row in `missions.js: MISSIONS` is data for the screens and the engine: `hour` (the time
 of day the sortie starts at; the clock runs on from there) and `sky`, the name of its weather in
 `engine/moods.js`. The simulation knows nothing of the weather: it changes what is seen, not what
-happens.
+happens. (The front keeps the names of two rows and when it began to turn from one to the other:
+`front.sky`; `moods.js: blendOf` makes the row between them, in small steps.)
 
 **Rewind** (`model/rewind.js`): `createHistory()`, `record(history, state)` every step (it keeps a
 JSON snapshot every `REWIND.SNAPSHOT_EVERY_S` for `REWIND.SECONDS`), `span(history)` →
@@ -346,6 +353,36 @@ says where everything is, so a replay only needs another `t`. `heli.held` keeps 
 puts the clock back to normal at the event `ready`. Events: `{ type: 'tanker', what }`: called, here, flow, ready, gone (the
 helicopter is up again). Angles called `turn` in these files are the models' own, which face +z: forward is
 (sin turn, cos turn), and a heading is pi - turn.
+
+**The front** (`model/front.js`) is the endless world: mission id `world`, a script in `missions.js` with a step of its own
+(`own: stepFront`) in place of waves, winning and losing. Nothing ends it. Its rules:
+
+- *Two clocks.* `state.t` is seconds of play; `front.hours` are the world's hours, `WORLD.CLOCK` times as fast, and the
+  hour of the day goes with them. Whatever is replaced or repaired waits for an hour, never for a second. The clocks
+  move every step, everything else once in `WORLD.TICK_S`.
+- *The ledger* (`state.front`, plain data, written out at `newLedger`) is what lasts. `sites[i]` belongs to
+  `places.js: LAUNCH_SITES[i]`, `sites[i].units[k]` to its `units[k]`. A site's units are in `state.ents` only while the
+  helicopter is within `WAKE_M` (until beyond `SLEEP_M`, and as long as a shot at or from them is in the air). They are
+  put there one a second, and `note()` writes hull, missiles and losses back each second. Change the ledger, not the
+  units: a new kind of thing at a site is a row in `places.js` and a price in hours in `WORLD`.
+- *Raids* leave the launchers one drone after another (`front.raids` holds those still taking off; `group.more` keeps the
+  radar from calling them finished). How often, how big and how many at once follow from the number of sites that work.
+  A share comes from beyond the map, more of it the fewer sites work.
+- *Our side:* the rules of the campaign, by the hour. The guns round each place stop a share of what gets there
+  (`killEntity(..., 'guns')` counts for nobody).
+- *A lost helicopter* sets `front.down` and says `down`; the simulation then stands still until a rewind, or
+  `newHelicopter`. With none in reserve `passHours` runs the ledger on to the next delivery.
+- *Nothing grows:* waves that are over, old ruins and felled trees, and Two's and the radio's lists are cleared
+  (`tidy`). `front.test.js` flies twelve hours and holds entities, size and time per step to a limit.
+- *The autopilot* hands over before the front ('front') and before the reach of air defence that is known ('defence');
+  `threatRings` also lists what stands at sites whose units are not in the field.
+- *Two*, while told to hunt, defends the coast from its own base and does not cross the front.
+
+**Keeping it** (`model/front-save.js`, key `shahedhunter.world.v1`): the whole state, and beside it what lasts (`kept`:
+ledger, places, store, hour, base). Continue flies on from the state when this version of the game can: same
+`STATE_VERSION`, every field of `newState` and `newHeli` there, bases, landmarks and sites the same. Otherwise a new state is
+made from `kept`, on a base. **Raise `STATE_VERSION` when a field changes its meaning**; a field that is new or a place that
+moved is noticed by itself. `flow.js: keepWorld` saves every `SAVE_EVERY_S`, at a pause, on landing, on leaving.
 
 ### Solid things
 
@@ -485,6 +522,7 @@ urgent: it does not wait behind the others);
 
 Commands (a screen asks, `game/flow.js` does):
 `cmd:missions` (show the list) · `cmd:brief(missionId)` · `cmd:start(missionId)` ·
+`cmd:world` (go on with the front as it was kept) · `cmd:new-heli` (there, after a loss) ·
 `cmd:pause` · `cmd:resume` · `cmd:restart` · `cmd:title` · `cmd:map` (open or close the map) ·
 `cmd:view` (next camera) · `cmd:rewind` (start the replay of the last 30 s) ·
 `cmd:replay-seek(t)` · `cmd:takeover` (fly on from the replay's moment) · `cmd:nav(point or null)` ·

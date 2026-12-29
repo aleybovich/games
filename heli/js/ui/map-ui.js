@@ -6,7 +6,8 @@ import * as sim from '../model/sim.js';
 import { game } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
 import { AIR, GROUND, HELI } from '../model/config.js';
-import { TOWNS, ASSETS, BASES } from '../model/places.js';
+import { TOWNS, ASSETS, BASES, LAUNCH_SITES } from '../model/places.js';
+import { playTime, siteFacts, whenLine } from '../model/front-words.js';
 import { missionById } from '../model/missions.js';
 import { CELL_X_M, CELL_Z_M, HALF_W_M, HALF_H_M, WORLD_W_M, WORLD_H_M, lonToX, latToZ } from '../model/geo.js';
 import {
@@ -520,7 +521,8 @@ const isSelected = (type, id) => ui.sel !== null && ui.sel.type === type && ui.s
 
 // ---------------------------------------------------------------------------------------------- what is on the map
 
-function paintTowns(ctx, v) {
+const SITE_NAMES = new Set(LAUNCH_SITES.map(place => place.name));
+function paintTowns(ctx, v, state) {
   for (let i = 0; i < TOWNS.length; i++) {
     const town = TOWNS[i];
     const selected = isSelected('town', town.name);
@@ -540,6 +542,8 @@ function paintTowns(ctx, v) {
       ctx.fillRect(P.x - 1.5, P.y - 1.5, 3, 3);
       ctx.globalAlpha = 1;
     }
+    // (a launch site by a town has its name already)
+    if (state && state.front && !selected && SITE_NAMES.has(town.name)) continue;
     const fontPx = town.size >= 3 ? 13.5 : town.size === 2 ? 11.5 : 10.5;
     addLabel(town.size >= 3 ? upper(town.name) : town.name, town.x, town.z, selected ? 20 : town.size >= 3 ? 12 : town.size === 2 ? 5 : 3,
       fontPx, 4, town.size === 1 && ours ? C.muted : colour, town.size >= 3 ? 600 : 500);
@@ -562,7 +566,8 @@ function paintAssets(ctx, v, state, time) {
     if (!onScreen(v, P, 30)) continue;
     const maxHp = asset.maxHp || asset.hp, hp = Math.max(0, asset.hp);
     // what this sortie is not about is drawn quietly: it is still a place worth knowing
-    const quiet = defended !== null && !defended.includes(asset.id) && !isSelected('asset', asset.id);
+    // (in the endless world every place is the player's concern)
+    const quiet = defended !== null && !state.front && !defended.includes(asset.id) && !isSelected('asset', asset.id);
     const hitAt = struck.get(asset.id);
     const flashing = hitAt != null && time - hitAt < STRUCK_FLASH_S && time >= hitAt;
     const lost = hp <= 0;
@@ -603,6 +608,56 @@ function paintAssets(ctx, v, state, time) {
       addLabel(asset.name, asset.x, asset.z, selected ? 20 : flashing ? 12 : quiet ? 4 : 6, 10.5, r + 2, quiet ? C.amberDim : C.amber, 500);
     }
   }
+}
+/** The enemy's launch sites, in the endless world: a square with a drone going up from it, a stroke for each launcher that stands under it. */
+function paintSites(ctx, v, state, time) {
+  const r = v.mPerPx > 220 ? 6.5 : 8;
+  for (let i = 0; i < LAUNCH_SITES.length; i++) {
+    const place = LAUNCH_SITES[i];
+    worldToScreen(v, place.x, place.z, P);
+    if (!onScreen(v, P, 30)) continue;
+    const facts = factsOf(state, i), out = facts.launchers === 0;
+    ctx.beginPath();
+    ctx.rect(P.x - r, P.y - r, r * 2, r * 2);
+    ctx.fillStyle = C.redFill;
+    ctx.fill();
+    ctx.strokeStyle = out ? C.muted : C.red;
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+    ctx.beginPath();
+    if (out) {
+      ctx.moveTo(P.x - r + 2.5, P.y - r + 2.5);
+      ctx.lineTo(P.x + r - 2.5, P.y + r - 2.5);
+      ctx.moveTo(P.x + r - 2.5, P.y - r + 2.5);
+      ctx.lineTo(P.x - r + 2.5, P.y + r - 2.5);
+    } else {
+      ctx.moveTo(P.x, P.y + r * 0.6);
+      ctx.lineTo(P.x, P.y - r * 0.55);
+      ctx.moveTo(P.x - r * 0.45, P.y - r * 0.05);
+      ctx.lineTo(P.x, P.y - r * 0.6);
+      ctx.lineTo(P.x + r * 0.45, P.y - r * 0.05);
+    }
+    ctx.stroke();
+    const total = facts.launchersAll * 4.5 - 1.5;
+    for (let k = 0; k < facts.launchersAll; k++) {
+      ctx.fillStyle = k < facts.launchers ? C.red : 'rgba(143,164,170,.5)';
+      ctx.fillRect(P.x - total / 2 + k * 4.5, P.y + r + 3.5, 3, 2.4);
+    }
+    addTaken(P.x, P.y, r + 3);
+    const chosen = isSelected('site', place.id);
+    if (chosen) brackets(ctx, P.x, P.y, r + 4, time);
+    addLabel(place.name, place.x, place.z, chosen ? 20 : 9, 10.5, r + 2, out ? C.muted : C.redText, 600);
+  }
+}
+const factsKept = { front: null, t: -1, list: [] };
+/** What stands of the sites, worked out twice a second. */
+function factsOf(state, i) {
+  if (factsKept.front !== state.front || Math.abs(state.t - factsKept.t) > 0.5) {
+    factsKept.front = state.front;
+    factsKept.t = state.t;
+    factsKept.list = LAUNCH_SITES.map((place, k) => siteFacts(state.front, k));
+  }
+  return factsKept.list[i];
 }
 function paintBases(ctx, v, state, time) {
   const bases = basesOf(state);
@@ -1054,10 +1109,13 @@ function paintFurniture(ctx, v, state) {
       y += 17;
       ctx.font = fontOf(600, 12.5, false);
       const text = current ? current.text : 'All objectives complete';
-      haloText(ctx, fitText(ctx, text, Math.min(v.W - 32, 520)), x, y, C.ink);
-      y += 14;
-      ctx.font = fontOf(500, 9.5, true);
-      haloText(ctx, objectiveCount(done, objectives.length), x, y, C.muted);
+      if (state.front) y = haloRows(ctx, text, Math.min(v.W - 32 - LEGEND_W, 520), x, y);       // (its line says two things at times)
+      else haloText(ctx, fitText(ctx, text, Math.min(v.W - 32, 520)), x, y, C.ink);
+      if (!state.front) {
+        y += 14;
+        ctx.font = fontOf(500, 9.5, true);
+        haloText(ctx, objectiveCount(done, objectives.length), x, y, C.muted);
+      }
     }
   }
   // scale bar and north arrow, bottom right
@@ -1114,7 +1172,7 @@ function clockLine(state) {
   const second = Math.floor(state.t);
   if (second !== clock.second) {
     clock.second = second;
-    clock.text = `${formatHour(state.hour)}  ·  T+${formatEta(state.t)}`;
+    clock.text = state.front ? whenLine(state.front, state.hour) : `${formatHour(state.hour)}  ·  T+${formatEta(state.t)}`;
   }
   return clock.text;
 }
@@ -1124,6 +1182,21 @@ function objectiveCount(done, total) {
   let text = counts.get(key);
   if (!text) counts.set(key, text = `OBJECTIVE ${Math.min(done + 1, total)} OF ${total}`);
   return text;
+}
+const LEGEND_W = 100;                     // what the closed legend holds of the same line, top right
+/** The text in as many rows as it needs, broken between words; returns the height of the last one. */
+function haloRows(ctx, text, maxPx, x, y) {
+  let row = '';
+  for (const word of text.split(' ')) {
+    const longer = row ? row + ' ' + word : word;
+    if (row && ctx.measureText(longer).width > maxPx) {
+      haloText(ctx, row, x, y, C.ink);
+      y += 15;
+      row = word;
+    } else row = longer;
+  }
+  haloText(ctx, row, x, y, C.ink);
+  return y;
 }
 const fitted = { from: '', max: 0, text: '' };
 /** The text, cut with an ellipsis if it is wider than maxPx (the font must be set). */
@@ -1159,12 +1232,13 @@ export function paintMap(ctx, v, base, host, lines, time) {
   paintLines(ctx, v, vectors);
   paintGraticuleLabels(ctx, v);
   paintShade(ctx, v, world);
-  paintTowns(ctx, v);
+  paintTowns(ctx, v, world);
   if (world) {
     trackContacts(world);
     paintThreats(ctx, v, world);
   }
   paintAssets(ctx, v, world, time);
+  if (world && world.front) paintSites(ctx, v, world, time);
   paintBases(ctx, v, world, time);
   if (world) {
     paintUnits(ctx, v, world, time);
@@ -1532,6 +1606,7 @@ function pick(px, py) {
   const items = [];
   for (const base of basesOf(world)) items.push({ type: 'base', id: base.id, x: base.x, z: base.z, name: base.name, bias: 4 });
   for (const asset of assetsOf(world)) items.push({ type: 'asset', id: asset.id, x: asset.x, z: asset.z, name: asset.name });
+  if (world && world.front) for (const place of LAUNCH_SITES) items.push({ type: 'site', id: place.id, x: place.x, z: place.z, name: place.name, bias: 5 });
   for (const town of TOWNS) if (townShown(town, view)) items.push({ type: 'town', id: town.name, x: town.x, z: town.z, name: town.name, bias: -6 });
   if (world) {
     for (const ent of world.ents) {
@@ -1558,6 +1633,7 @@ function selected() {
   if (!sel) return null;
   if (sel.type === 'base') return byId(basesOf(world), sel.id);
   if (sel.type === 'asset') return byId(assetsOf(world), sel.id);
+  if (sel.type === 'site') return byId(LAUNCH_SITES, sel.id);
   if (sel.type === 'air' || sel.type === 'unit') {
     const ent = world ? entById(world, sel.id) : null;
     return ent && isContact(ent) ? ent : null;
@@ -1569,6 +1645,7 @@ const ROWS = {
   air: [['speed', 'Speed'], ['alt', 'Altitude'], ['hdg', 'Heading'], ['dist', 'Distance'], ['goal', 'Heading for'], ['impact', 'Impact in'], ['meet', 'Intercept in']],
   unit: [['dist', 'Distance'], ['brg', 'Bearing'], ['reach', 'Reach']],
   asset: [['hp', 'Condition'], ['dist', 'Distance'], ['brg', 'Bearing']],
+  site: [['launchers', 'Launchers'], ['store', 'Drone store'], ['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
   town: [['dist', 'Distance'], ['brg', 'Bearing']],
   point: [['dist', 'Distance'], ['brg', 'Bearing'], ['eta', 'Flight time'], ['ground', 'Ground']],
 };
@@ -1694,6 +1771,15 @@ function refreshInfo() {
     const maxHp = thing.maxHp || thing.hp;
     put('eyebrow', `Defend · ${KIND_WORDS[thing.kind] || thing.kind || 'site'}`);
     put('hp', thing.hp <= 0 ? 'Destroyed' : `${thing.hp} of ${maxHp} hits left`);
+  } else if (sel.type === 'site') {
+    const facts = siteFacts(world.front, LAUNCH_SITES.indexOf(thing));
+    put('eyebrow', facts.launchers ? 'Launch site' : 'Launch site · out');
+    flag(facts.launchers > 0);
+    put('launchers', `${facts.launchers} of ${facts.launchersAll}`);
+    put('store', facts.store ? `Standing, ${facts.drones} drones` : 'Destroyed');
+    put('guards', facts.guards.length ? facts.guards.map(kind => GROUND[kind].name).join(', ') : 'None seen yet');
+    put('behind', `${thing.km} km`);
+    noteText = facts.launchers ? 'The autopilot hands over to you before the front.' : `Nothing takes off here now. A new launcher comes in ${playTime(facts.back)} of play.`;
   } else if (sel.type === 'town') {
     const town = TOWNS.find(t => t.name === sel.id);
     const ours = !town || town.held !== 'ru';
@@ -1732,6 +1818,7 @@ const SVG = body => `<svg viewBox="0 0 22 16" width="22" height="16" aria-hidden
 const LEGEND = [
   [SVG(`<circle cx="11" cy="8" r="6" fill="#08182c" stroke="${C.blue}" stroke-width="1.6"/><path d="M8.6 5v6M13.4 5v6M8.6 8h4.8" stroke="${C.ink}" stroke-width="1.4" fill="none"/>`), 'Base: rearm, refuel'],
   [SVG(`<path d="M6.5 2.5h9v6.3q-.8 3.6-4.5 5.2q-3.700-1.600-4.500-5.200z" fill="#2c1e06" stroke="${C.amber}" stroke-width="1.5"/>`), 'Defend'],
+  [SVG(`<rect x="5" y="2" width="12" height="12" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/><path d="M11 11.500V5M8.400 7.500L11 4.700l2.600 2.800" fill="none" stroke="${C.red}" stroke-width="1.4"/>`), 'Launch site (The front)'],
   [SVG(`<path d="M5 11l6-7 6 7" fill="none" stroke="${C.red}" stroke-width="1.9"/><path d="M11 9l8-5" stroke="${C.red}" stroke-width="1.2"/>`), 'Air contact, 1 min ahead'],
   [SVG(`<path d="M11 3l5 5-5 5-5-5z" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/>`), 'Ground unit, boat'],
   [SVG(`<circle cx="11" cy="8" r="6.2" fill="rgba(255,70,54,.12)" stroke="${C.red}" stroke-width="1.3"/>`), 'Air defence: radar'],
@@ -1809,7 +1896,7 @@ export function initMap(options = {}) {
   on('cmd:nav', point => {
     if (!point || point.ent !== ui.steerEnt) ui.steerEnt = 0;
   });
-  for (const name of ['cmd:start', 'cmd:restart', 'cmd:title']) on(name, forgetSortie);
+  for (const name of ['cmd:start', 'cmd:restart', 'cmd:title', 'cmd:world']) on(name, forgetSortie);
   window.addEventListener('resize', () => {
     if (!ui.open) return;
     fitCanvas(false);

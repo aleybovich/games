@@ -4,7 +4,7 @@
 // An aircraft is seen when it is inside ground control's range of an open base and either high enough or near
 // enough to that base to be over its radar horizon, or when the crew can see it. Ground and sea units are seen
 // only by the crew, unless a mission has marked them `known`; a unit that never moves stays plotted once seen.
-import { RADAR, CONTROL, GROUND, DEFENCE } from './config.js';
+import { RADAR, CONTROL, GROUND, DEFENCE, WORLD } from './config.js';
 import { headingDeg } from './geo.js';
 import { clearSight } from './obstacles.js';
 
@@ -115,6 +115,7 @@ function controlSpeaks(state, map) {
     groupPicture(state, group.id);
     group.alive = sum.alive;
     if (sum.alive === 0) {
+      if (group.more) continue;                // (the rest of it is still taking off: front.js)
       group.cleared = true;
       living -= 1;
       if (group.called && !spoke) lastCall(state, group, living > 0);
@@ -135,7 +136,7 @@ function controlSpeaks(state, map) {
     }
   }
   radar.vectorT = spoke ? 0 : (radar.vectorT || 0) + RADAR.SWEEP_S;
-  if (!nearest || radar.vectorT < CONTROL.VECTOR_EVERY_S || !heli.alive) return;
+  if (!nearest || radar.vectorT < (state.front ? WORLD.VECTOR_EVERY_S : CONTROL.VECTOR_EVERY_S) || !heli.alive) return;
   radar.vectorT = 0;
   groupPicture(state, nearest.id);
   say(state, 'nearest group ' + whereText(state, map) + '.');

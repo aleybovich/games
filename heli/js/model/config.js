@@ -447,3 +447,43 @@ export const SOLID = {
   AUTOLAND_OVER_M: 12,           // the auto-land keeps this far over whatever stands under its approach
   AUTOLAND_LOOK_M: 60,           // looking this far round and ahead
 };
+
+/**
+ * The endless world (model/front.js). "Hours" are the world's own: its clock runs CLOCK times as fast as play, so a
+ * day goes by in three hours of play and one hour in seven and a half minutes.
+ */
+export const WORLD = {
+  CLOCK: 8, FIRST_HOUR: 8, FIRST_BASE: 'farp-chornobaivka',
+  TICK_S: 1,                     // the ledger is looked through this often
+  // the launch sites
+  WAKE_M: 25000, SLEEP_M: 29000, // a site nearer than this has its units in the field; farther off it is numbers again
+  UNSEEN_M: 9500,                // what is replaced or repaired appears only this far from the helicopter
+  LAUNCHER_H: 6, STORE_H: 8, GUARD_H: 8, RADAR_GUARD_H: 12,       // hours until what was destroyed is replaced
+  RELOAD_H: 1,                   // a guard left alone this long has its missiles again
+  DRONES: 5,                     // the most a site holds for each launcher
+  REFILL_H: 0.4,                 // hours for the store to bring up one more
+  // the raids
+  FIRST_RAID_S: 20,
+  GAP_S: 460, GAP_LESS_S: 36,    // between raids: so long with every site out, and so much less for each that stands
+  GAP_VARY: 0.25, QUIET_S: 60,   // with the sky empty and the player up on our side, the next one is this near
+  RESPITE_S: 150,                // and none at all for so long after a site was put out of action
+  SIZE: 1.2, SIZE_MORE: 0.42, SIZE_VARY: 1.6, RAMP_S: 1200,       // drones in one: so many, more for each site standing; small at first
+  AIR_LEAST: 2, AIR_MORE: 1.6,   // with so many in the air, and so many more for each site standing, no raid starts
+  LAUNCH_EVERY_S: 9, LAUNCH_UP_M: 12, LAUNCH_MS: 26,
+  LEAST_KM: 25, MOST_KM: 110, ASIDE_M: 9000, ALT_M: [90, 420],
+  BEYOND: 0.18,                  // share of the raids that come from beyond the map while every site stands
+  BEYOND_KM: 48, BEYOND_CLEAR_M: 16000,
+  ARMED_AFTER_H: 3, JETS_AFTER_H: 4, JETS_SHARE: 0.25,
+  // our side
+  PLACE_HP: 3,
+  GUNS_M: 3200, GUNS_SHARE: 0.45,        // the guns round a place stop this share of what comes for it
+  REPAIR_H: 1, REPAIR_NO_BRIDGE_H: 3,    // one hit is mended in this long, with the bridge and without
+  STORE_FIRST: 8, STORE_MOST: 16, SUPPLY_H: 2,   // R-60: every so many hours each two ports standing bring one
+  SPARES: 3, SPARE_H: 4,
+  VECTOR_EVERY_S: 120,
+  RUINS_H: 10,                   // burnt-out houses are built up again after this long
+  SKY_H: [3, 6], BLEND_H: 0.6,   // the weather holds this long, and takes this long to turn
+  // the autopilot
+  FRONT_AHEAD_M: 3000,           // it hands over with the front this near ahead
+  SAVE_EVERY_S: 20,
+};

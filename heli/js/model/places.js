@@ -79,6 +79,10 @@ export const BASES = [
   { id: 'farp-ochakiv', name: 'FARP Ochakiv', kind: 'farp', headingDeg: 150, ...at(46.6600, 31.5700) },
   { id: 'farp-stanislav', name: 'FARP Stanislav', kind: 'farp', headingDeg: 100, ...at(46.6300, 32.1300) },
   { id: 'farp-snihurivka', name: 'FARP Snihurivka', kind: 'farp', headingDeg: 140, ...at(47.0300, 32.7600) },
+  // the three nearest the front, on open fields over the Dnipro
+  { id: 'farp-chornobaivka', name: 'FARP Chornobaivka', kind: 'farp', headingDeg: 130, ...at(46.7164, 32.5248) },
+  { id: 'farp-tiahynka', name: 'FARP Tiahynka', kind: 'farp', headingDeg: 160, ...at(46.8072, 33.0138) },
+  { id: 'farp-beryslav', name: 'FARP Beryslav', kind: 'farp', headingDeg: 190, ...at(46.8700, 33.4000) },
 ];
 
 /** Russian-held places that missions build on. Positions of air defence are game design, not published fact. */
@@ -90,6 +94,24 @@ export const ENEMY_SITES = [
   { id: 'lazurne', name: 'Lazurne', ...at(46.0900, 32.5300) },
   { id: 'nova-kakhovka', name: 'Nova Kakhovka', ...at(46.7450, 33.3400) },
   { id: 'chaplynka', name: 'Chaplynka airfield', ...at(46.3700, 33.5000) },
+];
+
+/**
+ * Where the drones of the endless world take off (model/front.js), on open ground beside those places. km: how far
+ * behind the front. units: [kind, metres east, metres south] of the middle; `store` is where the drones wait. Two or
+ * three launchers each; a radar-guided guard only far behind the front.
+ */
+const TWO = [['launcher', -150, 0], ['launcher', 150, 40]], THREE = [['launcher', -210, 20], ['launcher', 0, -40], ['launcher', 210, 30]];
+const STORE = ['depot', 40, 430], IGLA = ['manpads', -560, -420], ZU = ['zu23', 320, -330];
+export const LAUNCH_SITES = [
+  { id: 'oleshky', name: 'Oleshky', km: 9, ...at(46.5583, 32.7933), units: [...TWO, STORE, IGLA, ZU] },
+  { id: 'hola-prystan', name: 'Hola Prystan', km: 9, ...at(46.4750, 32.5600), units: [...TWO, STORE, IGLA, ZU] },
+  { id: 'kinburn', name: 'Kinburn Spit', km: 13, ...at(46.5215, 31.6953), units: [...TWO, STORE, IGLA, ZU] },
+  { id: 'nova-kakhovka', name: 'Nova Kakhovka', km: 10, ...at(46.7000, 33.3900), units: [...THREE, STORE, IGLA, ZU, ['strela', -330, -560]] },
+  { id: 'lazurne', name: 'Lazurne', km: 47, ...at(46.1000, 32.5600), units: [...TWO, STORE, IGLA, ZU] },
+  { id: 'skadovsk', name: 'Skadovsk', km: 53, ...at(46.1522, 32.9267), units: [...THREE, STORE, IGLA, ZU, ['tor', -240, 300]] },
+  { id: 'kalanchak', name: 'Kalanchak', km: 54, ...at(46.2778, 33.2700), units: [...TWO, STORE, IGLA, ['strela', -330, -560]] },
+  { id: 'chaplynka', name: 'Chaplynka', km: 46, ...at(46.3700, 33.4967), units: [...THREE, STORE, IGLA, ZU, ['pantsir', -240, 300]] },
 ];
 
 /** Where waves enter the box: out at sea to the south-east (from Crimea) and from the east (from the Azov coast). */
