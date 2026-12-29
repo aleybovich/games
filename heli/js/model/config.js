@@ -350,6 +350,12 @@ export const WING = {
   LOOK_S: 1.5, FLOOR_EVERY_S: 0.5, FLOOR_M: 95, CLEAR_M: 40, OVER_M: 25,
   TURN_RAD_S: 0.42, SLOWEST_MS: 12, HOLD_M: 420, HOLD_MS: 32, ASIDE_M: 130, BEHIND_M: 40, PLAYER_UP_M: 15,
   PAD_M: 14, PAD_CLEAR_M: 900, CLEAR_UP_M: 80,
+  // told to come along in the endless world (model/wing-ground.js)
+  ALONG_M: 6500,                 // it attacks what stands this near to the player
+  KEEP_LOOK_M: 45000, KEEP_M: 900,       // it keeps this far outside the reach of radar missiles
+  RUN_MS: 45, RUN_BREAK_M: 420, RUN_AWAY_S: 8, GROUND_FIRE_M: 1000,
+  GUN_HITS: 0.08, GUN_COSTS: 7, MISSILE_HITS: 0.02, MISSILE_COSTS: 28,   // a second in the reach of a gun or a heat seeker: how likely it is hit, and what of its hull (100) that costs
+  HURT_HP: 45, MEND_S: 1.3,      // it goes home with less than this, and stands there so much longer for each point
 };
 /** Who may talk when (model/chatter.js): the quiet a line needs before it, and how long it waits for that. */
 export const TALK = { HELLO_S: 9, GAP_S: 5, STALE_S: 9, IDLE_S: 32, SIGHT_SHARE: 0.9, AT_POST_M: 4000, BESIDE_M: 600 };
@@ -513,6 +519,10 @@ export const WORLD = {
   PATROL_S: 600, PATROL_AGAIN_S: 1500,   // seconds until the next pair while they are angry (longer when they are less so); after a pair was shot down
   PATROL_OVER_S: 60,             // and the helicopter has been behind the front this long
   PATROL_FROM_M: 17000, PATROL_ROUND_M: 4000, PATROL_TOLD_M: 13000, PATROL_GONE_M: 11000, PATROL_STAY_S: 480,
+  // what Control suggests (model/front-advice.js)
+  ADVICE_FIRST_S: 25, ADVICE_REST_S: 45, ADVICE_QUIET_S: 12, ADVICE_AGAIN_S: 240,       // the first; the next after one is done; it speaks after so long of quiet, and so seldom
+  ADVICE_CLEAR_M: 25000,         // quiet is: no drone that is seen nearer than this
+  ADVICE_KM: 0.35,               // a kilometre farther away counts as so much more trouble
   // the autopilot
   FRONT_AHEAD_M: 3000,           // it hands over with the front this near ahead
   SAVE_EVERY_S: 20,

@@ -7,6 +7,7 @@ import { newHeli, newState } from './state.js';
 import { createSim, stepSim } from './sim.js';
 import { nearestBase } from './flight.js';
 import { LEDGER_VERSION, newHelicopter, newLedger } from './front.js';
+import { newHull } from './wingman.js';
 import { POSTS, holderAt } from './front-units.js';
 
 export const WORLD_KEY = 'shahedhunter.world.v1';
@@ -62,6 +63,7 @@ function fromFirst(saved, front, fresh) {
 /** Version 2: nobody hit back. */
 function fromSecond(saved, front, fresh) {
   for (const key of Object.keys(fresh)) if (front[key] === undefined) front[key] = fresh[key];
+  if (saved.state.wing) saved.state.wing = { ...newHull(), ...saved.state.wing };
   front.v = LEDGER_VERSION;
   saved.v = 3;
 }

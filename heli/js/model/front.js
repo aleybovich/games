@@ -22,6 +22,7 @@ import { away, hasRadar, newUnit, note, replace, rile, standing, planned, unitAt
 import { driveConvoys, newDump, newRadar, passConvoys, roomAt, tickConvoys, tickPosts } from './front-supply.js';
 import { mendBase, newStrikes, passStrikes, tickStrikes } from './front-strikes.js';
 import { newPatrol, passPatrol, tickPatrol } from './front-patrol.js';
+import { adviceNow, newAdvice, tickAdvice } from './front-advice.js';
 import { nowLine } from './front-words.js';
 
 const KM = 1000;
@@ -44,7 +45,7 @@ const newSite = place => ({ id: place.id, drones: planned(place, 'launcher') * W
  *   raidT      state.t of the next raid. calmT: none before this (a site was just put out of action). raids: those still taking off: { site, goal, kinds, nextT, alt, aside, group, up }
  *   spares     helicopters left; spareAt, supplyAt, repairAt: the hours of the next delivery and repair
  *   sky        the weather: { from, to, at (the hour it began to turn), until }
- *   batteries, anger, strike, shut ...: front-strikes.js. patrol: front-patrol.js
+ *   batteries, anger, strike, shut ...: front-strikes.js. patrol: front-patrol.js. advice: front-advice.js
  *   lost       helicopters lost. outs: times a site was put out of action. down: why the present one is lost, or ''
  */
 export function newLedger() {
@@ -53,7 +54,7 @@ export function newLedger() {
     radars: RADARS.map(place => newRadar(place, newUnit)), dumps: DUMPS.map(place => newDump(place, newUnit)), convoys: [], convoysMade: 0,
     raidT: WORLD.FIRST_RAID_S, calmT: 0, raids: [],
     spares: WORLD.SPARES, spareAt: 0, supplyAt: WORLD.SUPPLY_H, repairAt: 0, sky: { from: 'fair', to: 'fair', at: 0, until: WORLD.SKY_H[0] },
-    ...newStrikes(), patrol: newPatrol(), lost: 0, outs: 0, down: '',
+    ...newStrikes(), patrol: newPatrol(), advice: newAdvice(), lost: 0, outs: 0, down: '',
   };
 }
 const placeOf = site => LAUNCH_SITES.find(place => place.id === site.id);
@@ -112,7 +113,7 @@ export function setupFront(state, kept) {
     state.store = kept.store - state.heli.aam;
   } else state.store = WORLD.STORE_FIRST;
   mendBase(state);
-  state.mission.objectives[0].text = nowLine(state);
+  state.mission.objectives[0].text = nowLine(state, adviceNow(state));
   state.radarShare = radarShare(state);
 }
 
@@ -434,6 +435,7 @@ export function stepFront(state, map, dt) {
   tickRaids(state, map);
   tickPatrol(state, map);
   tickGuns(state);
+  tickAdvice(state, map);
   repair(state);
   deliver(state);
   turnSky(state);
@@ -442,5 +444,5 @@ export function stepFront(state, map, dt) {
   const goals = state.mission.defended;
   goals.length = 0;
   for (const ent of state.ents) if (ent.alive && ent.goalAsset && !goals.includes(ent.goalAsset)) goals.push(ent.goalAsset);
-  state.mission.objectives[0].text = nowLine(state);
+  state.mission.objectives[0].text = nowLine(state, adviceNow(state));
 }

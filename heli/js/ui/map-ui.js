@@ -8,6 +8,7 @@ import { on, emit } from '../game/bus.js';
 import { AIR, GROUND, HELI } from '../model/config.js';
 import { TOWNS, ASSETS, BASES, LAUNCH_SITES } from '../model/places.js';
 import { feederOf, playTime, shutNote, siteFacts, whenLine } from '../model/front-words.js';
+import { TWO_ROWS, describeTwo, ordersFor, paintAdvice, showAdvice, suggested } from './map-orders.js';
 import { POST_ROWS, convoyPoint, describePost, paintPosts, paintSupply, postItems, postOf } from './map-front.js';
 import { missionById } from '../model/missions.js';
 import { CELL_X_M, CELL_Z_M, HALF_W_M, HALF_H_M, WORLD_W_M, WORLD_H_M, lonToX, latToZ } from '../model/geo.js';
@@ -1243,6 +1244,7 @@ export function paintMap(ctx, v, base, host, lines, time) {
   if (world && world.front) {
     paintSites(ctx, v, world, time);
     paintPosts(ctx, v, world, time, KIT);
+    paintAdvice(ctx, v, world, time, KIT);
   }
   paintBases(ctx, v, world, time);
   if (world) {
@@ -1561,7 +1563,7 @@ export function openMap() {
   el('mapEyebrow').textContent = mission ? 'Tactical map · Odesa to Kherson' : 'Tactical map';
   el('mapTitle').textContent = mission ? mission.title : 'Odesa · Mykolaiv · Kherson';
   renderInfo();
-  ui.paintedAt = -1;
+  ui.paintedAt = ui.infoAt = -1e9;
   drawMap();
   if (!ui.raf) ui.raf = requestAnimationFrame(frame);
 }
@@ -1600,6 +1602,7 @@ export function drawMap() {
   paintMap(g, view, chart, game, layers, now / 1000);
   if (now - ui.infoAt > 250) {
     ui.infoAt = now;
+    showAdvice(el('mAdvice'), world, Boolean(ui.sel));
     refreshInfo();
   }
 }
@@ -1615,6 +1618,7 @@ function pick(px, py) {
   if (world && world.front) {
     for (const place of LAUNCH_SITES) items.push({ type: 'site', id: place.id, x: place.x, z: place.z, name: place.name, bias: 5 });
     postItems(world, items);
+    if (world.wing) items.push({ type: 'two', id: 0, x: world.wing.x, z: world.wing.z, name: 'Two', bias: 6 });
   }
   for (const town of TOWNS) if (townShown(town, view)) items.push({ type: 'town', id: town.name, x: town.x, z: town.z, name: town.name, bias: -6 });
   if (world) {
@@ -1643,6 +1647,7 @@ function selected() {
   if (sel.type === 'base') return byId(basesOf(world), sel.id);
   if (sel.type === 'asset') return byId(assetsOf(world), sel.id);
   if (sel.type === 'site') return byId(LAUNCH_SITES, sel.id);
+  if (sel.type === 'two') return world && world.wing;
   if (POST_ROWS[sel.type]) return postOf(world, sel);
   if (sel.type === 'air' || sel.type === 'unit') {
     const ent = world ? entById(world, sel.id) : null;
@@ -1657,6 +1662,7 @@ const ROWS = {
   asset: [['hp', 'Condition'], ['dist', 'Distance'], ['brg', 'Bearing']],
   site: [['launchers', 'Launchers'], ['store', 'Drone store'], ['guards', 'Guards'], ['fed', 'Fed by'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
   ...POST_ROWS,
+  two: TWO_ROWS,
   town: [['dist', 'Distance'], ['brg', 'Bearing']],
   point: [['dist', 'Distance'], ['brg', 'Bearing'], ['eta', 'Flight time'], ['ground', 'Ground']],
 };
@@ -1675,16 +1681,19 @@ function renderInfo() {
   const rows = ROWS[sel.type].map(([key, label]) => `<span>${label}</span><div data-k="${key}"></div>`).join('');
   box.innerHTML = `<button class="mi-x" id="miX" aria-label="Close">×</button><div class="eyebrow" data-k="eyebrow"></div><h3>${esc(sel.name)}</h3>`
     + `<div class="mi">${rows}</div><p class="mi-note" data-k="note" hidden></p>`
-    + '<div class="mi-act"><button class="btn sm primary" id="miSteer"></button><button class="btn sm" id="miClear" hidden>Stop flying there</button><button class="btn sm" id="miWing" hidden></button></div>';
+    + '<div class="mi-act"><button class="btn sm primary" id="miSteer"></button><button class="btn sm" id="miClear" hidden>Stop flying there</button><button class="btn sm" id="miWing" hidden></button><button class="btn sm" id="miWing2" hidden></button></div>';
   for (const node of box.querySelectorAll('[data-k]')) fields[node.dataset.k] = node;
   el('miX').onclick = () => {
     ui.sel = null;
     renderInfo();
   };
   el('miSteer').onclick = steerToSelection;
-  el('miWing').onclick = () => {
+  for (const [k, id] of ORDER_BUTTONS.entries()) el(id).onclick = () => {
     const goal = guardGoal();
-    if (game.sim.wing.post && game.sim.wing.post.goal === goal) emit('cmd:wing', 'stay');
+    if (game.sim.front) {
+      const [, order, place] = ordersFor(game.sim, sel.type, goal)[k];
+      emit('cmd:wing', order, place);
+    } else if (game.sim.wing.post && game.sim.wing.post.goal === goal) emit('cmd:wing', 'stay');
     else emit('cmd:wing', 'guard', goal);
     refreshInfo();
   };
@@ -1695,8 +1704,21 @@ function renderInfo() {
     refreshInfo();
   };
   box.hidden = false;
+  el('mAdvice').hidden = true;
   refreshInfo();
 }
+/** The bar with what Control suggests leads to it. */
+function pickSuggested() {
+  const advice = suggested(game.sim);
+  if (!advice) return;
+  ui.sel = { type: advice.type, id: advice.id, x: advice.x, z: advice.z, name: advice.name };
+  ui.follow = false;
+  // (above the middle: the panel covers the lower part)
+  centreOn(view, advice.x, advice.z + (W < 641 ? H * 0.12 * view.mPerPx : 0));
+  renderInfo();
+  ui.paintedAt = -1;
+}
+const ORDER_BUTTONS = ['miWing', 'miWing2'];
 function steerToSelection() {
   const sel = ui.sel, thing = selected(), world = game.sim;
   if (!sel || !thing) return;
@@ -1718,6 +1740,7 @@ function guardGoal() {
   const sel = ui.sel, thing = selected(), world = game.sim;
   if (!sel || !thing || !world || !world.wing || (world.mission && world.mission.result)) return '';
   if (sel.type === 'asset') return thing.hp > 0 ? thing.id : '';
+  if (sel.type === 'base' && world.front) return thing.kind === 'farp' && (thing.closedUntil || 0) <= world.t ? 'base:' + thing.id : '';
   return sel.type === 'base' && world.mission && world.mission.night ? 'base:' + thing.id : '';        // only there do drones come for a base
 }
 const NAV_SAME_M = 80;
@@ -1798,6 +1821,8 @@ function refreshInfo() {
     noteText = facts.launchers ? 'The autopilot hands over to you before the front.'
       : facts.there ? 'A new launcher has arrived on a lorry here. It is set up as soon as you are gone: burn the lorries first.'
       : `Nothing takes off here now. A new launcher ${facts.sent ? 'is on the road, and there' : 'comes by lorry'} in ${playTime(facts.back)} of play, if you let it through.`;
+  } else if (sel.type === 'two') {
+    noteText = describeTwo(world, put);
   } else if (POST_ROWS[sel.type]) {
     noteText = describePost(world, sel, thing, put, flag);
   } else if (sel.type === 'town') {
@@ -1811,6 +1836,8 @@ function refreshInfo() {
     const sea = map ? map.isWater(thing.x, thing.z) : false, held = map ? map.isOccupied(thing.x, thing.z) : false;
     put('ground', map ? `${sea ? 'Water' : Math.round(map.heightAt(thing.x, thing.z)) + ' m'}${held ? ' · Russian-held' : ''}` : '—');
   }
+  const advice = suggested(world);
+  if (advice && advice.type === sel.type && advice.id === sel.id) noteText = `Control suggests it: ${advice.why} ${noteText}`;
   if (note) {
     if (note.textContent !== noteText) note.textContent = noteText;
     note.hidden = !noteText;
@@ -1819,13 +1846,20 @@ function refreshInfo() {
   const steer = el('miSteer'), clear = el('miClear');
   if (steer && clear) {
     if (steer.textContent !== steerWord) steer.textContent = steerWord;
-    steer.hidden = !world || (steered && !!heli.auto);
+    steer.hidden = !world || sel.type === 'two' || (steered && !!heli.auto);
     clear.hidden = !steered;
     const stop = heli && heli.auto ? 'Stop flying there' : 'Clear steering';
     if (clear.textContent !== stop) clear.textContent = stop;
   }
   const send = el('miWing'), goal = guardGoal();
-  if (send) {
+  if (send && world && world.front) {
+    const orders = world.wing ? ordersFor(world, sel.type, goal) : [];
+    ORDER_BUTTONS.forEach((id, k) => {
+      const node = el(id), words = orders[k] ? orders[k][0] : '';
+      if (node.textContent !== words) node.textContent = words;
+      node.hidden = !words;
+    });
+  } else if (send) {
     const word = goal && world.wing.post && world.wing.post.goal === goal ? 'Call Two back' : 'Send Two';
     if (send.textContent !== word) send.textContent = word;
     send.hidden = !goal;
@@ -1849,6 +1883,8 @@ const LEGEND = [
   [SVG(`<circle cx="11" cy="8" r="6.2" fill="rgba(255,70,54,.12)" stroke="${C.red}" stroke-width="1.3" stroke-dasharray="3 2.4"/>`), 'Air defence: heat-seeking'],
   [SVG(`<rect x="1" y="2" width="20" height="12" fill="#5a2320"/><path d="M1 8l6-6M1 14L13 2M7 14L19 2M13 14l8-8" stroke="#c8463c" stroke-width=".9"/><path d="M1 2h20" stroke="${C.front}" stroke-width="2.2"/>`), 'Russian-held, front line'],
   [SVG(`<path d="M11 2l5 12-5-3.600-5 3.600z" fill="${C.blue}" stroke="#fff" stroke-width="1"/>`), 'You'],
+  [SVG(`<path d="M11 3l4 9H7z" fill="${C.blue}"/>`), 'Two: tap for orders (The front)'],
+  [SVG(`<circle cx="11" cy="8" r="5" fill="none" stroke="${C.hud}" stroke-width="1.8"/><circle cx="11" cy="8" r="7.300" fill="none" stroke="${C.hud}" stroke-width=".8"/>`), 'What Control suggests'],
   [SVG(`<circle cx="11" cy="8" r="6.2" fill="none" stroke="${C.blue}" stroke-width="1.1"/>`), 'Fuel range'],
   [SVG(`<path d="M2 8h18" stroke="${C.blue}" stroke-width="1.6" stroke-dasharray="5 3"/>`), 'Steering'],
 ];
@@ -1931,6 +1967,7 @@ export function initMap(options = {}) {
   const centre = () => ({ x: W / 2, y: H / 2 });
   el('mIn').onclick = () => zoomAt(view, 1.5, centre().x, centre().y);
   el('mOut').onclick = () => zoomAt(view, 1 / 1.5, centre().x, centre().y);
+  el('mAdvice').onclick = pickSuggested;
   el('mMe').onclick = () => {
     const world = game.sim;
     if (!world) return;

@@ -13,6 +13,12 @@ const LINES = {
   going: ['Two: understood, on my way to {name}. {min}.', 'Two: heading for {name}. {min}.'],
   hunt: ['Two: understood, going hunting.', 'Two: I will find my own. Good luck.'],
   stay: ['Two: understood, staying close to you.', 'Two: I am on your wing and I stay there.'],
+  along: ['Two: understood, I come with you. Find them, I start with the guards.', 'Two: on your wing. I take what shoots at you, wherever you attack.'],
+  coast: ['Two: understood, back to the coast. I stop what I can.', 'Two: I will look after the coast. Good luck over there.'],
+  ground: ['Two: I will take the {kind}.', 'Two: going for the {kind}.', 'Two: the {kind} is mine. You take the others.'],
+  groundkill: ['Two: got it. No more {kind}.', 'Two: hit, the {kind} is burning.', 'Two: that {kind} is finished. Next.'],
+  wounded: ['Two: I am hit, too much of it. Going home to be patched up.', 'Two: she is full of holes. I have to land, I will be back.'],
+  outside: ['Two: there are radar missiles in there. I wait outside, call when they are gone.', 'Two: I stay out of reach of those big missiles. Keep low.'],
   lift: ['Two: understood. I go as soon as you are up.', 'Two: will do, the moment you lift off.'],
   huntshare: ['Two: I am ahead of you already. You take the next one, then I hunt again.'],
   guardshare: ['Two: going back to {name}, but I have done most of my part there.'],
@@ -45,7 +51,8 @@ const LINES = {
 export function newTalk(seed) {
   return { seed: (seed * 17 + 5) | 0, quietT: 0, idleT: 0, waiting: null, last: { idleWait: 0 }, told: [], sight: [], hp: 100, leaks: 0, clear: true, hello: false };
 }
-const short = kind => (kind === 'geran2armed' ? 'Geran' : AIR[kind] ? AIR[kind].name : kind);
+const ON_GROUND = { zu23: 'anti-aircraft gun', manpads: 'Igla team', strela: 'Strela', launcher: 'launcher', depot: 'ammunition', radar: 'radar', truck: 'lorry', btr: 'BTR', artillery: 'howitzer', tank: 'tank' };
+const short = kind => ON_GROUND[kind] || (kind === 'geran2armed' ? 'Geran' : AIR[kind] ? AIR[kind].name : kind);
 /** Any line of the kind but the one said last. */
 function pick(talk, name) {
   const list = LINES[name];
@@ -102,10 +109,11 @@ function wingNews(state) {
   }
   if (news.what === 'kill') want(state, news.kind === 'gerbera' ? 'windecoy' : 'winkill', 5, { kind: short(news.kind), n: wing.kills });
   else if (news.what === 'taking') want(state, 'taking', 4, { kind: short(news.kind), km: ent ? kmTo(wing, ent) : 1 });
+  else if (news.what === 'ground' || news.what === 'groundkill') want(state, news.what, 4, { kind: short(news.kind) });
   else if (news.what === 'yours') want(state, 'yours', 4, { kind: short(news.kind) });
   else if (news.what === 'joining') {
     want(state, Math.hypot(wing.x - state.heli.x, wing.y - state.heli.y, wing.z - state.heli.z) < TALK.BESIDE_M ? 'joining' : 'returning', 2);
-  } else want(state, news.what, news.what === 'back' || news.what === 'pad' || news.what === 'empty' ? 6 : 4);
+  } else want(state, news.what, news.what === 'back' || news.what === 'pad' || news.what === 'empty' || news.what === 'wounded' ? 6 : 4);
 }
 /** A stop in a field for fuel (tanker.js): Control has said the truck is coming; the crew has its own remarks. */
 function tankerNews(state, what) {

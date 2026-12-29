@@ -568,7 +568,7 @@ function rollHits(state, rounds, chance) {
   for (let i = 0; i < rounds; i++) if (nextRandom(state) < chance) hits += 1;
   return hits;
 }
-function gunDamage(ent, hits) {
+export function gunDamage(ent, hits) {
   const armour = GUNNERY.ARMOUR[ent.kind];
   return hits * GUN.DAMAGE * (armour === undefined ? 1 : armour);
 }

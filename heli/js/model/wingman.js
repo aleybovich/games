@@ -4,11 +4,12 @@
 //
 // It is state.wing, or null in a mission flown alone: plain data like the rest, with its own random numbers, so that
 // the missions are the same with it or without. It is not one of state.ents: those are what can be shot at.
-import { AIR, GUN, HELI, WING } from './config.js';
+import { AIR, GROUND, GUN, GUNNERY, HELI, WING } from './config.js';
 import { nextRandom, clamp, angleDelta, approach } from './rng.js';
 import { worldOf } from './world.js';
 import { nearestBase } from './flight.js';
-import { damageEntity, hitChance, warheadReachM } from './weapons.js';
+import { damageEntity, gunDamage, hitChance, warheadReachM } from './weapons.js';
+import { attackRun, chooseGround, comesAlong, isKeptOut, lookOut, roundAbout, shoots, takeFire } from './wing-ground.js';
 
 const TURN = Math.PI * 2;
 
@@ -19,6 +20,7 @@ const TURN = Math.PI * 2;
  * post: { goal, x, z, name }, the place it guards, or null: it goes nowhere else but to rearm, and stops
  * WING.POST_SHARE of what comes for it. guarded: { goal: { kills, seen } }, what it shot down there, which does
  * not count against its share of the hunt, and the ids of the slow drones that came for the place.
+ * hp: its hull. awayT, keep, toldT: wing-ground.js, for the endless world, where 'stay' means it comes along and attacks too.
  * news: what it has just done, for chatter.js: { what, kind, id } or null.
  */
 export function newWing(state, map, post = null) {
@@ -29,9 +31,10 @@ export function newWing(state, map, post = null) {
   return {
     x, y, z, yaw, pitch: 0, roll: 0, speed, vs: 0, vx: Math.sin(yaw) * speed, vz: -Math.cos(yaw) * speed, rotor: 1, turretYaw: 0, turretPitch: 0,
     mode: up || post ? 'cover' : 'hold', busyT: 0, lookT: 0, floorT: 0, floor: y, targetId: 0, seenT: 0, gun: WING.ROUNDS, gunCd: 0, burstT: 0, baseId: '',
-    order: post ? 'guard' : 'hunt', post, guarded: {}, kills: 0, news: null, seed: (state.seed * 31 + 77) | 0,
+    order: post ? 'guard' : 'hunt', post, guarded: {}, kills: 0, ...newHull(), news: null, seed: (state.seed * 31 + 77) | 0,
   };
 }
+export const newHull = () => ({ hp: 100, awayT: 0, keep: [], toldT: -1e6 });
 /** In the endless world it defends unless told otherwise: it waits for nobody, counts no share, and has a base of its own to go back to. */
 const defends = (state, wing) => Boolean(state.front) && wing.order === 'hunt';
 const byId = (state, id) => state.ents.find(ent => ent.id === id);
@@ -76,7 +79,8 @@ function choose(state, map, wing) {
   if (hadItsShare(state, wing)) return best;
   for (const ent of state.ents) {
     if (!huntable(ent)) continue;
-    if (state.front && map.isOccupied(ent.x, ent.z)) continue;           // it does not follow them behind the front: they come to it
+    if (state.front && wing.order !== 'stay' && map.isOccupied(ent.x, ent.z)) continue;           // it does not follow them behind the front: they come to it
+    if (wing.keep.length && isKeptOut(wing, ent.x, ent.z)) continue;
     const away = Math.hypot(ent.x - wing.x, ent.z - wing.z), fromPlayer = Math.hypot(ent.x - heli.x, ent.z - heli.z);
     if (ent === marked && !heli.landed && fromPlayer < WING.YIELD_M) continue;
     if (wing.order === 'stay' && fromPlayer > WING.STAY_M) continue;
@@ -105,7 +109,7 @@ export function orderWing(state, order, goal = '') {
   wing.lookT = 0;
   const busy = wing.mode === 'home' || wing.mode === 'pad';           // it finishes rearming first
   if (!busy) wing.mode = 'cover';
-  const word = busy ? 'later' : waitsFor(state, wing) ? 'lift' : order !== 'stay' && hadItsShare(state, wing) ? order + 'share' : order;
+  const word = busy ? 'later' : waitsFor(state, wing) ? 'lift' : state.front && !post ? (order === 'stay' ? 'along' : 'coast') : order !== 'stay' && hadItsShare(state, wing) ? order + 'share' : order;
   wing.news = { what: word, kind: '', id: 0, order: true };
   return true;
 }
@@ -114,20 +118,25 @@ function think(state, map, wing) {
   const ent = byId(state, wing.targetId);
   if (wing.targetId && (!ent || !ent.alive)) wing.targetId = 0;
   // told to stay, it lets go of what has flown too far from the player
-  if (wing.targetId && wing.order === 'stay' && Math.hypot(ent.x - heli.x, ent.z - heli.z) > WING.STAY_M * 1.5) wing.targetId = 0;
+  const ground = Boolean(ent && ent.cls !== 'air'), far = ent ? Math.hypot(ent.x - heli.x, ent.z - heli.z) : 0;
+  if (wing.targetId && wing.order === 'stay' && far > (ground ? WING.ALONG_M : WING.STAY_M) * 1.5) wing.targetId = 0;
+  if (wing.targetId && ground && isKeptOut(wing, ent.x, ent.z)) wing.targetId = 0;
   // the player has marked the same one and is on it: it is the player's
-  if (ent && ent.alive && heli.targetId === ent.id && !heli.landed
-    && Math.hypot(ent.x - heli.x, ent.z - heli.z) < WING.YIELD_M) {
+  if (ent && ent.alive && !ground && heli.targetId === ent.id && !heli.landed && far < WING.YIELD_M) {
     const other = choose(state, map, wing);
     wing.targetId = other ? other.id : 0;
     if (!other) wing.mode = 'cover';
     wing.news = { what: other ? 'yours' : 'allyours', kind: ent.kind, id: ent.id };
   }
-  if (wing.targetId) return;
-  const next = choose(state, map, wing);
+  if (wing.targetId) {
+    // on a launcher, and now somebody who shoots is seen: those first
+    const guard = ground && !shoots(ent.kind) ? chooseGround(state, wing) : null;
+    if (!guard || !shoots(guard.kind)) return;
+  }
+  const next = (comesAlong(state, wing) && chooseGround(state, wing)) || choose(state, map, wing);
   if (next) {
     wing.targetId = next.id;
-    change(wing, 'hunt', 'taking', next);
+    change(wing, 'hunt', next.cls === 'air' ? 'taking' : 'ground', next);
   } else if (wing.mode === 'hunt') change(wing, 'cover', defends(state, wing) ? '' : hadItsShare(state, wing) ? 'share' : 'joining');
 }
 function nearestPad(state, wing) {
@@ -143,7 +152,8 @@ function nearestPad(state, wing) {
 // ---- flying -----------------------------------------------------------------------------------------------------
 
 /** Turns for (x, z), flies at `speed` and makes for the height `y`, never under the safe floor unless it lands. */
-function flyTo(state, map, wing, x, z, y, speed, dt, landing = false) {
+function flyTo(state, map, wing, toX, toZ, y, speed, dt, landing = false) {
+  const { x, z } = wing.keep.length ? roundAbout(wing, toX, toZ) : { x: toX, z: toZ };
   const flat = Math.hypot(x - wing.x, z - wing.z);
   const want = flat > 1 ? Math.atan2(x - wing.x, -(z - wing.z)) : wing.yaw;
   const off = angleDelta(wing.yaw, want);
@@ -191,9 +201,18 @@ function formation(state, map, wing, dt) {
   const ahead = (px - wing.x) * sin - (pz - wing.z) * cos;                 // how far its place is in front of it
   const lead = 160 + Math.max(0, heli.speed) * 2;
   const speed = Math.hypot(px - wing.x, pz - wing.z) > 700 ? HELI.MAX_SPEED_MS : clamp(heli.speed + ahead * 0.12, WING.SLOWEST_MS, HELI.MAX_SPEED_MS);
+  if (wing.keep.length && isKeptOut(wing, heli.x, heli.z) && !wing.targetId && state.t - wing.toldT > 240) {
+    wing.toldT = state.t;
+    wing.news = { what: 'outside', kind: '', id: 0 };
+  }
   flyTo(state, map, wing, px + sin * lead, pz - cos * lead, heli.y + WING.OVER_M, speed, dt);
 }
 function hunt(state, map, wing, ent, dt) {
+  if (ent.cls !== 'air') {
+    const run = attackRun(wing, ent, dt);
+    flyTo(state, map, wing, run.x, run.z, 0, run.speed, dt);
+    return;
+  }
   const range = Math.hypot(ent.x - wing.x, ent.z - wing.z);
   // to where it will be; near it, to a place behind it, out of reach of its warhead
   const time = range > WING.CLOSE_IN_M ? Math.min(120, range / (HELI.MAX_SPEED_MS + AIR[ent.kind].speedMs * 0.3)) : 0;
@@ -209,16 +228,16 @@ function shoot(state, map, wing, ent, dt) {
   wing.gunCd -= dt;
   const dx = ent.x - wing.x, dy = ent.y - wing.y, dz = ent.z - wing.z, range = Math.hypot(dx, dy, dz);
   const off = angleDelta(wing.yaw, Math.atan2(dx, -dz)), down = Math.atan2(dy, Math.hypot(dx, dz));
-  const bears = range < WING.FIRE_M && range > warheadReachM(ent.kind) * 1.2 && Math.abs(off) < GUN.TRAVERSE_RAD && down > -GUN.ELEV_DOWN_RAD && down < GUN.ELEV_UP_RAD;
+  const flies = ent.cls === 'air', bears = range < (flies ? WING.FIRE_M : WING.GROUND_FIRE_M) && (!flies || range > warheadReachM(ent.kind) * 1.2) && Math.abs(off) < GUN.TRAVERSE_RAD && down > -GUN.ELEV_DOWN_RAD && down < GUN.ELEV_UP_RAD;
   wing.turretYaw = approach(wing.turretYaw, bears ? off : 0, 2 * dt);
   wing.turretPitch = approach(wing.turretPitch, bears ? down : 0, 2 * dt);
   // bursts with a breath between them
   wing.burstT = bears ? (wing.burstT + dt) % (WING.BURST_S + WING.PAUSE_S) : WING.BURST_S;
-  if (!bears || wing.burstT > WING.BURST_S || wing.gunCd > 0 || !map.lineOfSight(wing.x, wing.y, wing.z, ent.x, ent.y, ent.z)) return;
+  if (!bears || wing.burstT > WING.BURST_S || wing.gunCd > 0 || !map.lineOfSight(wing.x, wing.y, wing.z, ent.x, ent.y + (flies ? 0 : 3), ent.z)) return;
   wing.gunCd = WING.GAP_S;
   const rounds = Math.min(wing.gun, Math.round(GUN.ROUNDS_PER_S * WING.GAP_S));
   wing.gun -= rounds;
-  const spec = AIR[ent.kind], chance = hitChance(Math.max(spec.spanM, spec.lengthM), range, 0) * WING.SKILL;
+  const spec = AIR[ent.kind], chance = hitChance(flies ? Math.max(spec.spanM, spec.lengthM) : GUNNERY.GROUND_SIZE_M, range, 0) * WING.SKILL;
   let hits = 0;
   for (let i = 0; i < rounds; i++) if (nextRandom(wing) < chance) hits += 1;
   const wide = hits ? 0 : (nextRandom(wing) - 0.5) * 0.03 * range, past = hits ? 1 : 1.15;
@@ -226,9 +245,9 @@ function shoot(state, map, wing, ent, dt) {
     type: 'gun', from: -2, x: wing.x, y: wing.y - 1.5, z: wing.z, hit: hits > 0,
     tx: wing.x + dx * past + Math.cos(wing.yaw) * wide, ty: wing.y + dy * past + wide * 0.5, tz: wing.z + dz * past + Math.sin(wing.yaw) * wide,
   });
-  if (hits) damageEntity(state, ent, hits * GUN.DAMAGE, 'wing');
+  if (hits) damageEntity(state, ent, flies ? hits * GUN.DAMAGE : gunDamage(ent, hits), 'wing');
   if (ent.alive) return;
-  wing.news = { what: 'kill', kind: ent.kind, id: ent.id };
+  wing.news = { what: flies ? 'kill' : 'groundkill', kind: ent.kind, id: ent.id };
   if (wing.post && !state.front) watch(state, wing).kills += 1;
 }
 
@@ -239,10 +258,10 @@ function rearm(state, map, wing, dt) {
   const crowded = base && !state.heli.landed && state.heli.agl < 200 && Math.hypot(base.x - state.heli.x, base.z - state.heli.z) < WING.PAD_CLEAR_M;
   if (wing.mode === 'pad') {
     wing.speed = 0; wing.vs = 0; wing.vx = 0; wing.vz = 0; wing.pitch = 0; wing.roll = 0;
-    const done = wing.busyT > WING.REARM_S;
-    if (done) wing.gun = WING.ROUNDS;
+    const done = wing.busyT > WING.REARM_S + (100 - wing.hp) * WING.MEND_S;
+    if (done) { wing.gun = WING.ROUNDS; wing.hp = 100; }
     if (done) change(wing, 'cover', 'back');
-    else if (crowded) change(wing, wing.gun > WING.LOW_ROUNDS ? 'cover' : 'home', 'pad');
+    else if (crowded) change(wing, wing.gun > WING.LOW_ROUNDS && wing.hp >= WING.HURT_HP ? 'cover' : 'home', 'pad');
     return;
   }
   if (!base || base.closedUntil > state.t || crowded) {
@@ -277,6 +296,7 @@ export function stepWing(state, map, dt) {
     if (!heli.landed && heli.agl > WING.PLAYER_UP_M) change(wing, 'cover', 'joining');
     return;
   }
+  if (state.front && Math.floor(state.t) !== Math.floor(state.t - dt)) takeFire(state, map, wing);
   if (wing.mode === 'home' || wing.mode === 'pad') { rearm(state, map, wing, dt); return; }
   if (waitsFor(state, wing) && !over) {
     wing.targetId = 0;
@@ -289,9 +309,16 @@ export function stepWing(state, map, dt) {
     change(wing, 'home', 'empty');
     return;
   }
+  if (wing.hp < WING.HURT_HP && !over) {
+    wing.targetId = 0;
+    wing.baseId = '';
+    change(wing, 'home', 'wounded');
+    return;
+  }
   wing.lookT -= dt;
   if (wing.lookT <= 0) {
     wing.lookT = WING.LOOK_S;
+    if (state.front) lookOut(state, wing);
     if (over) wing.targetId = 0;
     else think(state, map, wing);
   }

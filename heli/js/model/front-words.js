@@ -52,8 +52,8 @@ export function batteryFacts(front, b) {
   const place = BATTERIES[b], holder = front.batteries[b], guns = gunsUp(front, b), back = guns ? 0 : backIn(front, place, holder, 'artillery');
   const base = BASES.find(one => one.id === place.shells).name;
   return {
-    guns, gunsAll: planned(place, 'artillery'), guards: guardsOf(place, holder), back, base,
-    note: guns ? `It shells ${base}. Destroy every howitzer here and that is over for a long time.` : `It is silent: no shells on ${base}. New howitzers come in ${playTime(back)} of play.`,
+    guns, gunsAll: planned(place, 'artillery'), guards: guardsOf(place, holder).filter(kind => kind !== 'artillery'), back, base,
+    note: guns ? `Its howitzers reach ${base} and can close it. Destroy all of them, and no shells fall there for a long time.` : `It is silent: no shells on ${base}. New howitzers come in ${playTime(back)} of play.`,
   };
 }
 /** What hit a closed base of ours, how long it takes and where to go instead; '' for one that is open. */
@@ -132,8 +132,8 @@ function raidLine(state) {
   const nameOf = id => ([...ASSETS, ...BASES].find(one => one.id === id || 'base:' + one.id === id) || { name: 'the coast' }).name;
   return `${count(way[0].n, 'drone')} on the way to ${nameOf(way[0].id)}` + (way[1] ? `, ${way[1].n} to ${nameOf(way[1].id)}` : '');
 }
-/** What goes on now, or with nothing going on where there is something to do. */
-export function nowLine(state) {
+/** What goes on now, or with nothing going on where there is something to do: what Control suggests (front-advice.js), or the nearest launch site. */
+export function nowLine(state, advice = null) {
   const { front, heli } = state, hunters = gunshipsNear(state);
   if (hunters && hunters.km < 14) return `${hunters.n === 1 ? 'A Ka-52 gunship' : 'Two Ka-52 gunships'}, ${hunters.km} km from you`;
   let near = -1, least = Infinity, standing = -1, leastStanding = Infinity;
@@ -147,6 +147,7 @@ export function nowLine(state) {
   if (front.strike && front.strike.kind === 'guns') return `Howitzers are aiming at ${BASES.find(base => base.id === front.strike.base).name}`;
   const raid = raidLine(state);
   if (raid) return raid;
+  if (advice) return `Quiet. Control suggests: ${advice.name}, ${Math.max(1, Math.round(away(advice, heli) / 1000))} km from you`;
   if (standing < 0) return 'Quiet. Every launch site is out, but more can come from beyond the map';
   const place = LAUNCH_SITES[standing];
   return `Quiet. Launch site at ${place.name}: ${count(siteFacts(front, standing).launchers, 'launcher')}, ${behind(place)}`;

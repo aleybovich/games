@@ -24,7 +24,7 @@ function targetOf(state, what) {
   }
   const i = POSTS.findIndex(place => place.id === (id === 'tor' ? of : id)), place = POSTS[i], holder = () => holderAt(state.front, i);
   const k = place.units.findIndex(([kind]) => kind === 'tor'), spot = id === 'tor' ? unitAt(place, k) : place, first = place.units[0][0];
-  const kinds = id === 'tor' ? ['tor'] : place.id.endsWith('dump') ? ['depot', 'strela', 'zu23', 'manpads'] : ['launcher', 'depot', 'radar', 'strela'];
+  const kinds = id === 'tor' ? ['tor'] : place.id.endsWith('dump') ? ['depot', 'strela', 'zu23', 'manpads'] : ['launcher', 'depot', 'radar', 'strela', 'artillery'];
   const near = ent => Math.hypot(ent.x - spot.x, ent.z - spot.z) < 1500, GUARDS = ['strela', 'zu23', 'manpads'];      // (at a dump they go first)
   const gone = kind => !standing(place, holder(), kind);
   return {

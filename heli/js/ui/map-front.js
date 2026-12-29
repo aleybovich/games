@@ -172,7 +172,7 @@ export function convoyPoint(state, thing) {
 export const POST_ROWS = {
   radar: [['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
   dump: [['stacks', 'Stacks'], ['feeds', 'Feeds'], ['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
-  guns: [['stands', 'Howitzers'], ['shells', 'Shells'], ['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
+  guns: [['stands', 'Howitzers'], ['shells', 'In its reach'], ['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
   convoy: [['load', 'On board'], ['lorries', 'Lorries'], ['arrives', 'Arrives in'], ['dist', 'Distance']],
 };
 const guardWords = guards => (guards.length ? guards.map(kind => GROUND[kind].name).join(', ') : 'None seen yet');
