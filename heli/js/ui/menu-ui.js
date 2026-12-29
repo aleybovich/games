@@ -8,7 +8,7 @@ import { totalKills, DEFAULT_SETTINGS } from '../model/career.js';
 import { MISSIONS, missionById } from '../model/missions.js';
 import { BASES } from '../model/places.js';
 import { hoursToSpare } from '../model/front.js';
-import { playTime, standLines, whenLine } from '../model/front-words.js';
+import { standLines, whenLine } from '../model/front-words.js';
 import { span } from '../model/rewind.js';
 import { levelWords } from '../model/quality-levels.js';
 import { solidLine } from '../model/obstacles.js';
@@ -344,7 +344,7 @@ function renderLoss(sim) {
   const { front } = sim, [title, line] = endLine('lost', front.down), hours = hoursToSpare(front);
   const next = front.spares > 1 ? `There are ${front.spares} helicopters in reserve. The next one waits at the nearest base.`
     : front.spares === 1 ? 'There is one helicopter in reserve. It waits at the nearest base.'
-    : `None is in reserve. Take a new one and the clock moves on to when it comes: ${playTime(hours)} of play, and the raids go on meanwhile.`;
+    : `None is in reserve. Take a new one and the clock moves on to when it comes, about ${Math.ceil(hours) === 1 ? 'an hour' : Math.ceil(hours) + ' hours'} later.`;
   $('#dbEyebrow').textContent = 'The front · ' + whenLine(front, sim.hour);
   $('#dbEyebrow').className = 'eyebrow bad';
   $('#dbTitle').textContent = title;

@@ -464,10 +464,11 @@ export const WORLD = {
   REFILL_H: 0.4,                 // hours for the store to bring up one more
   // the raids
   FIRST_RAID_S: 20,
-  GAP_S: 330, GAP_LESS_S: 20,    // between raids: so long with every site out, and so much less for each that stands
+  GAP_S: 460, GAP_LESS_S: 36,    // between raids: so long with every site out, and so much less for each that stands
   GAP_VARY: 0.25, QUIET_S: 60,   // with the sky empty and the player up on our side, the next one is this near
-  SIZE: 1.6, SIZE_MORE: 0.35, SIZE_VARY: 1.6, RAMP_S: 1200,       // drones in one: so many, more for each site standing; small at first
-  AIR_LEAST: 4, AIR_MORE: 1.25,  // with so many in the air, and so many more for each site standing, no raid starts
+  RESPITE_S: 150,                // and none at all for so long after a site was put out of action
+  SIZE: 1.2, SIZE_MORE: 0.42, SIZE_VARY: 1.6, RAMP_S: 1200,       // drones in one: so many, more for each site standing; small at first
+  AIR_LEAST: 2, AIR_MORE: 1.6,   // with so many in the air, and so many more for each site standing, no raid starts
   LAUNCH_EVERY_S: 9, LAUNCH_UP_M: 12, LAUNCH_MS: 26,
   LEAST_KM: 25, MOST_KM: 110, ASIDE_M: 9000, ALT_M: [90, 420],
   BEYOND: 0.18,                  // share of the raids that come from beyond the map while every site stands

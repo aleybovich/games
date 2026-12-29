@@ -1109,7 +1109,8 @@ function paintFurniture(ctx, v, state) {
       y += 17;
       ctx.font = fontOf(600, 12.5, false);
       const text = current ? current.text : 'All objectives complete';
-      haloText(ctx, fitText(ctx, text, Math.min(v.W - 32, 520)), x, y, C.ink);
+      if (state.front) y = haloRows(ctx, text, Math.min(v.W - 32 - LEGEND_W, 520), x, y);       // (its line says two things at times)
+      else haloText(ctx, fitText(ctx, text, Math.min(v.W - 32, 520)), x, y, C.ink);
       if (!state.front) {
         y += 14;
         ctx.font = fontOf(500, 9.5, true);
@@ -1181,6 +1182,21 @@ function objectiveCount(done, total) {
   let text = counts.get(key);
   if (!text) counts.set(key, text = `OBJECTIVE ${Math.min(done + 1, total)} OF ${total}`);
   return text;
+}
+const LEGEND_W = 100;                     // what the closed legend holds of the same line, top right
+/** The text in as many rows as it needs, broken between words; returns the height of the last one. */
+function haloRows(ctx, text, maxPx, x, y) {
+  let row = '';
+  for (const word of text.split(' ')) {
+    const longer = row ? row + ' ' + word : word;
+    if (row && ctx.measureText(longer).width > maxPx) {
+      haloText(ctx, row, x, y, C.ink);
+      y += 15;
+      row = word;
+    } else row = longer;
+  }
+  haloText(ctx, row, x, y, C.ink);
+  return y;
 }
 const fitted = { from: '', max: 0, text: '' };
 /** The text, cut with an ellipsis if it is wider than maxPx (the font must be set). */

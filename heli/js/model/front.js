@@ -150,7 +150,7 @@ function note(state, place, site) {
   if (site.out || launchersUp(site)) return;
   site.out = true;
   front.outs += 1;
-  front.raidT = Math.max(front.raidT, state.t + WORLD.QUIET_S);
+  front.raidT = Math.max(front.raidT, state.t + WORLD.RESPITE_S);
   state.events.push({ type: 'site', id: site.id, name: place.name });
   radio(state, 'Control: the launch site at ' + place.name + ' is out. Nothing will come from there for a while.');
 }

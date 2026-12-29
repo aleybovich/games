@@ -286,13 +286,13 @@ try {
   const site = await page.evaluate(async () => {
     const { worldToScreen } = await import('./js/model/map-model.js'), { LAUNCH_SITES } = await import('./js/model/places.js');
     const at = { x: 0, y: 0 };
-    worldToScreen(globalThis.ShahedHunter.mapView, LAUNCH_SITES[0].x, LAUNCH_SITES[0].z, at);
+    worldToScreen(globalThis.ShahedHunter.mapView(), LAUNCH_SITES[3].x, LAUNCH_SITES[3].z, at);
     return at;
   });
   await page.mouse.click(site.x, site.y);
   await frames(2);
-  assert.equal(await page.locator('#mInfo h3').textContent(), 'Oleshky');
-  assert.match(await page.locator('#mInfo .mi').textContent(), /Launchers2 of 2/);
+  assert.equal(await page.locator('#mInfo h3').textContent(), 'Nova Kakhovka');
+  assert.match(await page.locator('#mInfo .mi').textContent(), /Launchers3 of 3/);
   await shot('world-map-site');
   await press('#miSteer');
   assert.ok(await page.evaluate(() => Boolean(globalThis.ShahedHunter.game.sim.heli.auto)), 'it flies there by itself');
@@ -308,6 +308,7 @@ try {
   const stood = () => page.evaluate(() => { const { sim } = globalThis.ShahedHunter.game; return [sim.front.spares, sim.front.lost, sim.heli.alive, sim.heli.landed]; });
   assert.deepEqual(await stood(), [2, 1, true, true]);
   await fly(3);
+  await frames(3);
   await press('#bMenu');
   await shot('world-pause');
   await press(named('#mnFoot', 'Quit to title'));
