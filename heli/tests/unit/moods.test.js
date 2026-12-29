@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MISSIONS } from '../../js/model/missions.js';
-import { MOODS, DEFAULT_MOOD, moodOf } from '../../js/engine/moods.js';
+import { MOODS, DEFAULT_MOOD, moodOf, blendOf } from '../../js/engine/moods.js';
 import { useThreeInNode } from '../harness/three-cache.mjs';
 
 const SHARES = ['cumulus', 'high', 'overcast', 'mist'];
@@ -74,4 +74,21 @@ test('what the engine makes of every weather through a whole day keeps the pictu
     assert.equal(shadowsAtNoon, mood.overcast < 0.5, `${name}: shadows at noon`);
   }
   setMood(DEFAULT_MOOD);
+});
+
+test('from one weather to another there is no jump, and the sun is gone before its shadows are', () => {
+  const names = Object.keys(MOODS);
+  for (const from of names) for (const to of names) {
+    assert.equal(blendOf(from, to, 0), moodOf(from));
+    assert.equal(blendOf(from, to, 1), moodOf(to));
+    let last = moodOf(from);
+    for (let k = 1; k <= 40; k++) {
+      const row = blendOf(from, to, k / 40);
+      assert.equal(row, blendOf(from, to, k / 40), 'the same object until the next step');
+      assert.deepEqual(Object.keys(row).sort(), Object.keys(last).sort());
+      assert.ok(Math.abs(row.cumulus - last.cumulus) < 0.03 && Math.abs(row.sun - last.sun) < 0.06 && Math.abs(row.exposure - last.exposure) < 0.03, `${from} ${to} ${k}`);
+      if ((row.overcast >= 0.5) !== (last.overcast >= 0.5)) assert.ok(Math.min(row.sun, last.sun) < 0.12, `${from} ${to}: shadows go at once`);
+      last = row;
+    }
+  }
 });

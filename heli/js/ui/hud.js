@@ -48,7 +48,7 @@ const CARDINALS = ['N', '03', '06', 'E', '12', '15', 'S', '21', '24', 'W', '30',
 const WARNINGS = { pullup: 'PULL UP', missile: 'MISSILE', lock: 'RADAR LOCK', radar: 'RADAR', fuel: 'FUEL', gunhot: 'GUN HOT' };
 
 /* ---------- small caches, so that a frame makes no strings it made the frame before ---------- */
-const SLOTS = 128, FIXED_SLOTS = 40, LADDER_SLOT = 28;   // fixed slots 0..21 are named where used; the ladder has 24..32
+const SLOTS = 128, FIXED_SLOTS = 40, LADDER_SLOT = 28;   // fixed slots 0..22 are named where used; the ladder has 24..32
 const memoKey = new Float64Array(SLOTS).fill(NaN);
 const memoText = new Array(SLOTS).fill('');
 let nextSlot = FIXED_SLOTS;
@@ -78,6 +78,7 @@ const asHeight = v => v + ' m up';
 const asScore = v => v.toLocaleString('en-US') + ' PTS';
 const asEta = s => (s >= 60 ? Math.floor(s / 60) + ' min ' : '') + (s % 60) + ' s';
 const asReplay = tenths => 'REPLAY ' + (tenths < 0 ? '−' : '') + (Math.abs(tenths) / 10).toFixed(1) + ' s';
+const asHour = minutes => Math.floor(minutes / 60) + ':' + (minutes % 60 < 10 ? '0' : '') + (minutes % 60);
 function asClock(seconds) {
   const s = seconds % 60;
   return 'T+' + Math.floor(seconds / 60) + ':' + (s < 10 ? '0' : '') + s;
@@ -1048,8 +1049,9 @@ function paintStatus(L, game, sim) {
   outlined('HULL', 0, 27, C.dim, F.small, 'left');
   outlined(memo(9, Math.round(hull * 100), asPercent), w, 27, hullColor, F.mono, 'right');
   bar(0, 30, w, hull, hullColor);
-  const seconds = Math.floor(sim.mission && sim.mission.t != null ? sim.mission.t : sim.t);
-  outlined(memo(10, seconds, asClock), 0, 43, C.dim, F.tiny, 'left');
+  // (the endless world has a time of day, not a time in the air)
+  const seconds = Math.floor(sim.front ? sim.hour * 60 : sim.mission && sim.mission.t != null ? sim.mission.t : sim.t);
+  outlined(memo(sim.front ? 22 : 10, seconds, sim.front ? asHour : asClock), 0, 43, C.dim, F.tiny, 'left');
   outlined(memo(11, Math.round(sim.score), asScore), w, 43, C.ink, F.tiny, 'right');
   g.restore();
 }

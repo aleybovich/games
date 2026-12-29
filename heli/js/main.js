@@ -16,9 +16,10 @@ import { GRID_W, GRID_H } from './model/geo.js';
 import { TOWNS } from './model/places.js';
 import { loadCareer, loadSettings } from './model/career.js';
 import { loadCampaign } from './model/campaign.js';
+import { readWorld } from './model/front-save.js';
 import { readyWorld } from './model/sim.js';
 import { game } from './game/state.js';
-import { on, msg } from './game/bus.js';
+import { on, emit, msg } from './game/bus.js';
 import { storage } from './game/storage.js';
 import { audio } from './game/audio.js';
 import { initViews, warmViews, paintKillMarks } from './game/views.js';
@@ -118,6 +119,7 @@ async function boot() {
   game.settings = loadSettings(storage, IS_TOUCH);
   game.career = loadCareer(storage);
   game.campaign = loadCampaign(storage);
+  game.world = Boolean(readWorld(storage));
   try {
     initGfx($('#gl'));
     // how the picture starts, and with which scenery: decided (and written down) before anything is built
@@ -183,7 +185,7 @@ async function boot() {
     fillScenery(heli.x, heli.y, heli.z);
   };
   // A handle for tests and for poking at the game from the console.
-  globalThis.ShahedHunter = { game, gfx, stepGame, frameOnce, startLoop, stopLoop, hudLayout, mapView, settle, forceStep };
+  globalThis.ShahedHunter = { game, emit, gfx, stepGame, frameOnce, startLoop, stopLoop, hudLayout, mapView, settle, forceStep };
   document.documentElement.dataset.ready = '1';
 }
 

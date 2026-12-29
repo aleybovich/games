@@ -113,9 +113,9 @@ function lightAloft(s, moonPower, mood) {
   env.sunDisc.setRGB(1.0, lerp(0.40, 0.90, low), lerp(0.14, 0.72, low)).multiplyScalar(lerp(9, 42, low) * (1 - env.overcast));
 }
 
-/** Sets the weather: a name from moods.js (a mission's `sky`). The hour stays as it is. */
+/** Sets the weather: a name from moods.js (a mission's `sky`), or a row on its way between two (blendOf). The hour stays as it is. */
 export function setMood(id) {
-  const mood = moodOf(id);
+  const mood = typeof id === 'string' ? moodOf(id) : id;
   if (mood === env.mood) return;
   env.mood = mood;
   setHour(env.hour);

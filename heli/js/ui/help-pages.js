@@ -18,13 +18,14 @@
 //   { stick: true }             the stick under the thumb
 // A callout with `only: 'touch'` or `only: 'keys'` is for those players alone.
 import {
-  GUN, AAM, ATGM, ROCKET, FLARE, FLARES, SAM, AIR, HELI, LOAD, MISSILE, AUTOLAND, BASE, REWIND, SOLID, DRONE as DRONES, TANKER,
+  GUN, AAM, ATGM, ROCKET, FLARE, FLARES, SAM, AIR, HELI, LOAD, MISSILE, AUTOLAND, BASE, REWIND, SOLID, DRONE as DRONES, TANKER, WORLD,
 } from '../model/config.js';
 import {
   gunKillSeconds, gunBurstSeconds, gunCoolSeconds, gunRangeForKill, weaveRangeM, rocketWindow, rocketSpan, blastReachM, radarDuckM,
 } from '../model/weapon-facts.js';
 import { stagesOf } from '../model/tanker-act.js';
 import { missionById } from '../model/missions.js';
+import { playTime } from '../model/front-words.js';
 import { TREE_MOST_H, TREE_TOP } from '../model/plants.js';
 
 const DEG = Math.PI / 180;
@@ -81,6 +82,8 @@ export function helpFacts() {
     floor: metres(HELI.SAFE_FLOOR_M),
     truckWait: refuelWait(),
     landReach: metres(AUTOLAND.RANGE_M), rearm: nearest(BASE.REARM_S, 5) + ' seconds',
+    newLauncher: playTime(WORLD.LAUNCHER_H), newHelicopter: playTime(WORLD.SPARE_H), repair: playTime(WORLD.REPAIR_H), slowRepair: playTime(WORLD.REPAIR_NO_BRIDGE_H),
+    spares: count(WORLD.SPARES), worldDay: count(Math.round(24 / WORLD.CLOCK)) + ' hours', supply: playTime(WORLD.SUPPLY_H),
     rewind: REWIND.SECONDS + ' seconds', rewindS: REWIND.SECONDS + ' s',
     crownCrash: nearest(SOLID.CROWN_CRASH_MS * 3.6, 5) + ' km/h',
     treeTop: metres(Math.ceil(TREE_MOST_H * Math.max(...TREE_TOP))), rotorWide: metres(Math.round(HELI.ROTOR_RADIUS_M * 2)),
@@ -397,7 +400,7 @@ function flyingPage(touch) {
         ['Landing and rearming', touch ? 'Tap [Land] within {landReach} of a base and the helicopter lands itself. About {rearm} on the pad puts back weapons, fuel and hull.' : 'Press [L] within {landReach} of a base and the helicopter lands itself. About {rearm} on the pad puts back weapons, fuel and hull.'],
         ['Out of fuel', 'With dry tanks the rotor still carries you down: pick a flat field on our side of the front. A fuel truck drives out to you, and its driver brings the hose. The drones do not wait; ' + (touch ? '[Time ×4]' : '[C]') + ' shortens it. In about {truckWait} you have fuel for the nearest open base; climb while it runs and the driver unplugs at once. Over water or behind the enemy’s front nobody can come.'],
         ['The map', touch ? 'Tap the radar scope, or [Map] under it: contacts, bases and air defence. Tap one and [Fly there] or [Fly to intercept]: the helicopter flies there by itself, over whatever stands in the way, and marks the drone when it is near. Move the stick at any moment to take over. The game waits while the map is open.' : '[N], or a click on the radar scope: contacts, bases and air defence. Click one and [Fly there] or [Fly to intercept]: the helicopter flies there by itself, over whatever stands in the way, and marks the drone when it is near. Move the stick at any moment to take over. The game waits while the map is open.'],
-        ['Your wingman', 'In the missions against drones another gunship like yours, called Two, flies with you, marked in blue. It waits for you to take off: once you are up it takes slow drones you are not busy with, lands to rearm, and comes back. It keeps to its share, so most of them are yours to stop. The button [Two] switches between hunting and staying by your side; on the map, pick a port, a bridge or a power plant (in the campaign also a base) and [Send Two] puts it on guard there, where it stops most of the slow drones that come for that place. The jets it leaves to your missiles. Its kills are its own: they help the mission, not your score.'],
+        ['Your wingman', 'At the front and in the missions against drones another gunship like yours, called Two, flies with you, marked in blue. It waits for you to take off: once you are up it takes slow drones you are not busy with, lands to rearm, and comes back. It keeps to its share, so most of them are yours to stop. The button [Two] switches between hunting and staying by your side; on the map, pick a port, a bridge or a power plant and [Send Two] puts it on guard there, where it stops most of the slow drones that come for that place. The jets it leaves to your missiles. Its kills are its own: they help the mission, not your score.'],
         ['Long legs', (touch ? '[Time ×4] runs the clock four times as fast. A second tap makes it ×8, a third one normal again.' : '[C] runs the clock four times as fast, pressed again ×8, and once more normal again.') + ' When to use it is up to you, near the enemy too. A missile on its way, a hit, engines without fuel or ground right ahead put it back to normal.'],
         ['Hit or crashed?', touch ? 'Tap [Rewind {rewindS}] to watch the last {rewind}, then take over at any moment and fly on from there.' : '[Backspace] shows the last {rewind}. Take over at any moment and fly on from there.'],
       ],
@@ -407,10 +410,33 @@ function flyingPage(touch) {
   return { id: 'flying', tab: 'Flying', title: 'Flying and landing', blocks };
 }
 
+/** The endless world, in words: it has no picture of its own. */
+function frontPage(touch) {
+  const tap = touch ? 'Tap' : 'Click';
+  return {
+    id: 'front', tab: 'Front', title: 'The front',
+    blocks: [
+      { lead: 'One mission that never ends. Drones take off at launch sites behind the front and fly to our side. Stop them on the way, or go and destroy the places they come from.' },
+      {
+        sections: [
+          ['What to do now', 'The line of words at the top always says it: who is on the way to what, or, when it is quiet, which launch site is nearest.'],
+          ['Launch sites', `They are the red squares on the map. ${tap} one to see what is left of it. Each has launchers and a drone store, and a few guards who shoot back. With its launchers gone nothing takes off there; a new one comes in {newLauncher} of play. With the store gone it gets no more drones. The fewer sites work, the fewer drones come.`],
+          ['Going there', `On the map pick the site and [Fly there]. The autopilot gives you the controls before the front, and before the reach of air defence it knows of. From there stay low. Not every guard is on the map: a small one shows only when it is seen.`],
+          ['Bases', 'Three new ones stand along the Dnipro, minutes from the front: Chornobaivka, Tiahynka and Beryslav. Land on any base to rearm, refuel and repair.'],
+          ['Our side', 'What is hit is repaired: one hit in {repair}, or {slowRepair} when the bridge is gone. Ports bring missiles for the store. Power plants keep the radar seeing far. Nothing that is lost there ends the game.'],
+          ['Two', 'While [Two] is set to hunt it guards the coast by itself, also while you are away. It cannot stop everything.'],
+          ['When you are shot down', 'Go back with [Rewind {rewindS}], or take a new helicopter at the nearest base. There are {spares} in reserve, and another comes in {newHelicopter} of play. With none left the clock moves on until it is there.'],
+          ['Stopping and going on', 'The game saves itself as you fly, and stands still while it is closed. [Continue] on the title brings you back to the same moment, in the air too. A day there takes {worldDay} of play.'],
+        ],
+      },
+    ],
+  };
+}
+
 /** The help, for thumbs or for keys: [{ id, tab, title, blocks }]. Sentences still carry their {figures}: `withFacts` fills them. */
 export function helpPages(touch) {
   const facts = helpFacts();
-  return [screenPage(touch), marksPage(touch), weaponsPage(touch, facts), flyingPage(touch)];
+  return [screenPage(touch), marksPage(touch), weaponsPage(touch, facts), flyingPage(touch), frontPage(touch)];
 }
 
 /** The callouts of a picture that are for this player (thumbs or keys), in the order they are numbered. */

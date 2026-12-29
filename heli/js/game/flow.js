@@ -12,9 +12,11 @@ import { createHistory, span, restore, poseAt } from '../model/rewind.js';
 import { orderWing } from '../model/wingman.js';
 import { flyThere } from '../model/autopilot.js';
 import { newCampaign, nightOf, applyNight, saveCampaign } from '../model/campaign.js';
-import { recordSortie, saveCareer, saveSettings } from '../model/career.js';
+import { newHelicopter } from '../model/front.js';
+import { readWorld, resumeWorld, saveWorld, forgetWorld } from '../model/front-save.js';
+import { recordSortie, bookFront, saveCareer, saveSettings } from '../model/career.js';
 import { liftWords } from '../model/tanker.js';
-import { AIR, GROUND } from '../model/config.js';
+import { AIR, GROUND, WORLD } from '../model/config.js';
 import { game } from './state.js';
 import { on, emit, msg, banner, flash } from './bus.js';
 import { storage } from './storage.js';
@@ -30,6 +32,7 @@ const TIPS = 3;
 const READY_BRIEFING_MS = 6, READY_FLIGHT_MS = 2;
 
 let endTimer = -1;
+let sinceKept = 0;                    // seconds of play since the endless world was saved
 let careerBefore = null;              // the career as it was before this sortie was booked, for a rewind that undoes it
 let replayFrom = 'flight';            // the screen the replay was opened from
 let mapOverPause = false;
@@ -63,13 +66,51 @@ function readyNight() {
   game.night = game.campaign.over ? null : nightOf(game.campaign);
 }
 
+/* ---------- the endless world ---------- */
+const inWorld = () => Boolean(game.sim && game.sim.front);
+/** Saves the world as it is this moment, and books what was shot down since the last time. */
+function keepWorld() {
+  if (!inWorld() || game.mode === 'title') return;
+  sinceKept = 0;
+  bookFront(game.career, game.sim.kills);
+  saveCareer(storage, game.career);
+  game.world = saveWorld(storage, game.sim) || game.world;
+}
+/** A new world: the old one is gone from here on. */
+function newWorld() {
+  forgetWorld(storage);
+  game.world = false;
+  game.career.front = {};
+  start('world');
+  keepWorld();
+}
+/** Takes up the world that was kept, standing still until the player says so: the pause menu shows where things stand. */
+function goOn() {
+  const saved = readWorld(storage);
+  if (!saved) { emit('cmd:brief', 'world'); return; }
+  const { threats, fuel, aim } = game.settings;
+  takeOff('world', resumeWorld(game.map, saved, { seed: (Math.random() * 1e9) | 0, threats, fuel, aim, ready: false }));
+  setPaused(true);
+}
+/** After a loss: another helicopter at the nearest base, in the same world. */
+function nextHelicopter() {
+  if (!inWorld() || !game.sim.front.down) return;
+  newHelicopter(game.sim, game.map);
+  takeOff('world', game.sim);
+  keepWorld();
+}
+
 /* ---------- a sortie ---------- */
 function start(missionId) {
-  leaveMap();
   const { threats, fuel, aim } = game.settings;
-  game.missionId = missionId;
-  game.sim = createSim(game.map, missionId, { seed: (Math.random() * 1e9) | 0, threats, fuel, aim, ready: false, night: missionId === 'campaign' ? game.night : null });
   readying = missionId;
+  takeOff(missionId, createSim(game.map, missionId, { seed: (Math.random() * 1e9) | 0, threats, fuel, aim, ready: false, night: missionId === 'campaign' ? game.night : null }));
+}
+/** To the flight screen with this simulation; nothing of what was flown before is left. */
+function takeOff(missionId, sim) {
+  leaveMap();
+  game.missionId = missionId;
+  game.sim = sim;
   game.history = createHistory();
   game.nav = null;
   game.fast = 0;
@@ -87,6 +128,7 @@ function start(missionId) {
   }
 }
 function toTitle() {
+  keepWorld();
   settleNight();
   leaveMap();
   readying = '';
@@ -136,7 +178,10 @@ function readyGround() {
  */
 export function updateFlow(dt) {
   readyGround();
-  if (game.mode !== 'flight' || game.paused || endTimer < 0) return;
+  if (game.mode !== 'flight' || game.paused) return;
+  sinceKept += dt;
+  if (sinceKept > WORLD.SAVE_EVERY_S && inWorld()) keepWorld();
+  if (endTimer < 0) return;
   endTimer -= dt;
   if (endTimer > 0) return;
   endTimer = -1;
@@ -188,6 +233,8 @@ function takeOver() {
   endTimer = -1;
   cleanStage();
   easeIn();
+  // (taken over after the loss itself: it is lost still)
+  if (inWorld() && state.front.down) endTimer = DEBRIEF_AFTER_WIN_S;
   setPaused(false);
   setMode('flight');
 }
@@ -236,6 +283,8 @@ const AUTO_TEXT = {
   taken: 'You have control',
   contact: 'Drone ahead, marked for you. You have control',
   there: 'We are there. You have control',
+  front: 'The front is ahead. You have control',
+  defence: 'Air defence ahead. You have control',
   gone: 'That one is gone. You have control',
   lost: 'Lost that one on radar. You have control',
 };
@@ -281,6 +330,12 @@ function onEvent(event) {
       break;
     case 'service': if (event.done) msg('Rearmed and refuelled. Good to go', 'good'); break;
     case 'objective': if (event.done) banner('Objective complete', game.sim.mission.objectives[event.index].text); break;
+    case 'landed': keepWorld(); break;
+    case 'site': banner(event.name + ' is out', 'Nothing takes off there for a while'); break;
+    case 'down':                            // the endless world goes on: rewind, or take another helicopter
+      endTimer = DEBRIEF_AFTER_LOSS_S;
+      keepWorld();
+      break;
     case 'end':
       endTimer = event.result === 'won' ? DEBRIEF_AFTER_WIN_S : DEBRIEF_AFTER_LOSS_S;
       bookSortie(event.result);
@@ -300,7 +355,9 @@ export function initFlow() {
       setMode('briefing');
     }
   });
-  on('cmd:start', start);
+  on('cmd:start', id => (id === 'world' ? newWorld() : start(id)));
+  on('cmd:world', goOn);
+  on('cmd:new-heli', nextHelicopter);
   on('cmd:campaign-new', () => {
     game.campaign = newCampaign((Math.random() * 1e9) | 0);
     saveCampaign(storage, game.campaign);
@@ -318,7 +375,7 @@ export function initFlow() {
     emit('cmd:brief', 'campaign');
   });
   // (a night that is over cannot be flown again from the pause menu: it leads to the next evening)
-  on('cmd:restart', () => emit(game.booked ? 'cmd:campaign-next' : 'cmd:start', game.missionId));
+  on('cmd:restart', () => inWorld() || emit(game.booked ? 'cmd:campaign-next' : 'cmd:start', game.missionId));
   on('cmd:title', toTitle);
   on('cmd:pause', () => { if (game.mode === 'flight') setPaused(true); });
   on('cmd:resume', () => setPaused(false));
@@ -349,4 +406,9 @@ export function initFlow() {
   on('sim', onEvent);
   on('mode', hush);
   on('paused', stop => { if (stop) hush(); });
+  on('paused', stop => { if (stop && game.mode === 'flight') keepWorld(); });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => { if (document.hidden) keepWorld(); });
+    addEventListener('pagehide', keepWorld);
+  }
 }

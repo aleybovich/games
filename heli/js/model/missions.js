@@ -103,7 +103,11 @@ export const CAMPAIGN_MISSION = {
 /** The endless world (model/front.js): not one of the list, it has the title's first button. */
 export const WORLD_MISSION = {
   id: 'world', title: 'The front', hour: WORLD.FIRST_HOUR, sky: 'fair', baseId: WORLD.FIRST_BASE, threatsNeeded: true,
-  summary: 'One mission that never ends: stop the drones, and go where they come from.', briefing: [],
+  summary: 'One mission that never ends: stop the drones, and go where they come from.', briefing: [
+    'The drones that come up the coast take off at launch sites behind the front, and fly to our ports, our power plants and the bridge. This does not end: stop them on the way, or go to where they come from.',
+    'Hit the launchers of a site and nothing takes off there for hours. Hit its store and they have no drones to put on them. They bring new ones in time, so come back.',
+    'The bases along the Dnipro rearm, refuel and repair you. Two guards the coast while you are away. The game saves itself as you fly.',
+  ],
 };
 export const missionById = id => (id === 'campaign' ? CAMPAIGN_MISSION : id === 'world' ? WORLD_MISSION : MISSIONS.find(mission => mission.id === id) || null);
 

@@ -266,8 +266,69 @@ try {
   assert.equal(await mode(), 'title');
   await shot('title-again');
 
+  // the endless world: begin, look at a launch site on the map and fly there, lose a helicopter, take another, leave,
+  // and go on where it stood; starting over asks first
+  assert.equal(await page.locator('#tWorld').textContent(), 'The front');
+  assert.ok(!await shown('#tWorldNew'));
+  await press('#tWorld');
+  assert.ok(await shown('#briefing'));
+  await press('#brGo');
+  assert.equal(await mode(), 'flight');
+  await frames(4);
+  await page.evaluate(() => {
+    const { sim, map } = globalThis.ShahedHunter.game, { heli } = sim;
+    Object.assign(heli, { landed: false, baseId: null, agl: 200, y: map.heightAt(heli.x, heli.z) + 200 });
+  });
+  await fly(30);
+  await shot('world-raid');
+  await press('#bMapTag');
+  await frames(2);
+  const site = await page.evaluate(async () => {
+    const { worldToScreen } = await import('./js/model/map-model.js'), { LAUNCH_SITES } = await import('./js/model/places.js');
+    const at = { x: 0, y: 0 };
+    worldToScreen(globalThis.ShahedHunter.mapView, LAUNCH_SITES[0].x, LAUNCH_SITES[0].z, at);
+    return at;
+  });
+  await page.mouse.click(site.x, site.y);
+  await frames(2);
+  assert.equal(await page.locator('#mInfo h3').textContent(), 'Oleshky');
+  assert.match(await page.locator('#mInfo .mi').textContent(), /Launchers2 of 2/);
+  await shot('world-map-site');
+  await press('#miSteer');
+  assert.ok(await page.evaluate(() => Boolean(globalThis.ShahedHunter.game.sim.heli.auto)), 'it flies there by itself');
+  await page.evaluate(async () => {
+    const { hurtHeli } = await import('./js/model/weapons.js');
+    hurtHeli(globalThis.ShahedHunter.game.sim, 1000, 'samIr');
+  });
+  await wait(12);
+  assert.equal(await mode(), 'debrief');
+  await shot('world-lost');
+  await press('#dbHeli');
+  assert.equal(await mode(), 'flight');
+  const stood = () => page.evaluate(() => { const { sim } = globalThis.ShahedHunter.game; return [sim.front.spares, sim.front.lost, sim.heli.alive, sim.heli.landed]; });
+  assert.deepEqual(await stood(), [2, 1, true, true]);
+  await fly(3);
+  await press('#bMenu');
+  await shot('world-pause');
+  await press(named('#mnFoot', 'Quit to title'));
+  await press(named('#mnFoot', 'Press again to quit'));
+  assert.equal(await page.locator('#tWorld').textContent(), 'Continue');
+  await shot('world-title');
+  await press('#tWorldNew');
+  assert.equal(await mode(), 'title', 'one press only asks');
+  await press('#tWorld');
+  assert.equal(await mode(), 'flight');
+  assert.ok(await shown('#menu'), 'it stands still and says where things stand');
+  assert.deepEqual(await stood(), [2, 1, true, true]);
+  await press(named('#menu', 'Resume'));
+  await frames(2);
+  await press('#bMenu');
+  await press(named('#mnFoot', 'Quit to title'));
+  await press(named('#mnFoot', 'Press again to quit'));
+
   // the campaign: choose, fly, be done with the night, and the next evening remembers it
-  await press('#tCampaign');
+  // (no button leads there since the endless world has its place: the screens are kept working all the same)
+  await page.evaluate(() => globalThis.ShahedHunter.emit('cmd:brief', 'campaign'));
   assert.ok(await shown('#campaign'));
   await shot('campaign-evening');
   await press(page.locator('#cmBody .pick:not(.on)').first());

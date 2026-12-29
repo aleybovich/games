@@ -7,6 +7,8 @@ import { AIR, GROUND, HELI, LOAD, REWIND } from '../model/config.js';
 import { totalKills, DEFAULT_SETTINGS } from '../model/career.js';
 import { MISSIONS, missionById } from '../model/missions.js';
 import { BASES } from '../model/places.js';
+import { hoursToSpare } from '../model/front.js';
+import { playTime, standLines, whenLine } from '../model/front-words.js';
 import { span } from '../model/rewind.js';
 import { levelWords } from '../model/quality-levels.js';
 import { solidLine } from '../model/obstacles.js';
@@ -30,6 +32,7 @@ let briefId = null;
 let installHelp = null;
 let lastEnd = null;                  // the last `end` event
 let quitAt = -1e9;
+let newAt = -1e9;
 
 /* ---------- small pieces ---------- */
 function button(text, look, action, attrs) {
@@ -67,7 +70,8 @@ function refreshTitle() {
   const kills = career ? totalKills(career) : 0;
   const line = $('#tKills');
   line.hidden = !kills;
-  $('#tCampaign').textContent = game.campaign && !game.campaign.over ? `Campaign · night ${game.campaign.night}` : 'Campaign';
+  $('#tWorld').textContent = game.world ? 'Continue' : 'The front';
+  $('#tWorldNew').hidden = !game.world;
   if (kills) line.textContent = `${fmt(kills)} ${kills === 1 ? 'kill' : 'kills'} painted on the nose · ${fmt(career.sorties)} ${career.sorties === 1 ? 'sortie' : 'sorties'}`;
 }
 
@@ -214,7 +218,41 @@ function quitPressed(event) {
     quit.classList.remove('danger');
   }, CONFIRM_MS);
 }
+/** Start over asks the same way: the world that is kept goes with it. */
+function newWorldPressed(event) {
+  const now = performance.now(), node = event.currentTarget;
+  if (now - newAt < CONFIRM_MS) {
+    newAt = -1e9;
+    emit('cmd:brief', 'world');
+    return;
+  }
+  newAt = now;
+  node.textContent = 'Press again: the old one is lost';
+  node.classList.add('danger');
+  setTimeout(() => {
+    node.textContent = 'Start over';
+    node.classList.remove('danger');
+  }, CONFIRM_MS);
+}
+/** The pause menu of the endless world, which is also what Continue opens on: where things stand. */
+function renderStand() {
+  const { sim } = game;
+  setMenu('Paused · ' + whenLine(sim.front, sim.hour), 'The front', [
+    el('div', 'menu-actions', [
+      button('Resume', 'primary', () => emit('cmd:resume')),
+      button('Map', '', () => emit('cmd:map')),
+      button(`Rewind ${REWIND.SECONDS} s`, '', () => emit('cmd:rewind'), { disabled: !rewindOnOffer() }),
+    ]),
+    el('p', 'lead', sim.mission.objectives[0].text + '.'),
+    el('div', 'facts', standLines(sim).map(([name, value]) => fact(name, value))),
+  ], [
+    button('Settings', '', () => openSheet('settings')),
+    button('How to fly', '', () => openSheet('howto')),
+    button('Quit to title', '', quitPressed),
+  ]);
+}
 function renderPause() {
+  if (game.sim && game.sim.front) { renderStand(); return; }
   const mission = missionById(game.missionId);
   const objectives = game.sim && game.sim.mission ? game.sim.mission.objectives : [];
   const lines = objectives.map(item => fact(item.text, item.done ? '✓' : item.failed ? '✗' : '·'));
@@ -301,9 +339,29 @@ function forgetLater() {
   fired = fired.filter(([t]) => t <= now);
 }
 const firedOf = kind => fired.reduce((sum, item) => sum + (item[1] === kind ? 1 : 0), 0);
+/** The endless world after a loss: nothing is over. Go back half a minute, or take the next helicopter. */
+function renderLoss(sim) {
+  const { front } = sim, [title, line] = endLine('lost', front.down), hours = hoursToSpare(front);
+  const next = front.spares > 1 ? `There are ${front.spares} helicopters in reserve. The next one waits at the nearest base.`
+    : front.spares === 1 ? 'There is one helicopter in reserve. It waits at the nearest base.'
+    : `None is in reserve. Take a new one and the clock moves on to when it comes: ${playTime(hours)} of play, and the raids go on meanwhile.`;
+  $('#dbEyebrow').textContent = 'The front · ' + whenLine(front, sim.hour);
+  $('#dbEyebrow').className = 'eyebrow bad';
+  $('#dbTitle').textContent = title;
+  fill($('#dbBody'), [line ? el('p', 'lead', line) : null, el('p', 'lead', next), el('div', 'facts', standLines(sim).map(([name, value]) => fact(name, value)))]);
+  $('#dbBody').scrollTop = 0;
+  $('#dbRewind').hidden = !rewindOnOffer();
+  $('#dbRewind').classList.remove('primary');
+  $('#dbHeli').classList.add('primary');
+  $('#dbMissions').classList.remove('primary');
+  $('#dbMissions').textContent = 'Quit to title';
+}
 function renderDebrief() {
   const sim = game.sim;
   if (!sim) return;
+  $('#dbHeli').hidden = !sim.front;
+  $('#dbAgain').hidden = Boolean(sim.front);
+  if (sim.front) { renderLoss(sim); return; }
   const mission = sim.mission || {};
   const result = mission.result || (lastEnd && lastEnd.result) || 'lost';
   const reason = mission.reason || (lastEnd && lastEnd.reason) || (sim.heli.alive ? '' : 'heli');
@@ -448,9 +506,13 @@ export function menuBack() {
   else if (shownPage === 'pause') emit('cmd:resume');
   else if (mode === 'replay') leaveReplay();
   else if (listOpen) closeList();
-  else if (mode === 'briefing') emit((briefId || game.missionId) === 'campaign' ? 'cmd:title' : 'cmd:missions');
+  else if (mode === 'briefing') leaveBriefing();
   else return mode !== 'flight';
   return true;
+}
+/** Back from a briefing: to the list it was chosen from, or to the title. */
+function leaveBriefing() {
+  emit(['campaign', 'world'].includes(briefId || game.missionId) ? 'cmd:title' : 'cmd:missions');
 }
 function closeList() {
   listOpen = false;
@@ -491,12 +553,14 @@ export function initMenu() {
   $('#tSettings').addEventListener('click', () => openSheet('settings'));
   $('#msBack').addEventListener('click', closeList);
   $('#brGo').addEventListener('click', () => emit('cmd:start', briefId || game.missionId));
-  $('#brBack').addEventListener('click', () => emit('cmd:missions'));
+  $('#brBack').addEventListener('click', leaveBriefing);
   $('#dbRewind').textContent = `Rewind ${REWIND.SECONDS} s`;
   $('#dbRewind').addEventListener('click', () => emit('cmd:rewind'));
   $('#dbAgain').addEventListener('click', () => emit('cmd:restart'));
-  $('#dbMissions').addEventListener('click', () => emit(game.missionId === 'campaign' ? 'cmd:campaign-next' : 'cmd:missions'));
-  $('#tCampaign').addEventListener('click', () => emit('cmd:brief', 'campaign'));
+  $('#dbMissions').addEventListener('click', () => emit(game.missionId === 'campaign' ? 'cmd:campaign-next' : game.missionId === 'world' ? 'cmd:title' : 'cmd:missions'));
+  $('#dbHeli').addEventListener('click', () => emit('cmd:new-heli'));
+  $('#tWorld').addEventListener('click', () => (game.world ? emit('cmd:world') : emit('cmd:brief', 'world')));
+  $('#tWorldNew').addEventListener('click', newWorldPressed);
   initCampaign();
   wireReplayBar();
 
@@ -509,7 +573,7 @@ export function initMenu() {
   on('paused', syncMenu);
   on('sim', event => {
     if (event.type === 'end') lastEnd = event;
-    else if (event.type === 'launch' && event.owner === -1) fired.push([game.sim ? game.sim.t : 0, event.kind]);
+    else if (event.type === 'launch' && event.owner === -1 && !game.sim.front) fired.push([game.sim ? game.sim.t : 0, event.kind]);
   });
   // these three say which list or briefing is meant, whatever order the listeners run in
   on('cmd:missions', () => {
