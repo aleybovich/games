@@ -7,7 +7,8 @@ import { game } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
 import { AIR, GROUND, HELI } from '../model/config.js';
 import { TOWNS, ASSETS, BASES, LAUNCH_SITES } from '../model/places.js';
-import { playTime, siteFacts, whenLine } from '../model/front-words.js';
+import { feederOf, playTime, siteFacts, whenLine } from '../model/front-words.js';
+import { POST_ROWS, convoyPoint, describePost, paintPosts, paintSupply, postItems, postOf } from './map-front.js';
 import { missionById } from '../model/missions.js';
 import { CELL_X_M, CELL_Z_M, HALF_W_M, HALF_H_M, WORLD_W_M, WORLD_H_M, lonToX, latToZ } from '../model/geo.js';
 import {
@@ -60,7 +61,7 @@ const SCOPE_LABELS = ['10 km', '20 km', '40 km'];
 // ---- the state of the map screen (none of this is the simulation's business)
 const view = createMapView();
 const ui = {
-  open: false, everOpened: false, follow: false, sel: null, steerEnt: 0, legendOpen: false,
+  open: false, everOpened: false, follow: false, sel: null, steerEnt: 0, steerConvoy: 0, legendOpen: false,
   paintedAt: -1, infoAt: -1, pointers: new Map(), moved: false, pinch: 0, raf: 0,
 };
 const chrome = { top: 64 };              // how much of the top the title and the buttons cover
@@ -1232,13 +1233,17 @@ export function paintMap(ctx, v, base, host, lines, time) {
   paintLines(ctx, v, vectors);
   paintGraticuleLabels(ctx, v);
   paintShade(ctx, v, world);
+  if (world && world.front) paintSupply(ctx, v, world, KIT);
   paintTowns(ctx, v, world);
   if (world) {
     trackContacts(world);
     paintThreats(ctx, v, world);
   }
   paintAssets(ctx, v, world, time);
-  if (world && world.front) paintSites(ctx, v, world, time);
+  if (world && world.front) {
+    paintSites(ctx, v, world, time);
+    paintPosts(ctx, v, world, time, KIT);
+  }
   paintBases(ctx, v, world, time);
   if (world) {
     paintUnits(ctx, v, world, time);
@@ -1253,6 +1258,7 @@ export function paintMap(ctx, v, base, host, lines, time) {
   paintFurniture(ctx, v, world);
 }
 
+const KIT = { C, isSelected, onScreen, brackets, addTaken, addLabel, strokeChunks };           // what map-front.js paints with
 const preparedLines = new WeakMap();
 /** The vector layers ready to stroke, whether the caller handed them prepared or as data/lines.json. */
 function vectorsOf(lines, host) {
@@ -1606,7 +1612,10 @@ function pick(px, py) {
   const items = [];
   for (const base of basesOf(world)) items.push({ type: 'base', id: base.id, x: base.x, z: base.z, name: base.name, bias: 4 });
   for (const asset of assetsOf(world)) items.push({ type: 'asset', id: asset.id, x: asset.x, z: asset.z, name: asset.name });
-  if (world && world.front) for (const place of LAUNCH_SITES) items.push({ type: 'site', id: place.id, x: place.x, z: place.z, name: place.name, bias: 5 });
+  if (world && world.front) {
+    for (const place of LAUNCH_SITES) items.push({ type: 'site', id: place.id, x: place.x, z: place.z, name: place.name, bias: 5 });
+    postItems(world, items);
+  }
   for (const town of TOWNS) if (townShown(town, view)) items.push({ type: 'town', id: town.name, x: town.x, z: town.z, name: town.name, bias: -6 });
   if (world) {
     for (const ent of world.ents) {
@@ -1634,6 +1643,7 @@ function selected() {
   if (sel.type === 'base') return byId(basesOf(world), sel.id);
   if (sel.type === 'asset') return byId(assetsOf(world), sel.id);
   if (sel.type === 'site') return byId(LAUNCH_SITES, sel.id);
+  if (POST_ROWS[sel.type]) return postOf(world, sel);
   if (sel.type === 'air' || sel.type === 'unit') {
     const ent = world ? entById(world, sel.id) : null;
     return ent && isContact(ent) ? ent : null;
@@ -1645,7 +1655,8 @@ const ROWS = {
   air: [['speed', 'Speed'], ['alt', 'Altitude'], ['hdg', 'Heading'], ['dist', 'Distance'], ['goal', 'Heading for'], ['impact', 'Impact in'], ['meet', 'Intercept in']],
   unit: [['dist', 'Distance'], ['brg', 'Bearing'], ['reach', 'Reach']],
   asset: [['hp', 'Condition'], ['dist', 'Distance'], ['brg', 'Bearing']],
-  site: [['launchers', 'Launchers'], ['store', 'Drone store'], ['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
+  site: [['launchers', 'Launchers'], ['store', 'Drone store'], ['guards', 'Guards'], ['fed', 'Fed by'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
+  ...POST_ROWS,
   town: [['dist', 'Distance'], ['brg', 'Bearing']],
   point: [['dist', 'Distance'], ['brg', 'Bearing'], ['eta', 'Flight time'], ['ground', 'Ground']],
 };
@@ -1694,7 +1705,10 @@ function steerToSelection() {
     steerToContact(world);
   } else {
     ui.steerEnt = 0;
-    emit('cmd:nav', { x: thing.x, z: thing.z, name: sel.name });
+    // (a convoy drives on: the way leads to where it will be)
+    const point = sel.type === 'convoy' ? convoyPoint(world, thing) : thing;
+    emit('cmd:nav', { x: point.x, z: point.z, name: sel.name });
+    ui.steerConvoy = sel.type === 'convoy' ? sel.id : 0;
   }
   refreshInfo();
   if (game.nav) emit('cmd:fly', game.nav);
@@ -1710,6 +1724,7 @@ const NAV_SAME_M = 80;
 function isSteeredTo(sel, thing) {
   if (sel.type === 'air') return ui.steerEnt === sel.id;
   const nav = game.nav;
+  if (sel.type === 'convoy') return !!nav && ui.steerConvoy === sel.id && nav.name === sel.name;
   return !!nav && !ui.steerEnt && distanceM(nav.x, nav.z, thing.x, thing.z) < NAV_SAME_M;
 }
 function put(key, text) {
@@ -1779,7 +1794,11 @@ function refreshInfo() {
     put('store', facts.store ? `Standing, ${facts.drones} drones` : 'Destroyed');
     put('guards', facts.guards.length ? facts.guards.map(kind => GROUND[kind].name).join(', ') : 'None seen yet');
     put('behind', `${thing.km} km`);
-    noteText = facts.launchers ? 'The autopilot hands over to you before the front.' : `Nothing takes off here now. A new launcher comes in ${playTime(facts.back)} of play.`;
+    put('fed', feederOf(world.front, LAUNCH_SITES.indexOf(thing)));
+    noteText = facts.launchers ? 'The autopilot hands over to you before the front.'
+      : `Nothing takes off here now. A new launcher ${facts.sent ? 'is on the road, and there' : 'comes by lorry'} in ${playTime(facts.back)} of play, if you let it through.`;
+  } else if (POST_ROWS[sel.type]) {
+    noteText = describePost(world, sel, thing, put, flag);
   } else if (sel.type === 'town') {
     const town = TOWNS.find(t => t.name === sel.id);
     const ours = !town || town.held !== 'ru';
@@ -1819,6 +1838,9 @@ const LEGEND = [
   [SVG(`<circle cx="11" cy="8" r="6" fill="#08182c" stroke="${C.blue}" stroke-width="1.6"/><path d="M8.6 5v6M13.4 5v6M8.6 8h4.8" stroke="${C.ink}" stroke-width="1.4" fill="none"/>`), 'Base: rearm, refuel'],
   [SVG(`<path d="M6.5 2.5h9v6.3q-.8 3.6-4.5 5.2q-3.700-1.600-4.500-5.200z" fill="#2c1e06" stroke="${C.amber}" stroke-width="1.5"/>`), 'Defend'],
   [SVG(`<rect x="5" y="2" width="12" height="12" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/><path d="M11 11.500V5M8.400 7.500L11 4.700l2.600 2.800" fill="none" stroke="${C.red}" stroke-width="1.4"/>`), 'Launch site (The front)'],
+  [SVG(`<rect x="5" y="2" width="12" height="12" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/><path d="M7.800 6.500a4.500 4.500 0 0 0 5.500 5M9.500 9.800L13 6" fill="none" stroke="${C.red}" stroke-width="1.4"/>`), 'Their radar, its area dotted'],
+  [SVG(`<rect x="1" y="2" width="12" height="12" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/><path d="M5.500 4.500h3v3h-3zM3 8.500h3v3H3zM8 8.500h3v3H8z" fill="none" stroke="${C.red}" stroke-width="1.1"/><path d="M13 8h9" stroke="${C.redText}" stroke-width="1.4" stroke-dasharray="3 2"/>`), 'Dump, and the roads from it'],
+  [SVG(`<path d="M4 4h9v7H4zM13 7h5v4h-5z" fill="#3a0a08" stroke="${C.red}" stroke-width="1.4"/><path d="M6 13h2.500M14 13h2.500" stroke="${C.red}" stroke-width="2"/>`), 'Convoy we know of'],
   [SVG(`<path d="M5 11l6-7 6 7" fill="none" stroke="${C.red}" stroke-width="1.9"/><path d="M11 9l8-5" stroke="${C.red}" stroke-width="1.2"/>`), 'Air contact, 1 min ahead'],
   [SVG(`<path d="M11 3l5 5-5 5-5-5z" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/>`), 'Ground unit, boat'],
   [SVG(`<circle cx="11" cy="8" r="6.2" fill="rgba(255,70,54,.12)" stroke="${C.red}" stroke-width="1.3"/>`), 'Air defence: radar'],

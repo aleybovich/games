@@ -65,6 +65,9 @@ heli/
     missions.js            the missions: who comes from where, objectives, win and loss, the hour and the weather
     spawn.js               putting enemies on the map: a wave on its way, a unit where it stands (missions.js and front.js)
     front.js               the endless world, "The front": its ledger (state.front), launch sites, raids, repairs, helicopters
+    front-units.js         what every place with units there has in common: awake near the helicopter, numbers elsewhere; which radar is whose
+    front-supply.js        its radars, ammunition dumps and convoys: what is sent, what arrives, the lorries on the road
+    supply-roads.js        the ways of the lorries, baked by tools/bake-supply.mjs; do not edit
     front-words.js         what the screens say about it: the line of what goes on, a site's facts, where things stand
     front-save.js          keeping it between visits, and taking it up again
     rewind.js              the last 30 seconds: snapshots, replay poses, going back
@@ -134,7 +137,9 @@ heli/
     help-scenes.js         the staged moments its pictures show, as data, and the made-up `game` each becomes
     help-picture.js        paints one picture with the HUD's own painter and puts the callouts on what it drew
     map-ui.js              the tactical map and the HUD's radar scope
+    map-front.js           on that map: the endless world's radars, dumps and convoys, and what the panel says about each
   tools/bake-map.py        bakes data/ from open geodata (development)
+  tools/bake-supply.mjs    bakes js/model/supply-roads.js, the ways from the dumps to the launch sites (development)
   tools/bake-towns.py      bakes data/towns.bin, the real buildings and streets, from OpenStreetMap (development)
   tools/gen-precache.mjs   regenerates the offline file lists and js/build.js (the version Settings shows)
   tests/unit/              Node tests of the models (and hud-paint: the real HUD painter against a pen that takes notes)
@@ -364,7 +369,25 @@ helicopter is up again). Angles called `turn` in these files are the models' own
   `places.js: LAUNCH_SITES[i]`, `sites[i].units[k]` to its `units[k]`. A site's units are in `state.ents` only while the
   helicopter is within `WAKE_M` (until beyond `SLEEP_M`, and as long as a shot at or from them is in the air). They are
   put there one a second, and `note()` writes hull, missiles and losses back each second. Change the ledger, not the
-  units: a new kind of thing at a site is a row in `places.js` and a price in hours in `WORLD`.
+  units: a new kind of thing at a site is a row in `places.js` (at the end of its `units`, so that old saves still fit)
+  and a price in hours in `WORLD`. `front.radars` and `front.dumps` are kept the same way, by the same code
+  (`front-units.js`: `POSTS` is all the places in one list, `holderAt` the ledger's row of each).
+- *Radars* (`places.js: RADARS`). Each place is in the `covers` of one. `cueOf` says for a Tor or a Pantsir whether that
+  radar stands; `note()` writes it on the unit (`ent.ai.cue`) each second, and `ground-ai.js` makes its reach and its time
+  to fire from it (`BLIND_SHARE`, `BLIND_TRACK`, `READY_TRACK`). `threatRings` does the same, so the ring on the map
+  shrinks. Raids from an area without its radar are `open`: high, straight, and easier for the guns. In the missions
+  there is no cue and nothing is changed.
+- *Dumps and convoys* (`front-supply.js`). Nothing at a launch site comes back by the clock. `send()` loads what a site
+  wants once it is due (`unit.back` is the hour it may be there again, `unit.sent` how far it has got) and when drones
+  are short, if the site's dump stands. A convoy is a row in `front.convoys` with `at`, metres along its way, and moves
+  every step at `CONVOY_MS`, awake or not; near the helicopter its lorries are entities with `ai.mode` 'convoy', which
+  `driveConvoys` sets down on the road (they have no route, and `ai.deck` is the height of a bridge). A lorry that is
+  destroyed loses its load, and what was on it is due again after `AGAIN_H` and the way. Dumps and radars come back by
+  the clock, after `DUMP_H` and `RADAR_H`.
+- *What Control knows of:* a convoy near a forward base of ours, or one the crew has seen (`convoy.known`). Only those are
+  on the map (`ui/map-front.js`).
+- *Moving a dump or a site:* run `node tools/bake-supply.mjs` afterwards. `front-supply.test.js` checks the ways, and that no
+  radar and no site near the front lies in the reach of radar missiles.
 - *Raids* leave the launchers one drone after another (`front.raids` holds those still taking off; `group.more` keeps the
   radar from calling them finished). How often, how big and how many at once follow from the number of sites that work.
   A share comes from beyond the map, more of it the fewer sites work.
@@ -382,7 +405,8 @@ helicopter is up again). Angles called `turn` in these files are the models' own
 ledger, places, store, hour, base). Continue flies on from the state when this version of the game can: same
 `STATE_VERSION`, every field of `newState` and `newHeli` there, bases, landmarks and sites the same. Otherwise a new state is
 made from `kept`, on a base. **Raise `STATE_VERSION` when a field changes its meaning**; a field that is new or a place that
-moved is noticed by itself. `flow.js: keepWorld` saves every `SAVE_EVERY_S`, at a pause, on landing, on leaving.
+moved is noticed by itself. A save of version 1 (before there were radars, dumps and convoys) gets those as new
+(`upgrade`) and flies on. `flow.js: keepWorld` saves every `SAVE_EVERY_S`, at a pause, on landing, on leaving.
 
 ### Solid things
 

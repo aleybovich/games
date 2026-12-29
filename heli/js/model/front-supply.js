@@ -122,7 +122,7 @@ function send(state, i) {
   let onWay = 0;
   for (const convoy of front.convoys) if (convoy.to === i) for (const unit of convoy.units) onWay += unit.load;
   const wanted = Math.floor((roomAt(front, i, true) - site.drones - onWay) / WORLD.LOAD), loads = Math.min(Math.max(0, wanted), WORLD.LORRIES - due.length);
-  if (!due.length && !loads) return;
+  if (!due.length && loads < WORLD.LEAST) return;
   const units = nextRandom(state) < WORLD.BTR_SHARE ? [lorry('btr', 0, -1)] : [];
   for (const k of due) units.push(lorry('truck', 0, k));
   for (let n = 0; n < loads; n++) units.push(lorry('truck', WORLD.LOAD, -1));
@@ -287,3 +287,15 @@ export function launcherIn(front, i) {
   }
   return least;
 }
+/** Where a helicopter at `speedMs` meets a convoy on its way, into out { x, z }: the site when it gets there first. */
+export function meetConvoy(convoy, heli, speedMs, out) {
+  const left = convoy.there ? 0 : arrivesIn(convoy);
+  for (let t = 0; t <= left; t += 5) {
+    pointOn(convoy.to, convoy.at + t * WORLD.CONVOY_MS, out);
+    if (away(out, heli) <= speedMs * t) return out;
+  }
+  return pointOn(convoy.to, ways[convoy.to].lengthM, out);
+}
+/** How wide a radar's area is: it takes in everything that is in it. */
+const areas = RADARS.map(radar => 4000 + Math.max(...[...LAUNCH_SITES, ...DUMPS].filter(place => radar.covers.includes(place.id)).map(place => away(place, radar))));
+export const areaM = i => areas[i];

@@ -283,13 +283,20 @@ try {
   await shot('world-raid');
   await press('#bMapTag');
   await frames(2);
-  const site = await page.evaluate(async () => {
-    const { fit, worldToScreen } = await import('./js/model/map-model.js'), { LAUNCH_SITES } = await import('./js/model/places.js');
+  const spotOf = (list, i) => page.evaluate(async ([list, i]) => {
+    const { fit, worldToScreen } = await import('./js/model/map-model.js'), place = (await import('./js/model/places.js'))[list][i];
     const at = { x: 0, y: 0 };
     fit(globalThis.ShahedHunter.mapView(), innerWidth, innerHeight);      // (it keeps the zoom it was left with)
-    worldToScreen(globalThis.ShahedHunter.mapView(), LAUNCH_SITES[3].x, LAUNCH_SITES[3].z, at);
+    worldToScreen(globalThis.ShahedHunter.mapView(), place.x, place.z, at);
     return at;
-  });
+  }, [list, i]);
+  const radar = await spotOf('RADARS', 1);
+  await page.mouse.click(radar.x, radar.y);
+  await frames(2);
+  assert.equal(await page.locator('#mInfo h3').textContent(), 'South radar');
+  assert.match(await page.locator('#mInfo .mi-note').textContent(), /^Without it the air defence of its area sees you late/);
+  await shot('world-map-radar');
+  const site = await spotOf('LAUNCH_SITES', 3);
   await page.mouse.click(site.x, site.y);
   await frames(2);
   assert.equal(await page.locator('#mInfo h3').textContent(), 'Nova Kakhovka');

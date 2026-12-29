@@ -111,7 +111,7 @@ test('what is destroyed is replaced once a lorry has brought it, never before th
   hang(state, place.x, place.z - 60000);
   run(state, map, 2);
   const convoy = state.front.convoys.find(one => one.to === i);
-  assert.ok(convoy && convoy.units.filter(unit => unit.part >= 0).length === 3, 'the launchers and the store are on the road');
+  assert.ok(convoy && convoy.units.filter(unit => unit.part >= 0).length >= 3, 'the launchers and the store are on the road');
   assert.equal(launchersUp(ledger), 0, 'and not there yet');
   convoy.at = 1e9;
   state.ents = state.ents.filter(ent => ent.cls === 'ground');

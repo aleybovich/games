@@ -1,0 +1,175 @@
+// What the launch sites of the endless world hang on, on the tactical map: the radars with their areas, the ammunition
+// dumps with the roads to their sites, the convoys Control knows of; and what the panel says about each when it is
+// tapped. map-ui.js calls it and lends it its tools (`kit`); the rules and the words are the model's.
+import { GROUND, HELI, WORLD } from '../model/config.js';
+import { DUMPS, LAUNCH_SITES, RADARS } from '../model/places.js';
+import { areaM, convoyAt, dumpOf, meetConvoy, wayTo } from '../model/front-supply.js';
+import { cargoWords, convoyFacts, dumpFacts, playTime, radarFacts } from '../model/front-words.js';
+import { worldToScreen } from '../model/map-model.js';
+
+const TAU = Math.PI * 2, AREA_DASH = [2, 7], WAY_DASH = [7, 5], NO_DASH = [];
+const P = { x: 0, y: 0 }, spot = { x: 0, z: 0 };
+const BOTH_MARKS_ZOOM = 45;              // closer than this the lorries in the field are marks of their own
+
+/** The roads from the dumps to the sites, as the map's own lines are kept: one row a site. */
+const ways = LAUNCH_SITES.map((place, i) => {
+  const points = wayTo(i), xs = points.map(p => p[0]), zs = points.map(p => p[1]);
+  return [{ pts: Float32Array.from(points.flatMap(p => [p[0], p[1]])), minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) }];
+});
+const kept = { front: null, t: -1, radars: [], dumps: [] };
+/** What stands of the radars and dumps, worked out twice a second. */
+function factsNow(state) {
+  if (kept.front !== state.front || Math.abs(state.t - kept.t) > 0.5) {
+    kept.front = state.front;
+    kept.t = state.t;
+    kept.radars = RADARS.map((place, i) => radarFacts(state.front, i));
+    kept.dumps = DUMPS.map((place, i) => dumpFacts(state.front, i));
+  }
+  return kept;
+}
+
+/** Under everything: the areas and the roads. What is selected stands out, what is dead is grey. */
+export function paintSupply(ctx, v, state, kit) {
+  const { C, isSelected, strokeChunks } = kit, facts = factsNow(state);
+  RADARS.forEach((place, i) => {
+    const chosen = isSelected('radar', place.id), { up } = facts.radars[i], r = areaM(i) / v.mPerPx;
+    if (!up && !chosen) return;
+    worldToScreen(v, place.x, place.z, P);
+    ctx.beginPath();
+    ctx.arc(P.x, P.y, r, 0, TAU);
+    ctx.setLineDash(AREA_DASH);
+    ctx.lineWidth = chosen ? 1.8 : 1.1;
+    ctx.strokeStyle = up ? C.amber : C.muted;
+    ctx.globalAlpha = chosen ? 0.95 : 0.4;
+    ctx.stroke();
+    if (chosen) {
+      ctx.globalAlpha = 0.07;
+      ctx.fillStyle = up ? C.amber : C.muted;
+      ctx.fill();
+    }
+  });
+  ctx.setLineDash(WAY_DASH);
+  for (let i = 0; i < ways.length; i++) {
+    const d = dumpOf(i), chosen = isSelected('dump', DUMPS[d].id) || isSelected('site', LAUNCH_SITES[i].id), { out } = facts.dumps[d];
+    ctx.strokeStyle = out ? C.muted : C.redText;
+    ctx.lineWidth = chosen ? 2.4 : 1.4;
+    ctx.globalAlpha = chosen ? 0.95 : 0.5;
+    strokeChunks(ctx, v, ways[i]);
+  }
+  ctx.setLineDash(NO_DASH);
+  ctx.globalAlpha = 1;
+}
+function cross(ctx, r) {
+  ctx.moveTo(P.x - r, P.y - r);
+  ctx.lineTo(P.x + r, P.y + r);
+  ctx.moveTo(P.x + r, P.y - r);
+  ctx.lineTo(P.x - r, P.y + r);
+}
+/** The radars (a dish), the dumps (stacked boxes), the convoys (a lorry). */
+export function paintPosts(ctx, v, state, time, kit) {
+  const { C, isSelected, onScreen, brackets, addTaken, addLabel } = kit, facts = factsNow(state), r = v.mPerPx > 220 ? 6.5 : 8;
+  const box = (place, type, dead, draw) => {
+    worldToScreen(v, place.x, place.z, P);
+    if (!onScreen(v, P, 30)) return;
+    ctx.beginPath();
+    ctx.rect(P.x - r, P.y - r, r * 2, r * 2);
+    ctx.fillStyle = C.redFill;
+    ctx.fill();
+    ctx.strokeStyle = dead ? C.muted : C.red;
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+    ctx.beginPath();
+    if (dead) cross(ctx, r - 2.5);
+    else draw();
+    ctx.stroke();
+    addTaken(P.x, P.y, r + 3);
+    const chosen = isSelected(type, place.id);
+    if (chosen) brackets(ctx, P.x, P.y, r + 4, time);
+    addLabel(place.name, place.x, place.z, chosen ? 20 : 8, 10.5, r + 2, dead ? C.muted : C.redText, 600);
+  };
+  RADARS.forEach((place, i) => box(place, 'radar', !facts.radars[i].up, () => {
+    ctx.arc(P.x + r * 0.3, P.y - r * 0.3, r * 0.75, Math.PI * 0.42, Math.PI * 1.08);
+    ctx.moveTo(P.x - r * 0.25, P.y + r * 0.25);
+    ctx.lineTo(P.x + r * 0.35, P.y - r * 0.35);
+    ctx.moveTo(P.x - r * 0.2, P.y + r * 0.3);
+    ctx.lineTo(P.x - r * 0.2, P.y + r * 0.7);
+  }));
+  DUMPS.forEach((place, i) => box(place, 'dump', facts.dumps[i].out, () => {
+    const s = r * 0.52;
+    if (facts.dumps[i].stacks > 1) ctx.rect(P.x - s / 2, P.y - s * 1.15, s, s);
+    ctx.rect(P.x - s * 1.1, P.y, s, s);
+    ctx.rect(P.x + s * 0.1, P.y, s, s);
+  }));
+  for (const convoy of state.front.convoys) {
+    if (!isPlotted(convoy) || (v.mPerPx < BOTH_MARKS_ZOOM && convoy.units.some(unit => unit.ent))) continue;
+    convoyAt(convoy, spot);
+    worldToScreen(v, spot.x, spot.z, P);
+    if (!onScreen(v, P, 20)) continue;
+    ctx.beginPath();
+    ctx.rect(P.x - 6.5, P.y - 4.5, 8.5, 7);
+    ctx.rect(P.x + 2, P.y - 1.5, 4.5, 4);
+    ctx.fillStyle = C.redFill;
+    ctx.fill();
+    ctx.strokeStyle = C.red;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = C.red;
+    ctx.fillRect(P.x - 5, P.y + 3.5, 2.6, 2.6);
+    ctx.fillRect(P.x + 2.6, P.y + 3.5, 2.6, 2.6);
+    addTaken(P.x, P.y, 8);
+    const chosen = isSelected('convoy', convoy.id);
+    if (chosen) brackets(ctx, P.x, P.y, 10, time);
+  }
+}
+const isPlotted = convoy => convoy.known && !convoy.there;
+
+/** What of it a tap can land on, added to `items` as map-ui.js: pick has them. */
+export function postItems(state, items) {
+  for (const place of RADARS) items.push({ type: 'radar', id: place.id, x: place.x, z: place.z, name: place.name, bias: 5 });
+  for (const place of DUMPS) items.push({ type: 'dump', id: place.id, x: place.x, z: place.z, name: place.name, bias: 5 });
+  for (const convoy of state.front.convoys) {
+    if (!isPlotted(convoy)) continue;
+    convoyAt(convoy, spot);
+    items.push({ type: 'convoy', id: convoy.id, x: spot.x, z: spot.z, name: 'Convoy to ' + LAUNCH_SITES[convoy.to].name, bias: 7 });
+  }
+}
+/** The thing a selection of these types points at as it is now: { x, z, ... }, or null when it is gone. */
+export function postOf(state, sel) {
+  if (sel.type === 'radar') return RADARS.find(place => place.id === sel.id) || null;
+  if (sel.type === 'dump') return DUMPS.find(place => place.id === sel.id) || null;
+  const convoy = state && state.front ? state.front.convoys.find(one => one.id === sel.id) : null;
+  return convoy && isPlotted(convoy) ? { ...convoyAt(convoy, spot), convoy } : null;
+}
+/** Where to fly for a convoy: to where it will be when the helicopter gets there. */
+export function convoyPoint(state, thing) {
+  return meetConvoy(thing.convoy, state.heli, Math.max(HELI.CRUISE_SPEED_MS, state.heli.speed), { x: 0, z: 0, deck: 0 });
+}
+export const POST_ROWS = {
+  radar: [['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
+  dump: [['stacks', 'Stacks'], ['feeds', 'Feeds'], ['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
+  convoy: [['load', 'On board'], ['lorries', 'Lorries'], ['arrives', 'Arrives in'], ['dist', 'Distance']],
+};
+const guardWords = guards => (guards.length ? guards.map(kind => GROUND[kind].name).join(', ') : 'None seen yet');
+/** Fills the panel's rows for one of them; put(key, text) and flag(bad) are map-ui.js's. Returns the note under them. */
+export function describePost(state, sel, thing, put, flag) {
+  const { front } = state;
+  if (sel.type === 'convoy') {
+    const facts = convoyFacts(thing.convoy);
+    put('eyebrow', 'Convoy');
+    flag(true);
+    put('load', cargoWords(facts.cargo));
+    put('lorries', String(facts.cargo.lorries));
+    put('arrives', playTime(facts.time * WORLD.CLOCK / 3600));
+    return facts.note;
+  }
+  const isRadar = sel.type === 'radar', facts = isRadar ? radarFacts(front, RADARS.indexOf(thing)) : dumpFacts(front, DUMPS.indexOf(thing)), dead = isRadar ? !facts.up : facts.out;
+  put('eyebrow', (isRadar ? 'Radar' : 'Ammunition dump') + (dead ? ' · destroyed' : ''));
+  flag(!dead);
+  put('guards', guardWords(facts.guards));
+  put('behind', `${thing.km} km`);
+  if (!isRadar) {
+    put('stacks', `${facts.stacks} of ${facts.stacksAll}`);
+    put('feeds', facts.feeds);
+  }
+  return facts.note;
+}

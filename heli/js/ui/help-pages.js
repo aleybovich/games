@@ -82,7 +82,7 @@ export function helpFacts() {
     floor: metres(HELI.SAFE_FLOOR_M),
     truckWait: refuelWait(),
     landReach: metres(AUTOLAND.RANGE_M), rearm: nearest(BASE.REARM_S, 5) + ' seconds',
-    newLauncher: playTime(WORLD.LAUNCHER_H), newHelicopter: playTime(WORLD.SPARE_H), repair: playTime(WORLD.REPAIR_H), slowRepair: playTime(WORLD.REPAIR_NO_BRIDGE_H),
+    newLauncher: playTime(WORLD.LAUNCHER_H), newDump: playTime(WORLD.DUMP_H), newHelicopter: playTime(WORLD.SPARE_H), repair: playTime(WORLD.REPAIR_H), slowRepair: playTime(WORLD.REPAIR_NO_BRIDGE_H),
     spares: count(WORLD.SPARES), worldDay: count(Math.round(24 / WORLD.CLOCK)) + ' hours', supply: playTime(WORLD.SUPPLY_H),
     rewind: REWIND.SECONDS + ' seconds', rewindS: REWIND.SECONDS + ' s',
     crownCrash: nearest(SOLID.CROWN_CRASH_MS * 3.6, 5) + ' km/h',
@@ -420,8 +420,12 @@ function frontPage(touch) {
       {
         sections: [
           ['What to do now', 'The line of words at the top always says it: who is on the way to what, or, when it is quiet, which launch site is nearest.'],
-          ['Launch sites', `They are the red squares on the map. ${tap} one to see what is left of it. Each has launchers and a drone store, and a few guards who shoot back. With its launchers gone nothing takes off there; a new one comes in {newLauncher} of play. With the store gone it gets no more drones. The fewer sites work, the fewer drones come.`],
-          ['Going there', `On the map pick the site and [Fly there]. The autopilot gives you the controls before the front, and before the reach of air defence it knows of. From there stay low. Not every guard is on the map: a small one shows only when it is seen.`],
+          ['Launch sites', `They are the red squares on the map. ${tap} one to see what is left of it. Each has launchers and a drone store, and a few guards who shoot back. With its launchers gone nothing takes off there until a lorry brings a new one, in {newLauncher} of play or more. The fewer sites work, the fewer drones come.`],
+          ['Convoys', `Drones and new launchers come to the sites by road. Control marks the convoys it knows of with a small red lorry on the map. ${tap} one to see what is on board and where it goes. Stop it, and that site stays short.`],
+          ['Ammunition dumps', 'The lorries drive from three dumps. The dashed roads on the map show which sites a dump feeds. Destroy both of its stacks and those sites run dry, one after the other. It takes {newDump} of play until a dump is filled again. Dumps lie deeper and are guarded well.'],
+          ['Radars', 'Each of three radars watches over an area, the dotted circle. While it stands, the big air defence there knows where you are from far away. Destroy it, and the rings on the map shrink: they see you late. The drones from there then fly high, where they are easier to stop.'],
+          ['A good order', 'First the radar, which has only small guards. Then the dump behind it, or its big air defence. Then the launch sites, which get nothing new.'],
+          ['Going there', `On the map pick the site and [Fly there]. The autopilot gives you the controls before the front, and before the reach of air defence it knows of. From there stay low: down at the treetops the big radars do not see you. Not every guard is on the map: a small one shows only when it is seen.`],
           ['Bases', 'Three new ones stand along the Dnipro, minutes from the front: Chornobaivka, Tiahynka and Beryslav. Land on any base to rearm, refuel and repair.'],
           ['Our side', 'What is hit is repaired: one hit in {repair}, or {slowRepair} when the bridge is gone. Ports bring missiles for the store. Power plants keep the radar seeing far. Nothing that is lost there ends the game.'],
           ['Two', 'While [Two] is set to hunt it guards the coast by itself, also while you are away. It cannot stop everything.'],

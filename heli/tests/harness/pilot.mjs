@@ -69,7 +69,7 @@ function holdHeight(input, heli, wantY) {
 }
 /** What a pilot flying low flies over: the ground, or the top of a wood, here and for the next few seconds. */
 const seen = [];
-function lowOver(state, map, heli) {
+export function lowOver(state, map, heli) {
   const world = worldOf(map);
   let over = -Infinity;
   for (let k = 0; k <= 4; k++) {
@@ -119,7 +119,7 @@ function attack(pilot, state, map, input, quarry) {
     return;
   }
   if (heli.targetId !== quarry.id) return;
-  if (heli.lock >= 1 && heli.missileCd <= 0 && wantsMissile(state, quarry, range)) input.cmd.push('missile');
+  if (heli.lock >= 1 && heli.missileCd <= 0 && wantsMissile(pilot, state, quarry, range)) input.cmd.push('missile');
   input.fireGun = range < GUN.RANGE_M * 0.8 && !heli.gunJam && Math.abs(heli.turretYaw) < 1;
   if (!air && heli.rockets > 0 && range < 2200) {
     const mark = rocketImpactPoint(state, map);
@@ -128,11 +128,11 @@ function attack(pilot, state, map, input, quarry) {
   }
 }
 /** One missile a target at a time; the Shturms are kept for what can shoot back while any of that is about. */
-function wantsMissile(state, quarry, range) {
+function wantsMissile(pilot, state, quarry, range) {
   if (state.shots.some(shot => shot.owner === -1 && shot.target === quarry.id && shot.kind !== 's8')) return false;
   if (quarry.cls === 'air') return range > 900 || quarry.kind === 'geran3' || quarry.kind === 'ka52';
   if (ARMOUR.includes(quarry.kind)) return true;
-  return !state.ents.some(ent => ent.alive && isArmour(state, ent)) && range > 1500;
+  return !state.ents.some(ent => ent.alive && isArmour(state, ent) && (!pilot.only || !state.front || pilot.only(ent))) && range > 1500;
 }
 /** What a pilot does when the crew calls an obstacle (heli.obstacle): up, and no faster. The auto-land looks after itself. */
 function heedObstacle(heli, input) {
