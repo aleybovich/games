@@ -224,15 +224,19 @@ export function createCropScenery({ scene, map, planter, makePool, acquire, send
   // (one mesh a kind; wheat's is never filled)
   const ring = makeRing(scene, { geometries: [beet, sunflower, corn, beet, poppy, cornflower, daisy].map(build => floraGeometry(build, { which: 'body' })), material: whole, capacity: RING_MOST, reachM: wholeM + 1.5 * RING_STEP_M, stepM: RING_STEP_M, fill: fillWhole });
 
+  let waveRun = 0, waveT = env.time;
   /** Every frame: the eye, how high over the ground it is, and the layer's tiles. Returns how far plants are drawn now, metres. */
   function update(x, z, ground, highM, layerTiles) {
     tiles = layerTiles;
     scale = on ? Math.max(0, Math.min(1, (HIGH_EYE_M - highM) / (HIGH_EYE_M - LOW_EYE_M))) : 0;
     const reach = rangeM * scale;
     const toward = (env.mood.windFrom + 180) * Math.PI / 180, wx = Math.sin(toward), wz = -Math.cos(toward), wind = env.mood.wind;
+    // (added up, not worked out from the time: the wind may change)
+    waveRun = (waveRun + Math.max(0, env.time - waveT) * wind * WAVE_RAD_S) % (2 * Math.PI);
+    waveT = env.time;
     for (let i = 0; i < materials.length; i++) {
       materials[i].uniforms.uThin.value.set(x, z, reach * DENSE_TO, Math.max(0.01, reach));
-      materials[i].uniforms.uWind.value.set(wx, wz, (env.time * wind * WAVE_RAD_S) % (2 * Math.PI), Math.min(BEND_MOST, wind * BEND_PER_MS));
+      materials[i].uniforms.uWind.value.set(wx, wz, waveRun, Math.min(BEND_MOST, wind * BEND_PER_MS));
     }
     stats.plants = 0; stats.triangles = 0;
     for (const tile of tiles.values()) {

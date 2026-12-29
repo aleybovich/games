@@ -349,7 +349,7 @@ export const WING = {
   LEAD: 2,                       // it stops hunting this many kills ahead of the player
   LOOK_S: 1.5, FLOOR_EVERY_S: 0.5, FLOOR_M: 95, CLEAR_M: 40, OVER_M: 25,
   TURN_RAD_S: 0.42, SLOWEST_MS: 12, HOLD_M: 420, HOLD_MS: 32, ASIDE_M: 130, BEHIND_M: 40, PLAYER_UP_M: 15,
-  PAD_M: 14, PAD_CLEAR_M: 900,
+  PAD_M: 14, PAD_CLEAR_M: 900, CLEAR_UP_M: 80,
 };
 /** Who may talk when (model/chatter.js): the quiet a line needs before it, and how long it waits for that. */
 export const TALK = { HELLO_S: 9, GAP_S: 5, STALE_S: 9, IDLE_S: 32, SIGHT_SHARE: 0.9, AT_POST_M: 4000, BESIDE_M: 600 };
@@ -466,7 +466,7 @@ export const WORLD = {
   FIRST_RAID_S: 20,
   GAP_S: 460, GAP_LESS_S: 36,    // between raids: so long with every site out, and so much less for each that stands
   GAP_VARY: 0.25, QUIET_S: 60,   // with the sky empty and the player up on our side, the next one is this near
-  RESPITE_S: 150,                // and none at all for so long after a site was put out of action
+  RESPITE_S: 300,                // and none at all for so long after a site was put out of action
   SIZE: 1.2, SIZE_MORE: 0.42, SIZE_VARY: 1.6, RAMP_S: 1200,       // drones in one: so many, more for each site standing; small at first
   AIR_LEAST: 2, AIR_MORE: 1.6,   // with so many in the air, and so many more for each site standing, no raid starts
   LAUNCH_EVERY_S: 9, LAUNCH_UP_M: 12, LAUNCH_MS: 26,

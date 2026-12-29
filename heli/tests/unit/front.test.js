@@ -206,7 +206,7 @@ test('a save of another version falls back to the ledger and a base; rubbish is 
   state.front.sites[2].units[0].back = 5;
   state.assets[0].hp = 1;
   state.front.spares = 1;
-  for (const spoil of [saved => { saved.v = 99; }, saved => { delete saved.state.heli.fuelL; }, saved => { saved.state.heli.x = null; }, saved => { delete saved.state; }, saved => { saved.state.bases.pop(); }, saved => { saved.state.front.sites.pop(); saved.kept.front.sites.pop(); }]) {
+  for (const spoil of [saved => { saved.v = 99; }, saved => { delete saved.state.heli.fuelL; }, saved => { saved.state.heli.x = null; }, saved => { delete saved.state; }, saved => { delete saved.state.mission.objectives; }, saved => { saved.state.groups = null; }, saved => { saved.state.front.sky = null; }, saved => { saved.kept.baseId = 'farp-gone'; delete saved.state; }, saved => { saved.state.bases.pop(); }, saved => { saved.state.front.sites.pop(); saved.kept.front.sites.pop(); }]) {
     const saved = JSON.parse(packWorld(state));
     spoil(saved);
     storage.setItem(WORLD_KEY, JSON.stringify(saved));
@@ -270,4 +270,19 @@ test('twelve hours of it: nothing grows, no step gets dearer, there are never si
   assert.ok(state.groups.length < 12 && state.front.raids.length < 5);
   assert.ok(state.assets.some(asset => asset.hp > 0), 'our side is not all gone');
   assert.ok(ASSETS.length === state.assets.length && Object.keys(AIR).length > 0);
+});
+test('Two makes room on the pad where the new helicopter is put, and the guns round a port do not hurt the pilot', () => {
+  const state = begin(), base = nearestBase(state, state.heli.x, state.heli.z);
+  run(state, map, 5);
+  Object.assign(state.wing, { mode: 'pad', baseId: base.id, x: base.x, y: base.y + 2, z: base.z, busyT: 0 });
+  Object.assign(state.heli, { alive: false });
+  state.groups.push({ id: 900, goal: 'x', size: 1, alive: 0, leaked: 0, called: false, cleared: false, quiet: false, more: true });
+  state.front.spares = 0;
+  newHelicopter(state, map);
+  assert.ok(state.groups.every(group => !group.more));
+  assert.equal(ofType(state.events, 'radio').length, 1, 'one word on it, not two that disagree');
+  for (let i = 0; i < 60; i++) {
+    run(state, map, 1);
+    assert.ok(Math.hypot(state.wing.x - state.heli.x, state.wing.y - state.heli.y, state.wing.z - state.heli.z) > 20);
+  }
 });

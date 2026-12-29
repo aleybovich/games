@@ -1,10 +1,10 @@
 // Keeping the endless world between visits. Two things are saved together: the whole state, to go on from the very
 // moment, and what lasts of it (the ledger, the places, the store, the hour), which is enough to go on from a base when
 // the state is from a version of the game that had it otherwise. Pure: the storage is passed in.
-import { WORLD } from './config.js';
+import { STEP_S, WORLD } from './config.js';
 import { ASSETS, BASES, LAUNCH_SITES } from './places.js';
 import { newHeli, newState } from './state.js';
-import { createSim } from './sim.js';
+import { createSim, stepSim } from './sim.js';
 import { nearestBase } from './flight.js';
 import { newHelicopter } from './front.js';
 
@@ -52,12 +52,19 @@ function flies(saved) {
   return Array.isArray(sites) && sites.length === LAUNCH_SITES.length && LAUNCH_SITES.every((place, i) => sites[i].id === place.id && sites[i].units.length === place.units.length)
     && Array.isArray(state.ents) && state.ents.every(ent => Number.isFinite(ent.x + ent.y + ent.z));
 }
+/** Flies a copy on for a little over a second: what is missing deeper down throws here, not in the pilot's hands. */
+function tried(map, state) {
+  const copy = JSON.parse(JSON.stringify(state)), input = { sx: 0, sy: 0, lift: 0, fireGun: false, cmd: [] };
+  for (let i = 0; i < 70; i++) stepSim(copy, map, input, STEP_S);
+  return Number.isFinite(copy.heli.x + copy.heli.y + copy.heli.z);
+}
 /** The state to go on with, from what readWorld gave. options: as createSim's. A helicopter that was lost is replaced. */
 export function resumeWorld(map, saved, options = {}) {
   let state = null;
-  try { state = flies(saved) ? saved.state : null; } catch (error) { state = null; }
+  try { state = flies(saved) && tried(map, saved.state) ? saved.state : null; } catch (error) { state = null; }
   if (!state) {
-    state = createSim(map, 'world', { ...options, kept: saved.kept });
+    const kept = BASES.some(base => base.id === saved.kept.baseId) ? saved.kept : { ...saved.kept, baseId: WORLD.FIRST_BASE };
+    state = createSim(map, 'world', { ...options, kept });
     Object.assign(state.kills, saved.kept.kills);
     state.score = Number(saved.kept.score) || 0;
     return state;

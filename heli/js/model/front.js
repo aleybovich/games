@@ -9,7 +9,7 @@
 //   ports     each two standing bring an R-60 for the store every few hours
 //   power     each one standing keeps its city lit, and Control's radar seeing far
 //   bridge    while it stands the repair crews are three times as fast
-import { AIR, FLIGHT, GROUND, HELI, LOAD, WORLD } from './config.js';
+import { AIR, FLIGHT, GROUND, HELI, LOAD, WING, WORLD } from './config.js';
 import { ENTRIES, LAUNCH_SITES } from './places.js';
 import { newHeli } from './state.js';
 import { baseById, nearestBase } from './flight.js';
@@ -402,6 +402,7 @@ function passHours(state, map, hours) {
   const front = state.front, steps = Math.ceil(hours / 0.25);
   state.ents = state.ents.filter(ent => ent.cls !== 'air');
   front.raids = [];
+  for (const group of state.groups) group.more = false;
   for (let i = 0; i < steps; i++) {
     front.hours += hours / steps;
     for (let k = 0; k < front.sites.length; k++) tickSite(state, map, k, hours / steps);
@@ -425,8 +426,15 @@ export function newHelicopter(state, map) {
   if (front.spares <= 0) {
     if (!front.spareAt) front.spareAt = front.hours + WORLD.SPARE_H;
     passHours(state, map, hoursToSpare(front) + 0.01);
+    state.events.length = 0;                   // (what was said in those hours nobody heard)
     radio(state, 'Control: we had to wait for a helicopter. This is the only one, take care of it.');
   } else radio(state, 'Control: you have a new helicopter at ' + base.name + '. ' + LEFT[Math.min(LEFT.length - 1, front.spares - 1)]);
+  // Two may be on that very pad, or coming in to it: it makes room
+  const { wing } = state;
+  if (wing && (wing.mode === 'pad' || wing.mode === 'home') && away(wing, base) < WING.PAD_CLEAR_M) {
+    Object.assign(wing, { mode: 'cover', busyT: 0 });
+    wing.y = Math.max(wing.y, base.y + WING.CLEAR_UP_M);
+  }
   front.spares -= 1;
   if (!front.spareAt) front.spareAt = front.hours + WORLD.SPARE_H;
   heli.aam = Math.min(LOAD.AAM, state.store);

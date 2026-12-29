@@ -69,8 +69,14 @@ function readyNight() {
 /* ---------- the endless world ---------- */
 const inWorld = () => Boolean(game.sim && game.sim.front);
 /** Saves the world as it is this moment, and books what was shot down since the last time. */
+let keptSim = null, keptAt = '';
+const moment = () => game.sim.t + game.sim.front.down + game.sim.front.lost;
 function keepWorld() {
   if (!inWorld() || game.mode === 'title') return;
+  // nothing new since the last time: another tab may have flown on in the meantime, and is not to be undone
+  if (keptSim === game.sim && keptAt === moment()) return;
+  keptSim = game.sim;
+  keptAt = moment();
   sinceKept = 0;
   bookFront(game.career, game.sim.kills);
   saveCareer(storage, game.career);
@@ -90,6 +96,8 @@ function goOn() {
   if (!saved) { emit('cmd:brief', 'world'); return; }
   const { threats, fuel, aim } = game.settings;
   takeOff('world', resumeWorld(game.map, saved, { seed: (Math.random() * 1e9) | 0, threats, fuel, aim, ready: false }));
+  keptSim = game.sim;
+  keptAt = moment();
   setPaused(true);
 }
 /** After a loss: another helicopter at the nearest base, in the same world. */

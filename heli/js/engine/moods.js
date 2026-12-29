@@ -68,6 +68,10 @@ export const moodOf = id => MOODS[id] || MOODS[DEFAULT_MOOD];
 
 const BLEND_STEPS = 40, CLOSED = 0.5;           // of a mood's overcast: from there up the sky is closed (env.js: no shadows)
 const mix = (a, b, share) => a + (b - a) * share;
+const WIND_FROM = 230;
+const steadies = {};
+/** A row for a weather that turns while it is flown in: the wind never changes its side, or every wave on the sea would be somewhere else at once. */
+const steady = id => steadies[id] || (steadies[id] = { ...moodOf(id), windFrom: WIND_FROM });
 let blended = { key: '', row: null };
 /**
  * The weather on its way from one row to another, share 0..1. It moves in small steps, and gives the same object until
@@ -75,13 +79,12 @@ let blended = { key: '', row: null };
  */
 export function blendOf(from, to, share) {
   const step = Math.round(Math.min(1, Math.max(0, share)) * BLEND_STEPS);
-  if (step === 0 || from === to) return moodOf(from);
-  if (step === BLEND_STEPS) return moodOf(to);
+  if (step === 0 || from === to) return steady(from);
+  if (step === BLEND_STEPS) return steady(to);
   const key = `${from} ${to} ${step}`;
   if (blended.key === key) return blended.row;
-  const a = moodOf(from), b = moodOf(to), s = step / BLEND_STEPS, row = {};
+  const a = steady(from), b = steady(to), s = step / BLEND_STEPS, row = {};
   for (const name of Object.keys(a)) row[name] = Array.isArray(a[name]) ? a[name].map((part, i) => mix(part, b[name][i], s)) : mix(a[name], b[name], s);
-  row.windFrom = (a.windFrom + (((b.windFrom - a.windFrom + 540) % 360) - 180) * s + 360) % 360;
   // when a deck closes the sun has faded by the time it throws no more shadows, and comes back only after it opens
   if ((a.overcast < CLOSED) !== (b.overcast < CLOSED)) {
     const at = (CLOSED - a.overcast) / (b.overcast - a.overcast);

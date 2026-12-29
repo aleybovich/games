@@ -128,7 +128,7 @@ export function killEntity(state, ent, by) {
   if (ent.cls === 'air') {
     const reach = warheadReachM(ent.kind);
     explode(state, ent.x, ent.y, ent.z, reach > 0 ? reach * 0.25 : Math.max(4, spec.spanM * 1.5), 'air');
-    warheadBlast(state, ent);
+    if (by !== 'guns') warheadBlast(state, ent);
     return;
   }
   ent.speed = 0;

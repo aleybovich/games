@@ -79,8 +79,9 @@ test('what the engine makes of every weather through a whole day keeps the pictu
 test('from one weather to another there is no jump, and the sun is gone before its shadows are', () => {
   const names = Object.keys(MOODS);
   for (const from of names) for (const to of names) {
-    assert.equal(blendOf(from, to, 0), moodOf(from));
-    assert.equal(blendOf(from, to, 1), moodOf(to));
+    assert.deepEqual({ ...blendOf(from, to, 0), windFrom: 0 }, { ...moodOf(from), windFrom: 0 });
+    assert.equal(blendOf(from, to, 0).windFrom, blendOf(from, to, 1).windFrom, 'the wind keeps its side: the waves stand where they stood');
+    assert.deepEqual({ ...blendOf(from, to, 1), windFrom: 0 }, { ...moodOf(to), windFrom: 0 });
     let last = moodOf(from);
     for (let k = 1; k <= 40; k++) {
       const row = blendOf(from, to, k / 40);
