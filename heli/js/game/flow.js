@@ -340,6 +340,7 @@ function onEvent(event) {
     case 'service': if (event.done) msg('Rearmed and refuelled. Good to go', 'good'); break;
     case 'objective': if (event.done) banner('Objective complete', game.sim.mission.objectives[event.index].text); break;
     case 'landed': keepWorld(); break;
+    case 'alarm': if (event.here) endFast(); break;            // the base the player stands on is about to be hit
     case 'site': banner(event.name + ' is out', 'Nothing takes off there for a while'); break;
     case 'down':                            // the endless world goes on: rewind, or take another helicopter
       endTimer = DEBRIEF_AFTER_LOSS_S;

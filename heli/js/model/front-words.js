@@ -1,8 +1,10 @@
 // What the screens say about the endless world: the line of what goes on now, a site in a few words, and where things
 // stand. Pure: it reads the state and changes nothing.
 import { AIR, WORLD } from './config.js';
-import { ASSETS, DUMPS, LAUNCH_SITES, RADARS } from './places.js';
+import { nearestBase } from './flight.js';
+import { ASSETS, BASES, BATTERIES, DUMPS, LAUNCH_SITES, RADARS } from './places.js';
 import { away, planned, standing } from './front-units.js';
+import { gunsUp, hasBridge, isPlotted } from './front-strikes.js';
 import { arrivesIn, cargoOf, convoyAt, dumpOf, isOnRoad, launcherIn, sitesOf, stacksUp, stopIt } from './front-supply.js';
 
 const NEAR_SITE_M = 13000, NEAR_CONVOY_M = 7000;
@@ -44,6 +46,23 @@ export function dumpFacts(front, i) {
       : `Its sites get nothing now, and run dry. It is filled again in ${playTime(back)} of play.`,
   };
 }
+/** A battery of howitzers: { guns, gunsAll, guards, back, base: the name of the one it shells, note }. */
+export function batteryFacts(front, b) {
+  const place = BATTERIES[b], holder = front.batteries[b], guns = gunsUp(front, b), back = guns ? 0 : backIn(front, place, holder, 'artillery');
+  const base = BASES.find(one => one.id === place.shells).name;
+  return {
+    guns, gunsAll: planned(place, 'artillery'), guards: guardsOf(place, holder), back, base,
+    note: guns ? `It shells ${base}. Destroy every howitzer here and that is over for a long time.` : `It is silent: no shells on ${base}. New howitzers come in ${playTime(back)} of play.`,
+  };
+}
+/** What hit a closed base of ours, how long it takes and where to go instead; '' for one that is open. */
+export function shutNote(state, base) {
+  const { shut } = state.front;
+  if (!shut || shut.base !== base.id) return '';
+  const other = nearestBase(state, base.x, base.z, true);
+  return `${shut.by === 'guns' ? 'Shelled by howitzers' : 'Hit by drones'}: no fuel or weapons here until it is mended.`
+    + (hasBridge(state) ? '' : ' With the bridge down that takes longer.') + (other ? ` The nearest open one is ${other.name}.` : '');
+}
 /** What a convoy carries, in words: "8 drones and a new launcher". */
 export function cargoWords(cargo) {
   const list = [];
@@ -81,6 +100,10 @@ function postLine(state, least) {
     const range = away(place, heli), stacks = stacksUp(front, i);
     if (range < least && stacks) { least = range; line = `${place.name}: ${count(stacks, 'stack')} left`; }
   });
+  BATTERIES.forEach((place, b) => {
+    const range = away(place, heli), guns = gunsUp(front, b);
+    if (range < least && guns && isPlotted(front, b)) { least = range; line = `${place.name}: ${count(guns, 'howitzer')} left`; }
+  });
   for (const convoy of front.convoys) {
     const range = away(convoyAt(convoy, spot), heli);
     if (convoy.there || !convoy.known || range > Math.min(least, NEAR_CONVOY_M)) continue;
@@ -105,7 +128,7 @@ function raidLine(state) {
   }
   if (!way.length) return '';
   way.sort((a, b) => a.time - b.time);
-  const nameOf = id => (ASSETS.find(asset => asset.id === id) || { name: 'the coast' }).name;
+  const nameOf = id => ([...ASSETS, ...BASES].find(one => one.id === id || 'base:' + one.id === id) || { name: 'the coast' }).name;
   return `${count(way[0].n, 'drone')} on the way to ${nameOf(way[0].id)}` + (way[1] ? `, ${way[1].n} to ${nameOf(way[1].id)}` : '');
 }
 /** What goes on now, or with nothing going on where there is something to do. */
@@ -119,6 +142,7 @@ export function nowLine(state) {
   }
   const beside = postLine(state, Math.min(least, NEAR_SITE_M)), here = beside || (least < NEAR_SITE_M ? siteLine(front, near) : '');
   if (here) return here;
+  if (front.strike && front.strike.kind === 'guns') return `Howitzers are aiming at ${BASES.find(base => base.id === front.strike.base).name}`;
   const raid = raidLine(state);
   if (raid) return raid;
   if (standing < 0) return 'Quiet. Every launch site is out, but more can come from beyond the map';
@@ -140,14 +164,17 @@ export function playTime(hours) {
 export function standLines(state) {
   const { front } = state, up = front.sites.filter((site, i) => siteFacts(front, i).launchers > 0).length;
   const known = front.convoys.filter(isOnRoad).length;
+  const plotted = BATTERIES.map((place, b) => b).filter(b => isPlotted(front, b)), shut = front.shut ? state.bases.find(base => base.id === front.shut.base) : null;
   const lost = state.assets.filter(asset => asset.hp <= 0), hit = state.assets.filter(asset => asset.hp > 0 && asset.hp < asset.maxHp);
   const rows = [
     ['Launch sites working', `${up} of ${front.sites.length}`, false],
     ['Their radars standing', `${front.radars.filter((radar, i) => standing(RADARS[i], radar, 'radar')).length} of ${RADARS.length}`, false],
     ['Their dumps standing', `${front.dumps.filter((dump, i) => stacksUp(front, i)).length} of ${DUMPS.length}`, false],
     ['Convoys we know of', String(known), false],
+    ...(plotted.length ? [['Their batteries, of those we know', `${plotted.filter(b => gunsUp(front, b)).length} of ${plotted.length}`, false]] : []),
     ['Our places standing', `${state.assets.length - lost.length} of ${state.assets.length}`, lost.length > 0],
   ];
+  if (shut) rows.push(['Base closed', `${shut.name}, open in ${playTime((shut.closedUntil - state.t) * WORLD.CLOCK / 3600)}`, true]);
   if (lost.length) rows.push(['Destroyed, being rebuilt', lost.map(asset => asset.name).join(', '), true]);
   if (hit.length) rows.push(['Hit', hit.map(asset => asset.name).join(', '), false]);
   rows.push(['Helicopters in reserve', String(front.spares), front.spares === 0], ['R-60 missiles in store', String(state.store), state.store < 4]);

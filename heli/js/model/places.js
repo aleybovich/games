@@ -129,6 +129,16 @@ export const DUMPS = [
   { id: 'south-dump', name: 'South dump', km: 38, ...at(46.1838, 32.7957), feeds: ['lazurne', 'skadovsk'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['zu23', 330, -300], ['tor', -900, 700]] },
   { id: 'east-dump', name: 'East dump', km: 24, ...at(46.4610, 33.0126), feeds: ['nova-kakhovka', 'kalanchak', 'chaplynka'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['strela', 330, -300], ['tor', -900, 700]] },
 ];
+/**
+ * Howitzers that shell one of our forward bases each (model/front-strikes.js): `shells` is its id. A few kilometres
+ * behind the front, lightly guarded; nobody knows where they stand until they have fired or been seen.
+ */
+const HOWITZERS = [['artillery', -140, 0], ['artillery', 0, -30], ['artillery', 140, 10], ['manpads', -460, -330]];
+export const BATTERIES = [
+  { id: 'oleshky-guns', name: 'Oleshky battery', km: 4, ...at(46.5540, 32.6760), shells: 'farp-chornobaivka', units: HOWITZERS },
+  { id: 'krynky-guns', name: 'Krynky battery', km: 7, ...at(46.6620, 33.0440), shells: 'farp-tiahynka', units: HOWITZERS },
+  { id: 'kakhovka-guns', name: 'Kakhovka battery', km: 5, ...at(46.7680, 33.4680), shells: 'farp-beryslav', units: HOWITZERS },
+];
 
 /** Where waves enter the box: out at sea to the south-east (from Crimea) and from the east (from the Azov coast). */
 export const ENTRIES = {

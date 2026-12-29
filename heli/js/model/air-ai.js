@@ -141,7 +141,8 @@ function strikeHome(state, map, ent, spec, solid = null) {
     // (the campaign's: a base that is hit is out of use for the rest of this night and the next)
     const base = state.bases.find(one => one.id === ent.goalAsset.slice(5));
     if (base && ent.kind !== 'lancet') countLeak(state, ent);
-    if (base && base.closedUntil < 1e8 && ent.kind !== 'lancet') {
+    if (state.front) state.front.struck = ent.goalAsset.slice(5);              // (the endless world has its own rules: front-strikes.js)
+    else if (base && base.closedUntil < 1e8 && ent.kind !== 'lancet') {
       base.closedUntil = 1e9;
       state.events.push({ type: 'radio', from: 'control', urgent: true, text: 'Control: ' + base.name + ' is hit. It is closed.' });
     }

@@ -9,7 +9,7 @@ import { DUMPS, LAUNCH_SITES, RADARS } from './places.js';
 import { SUPPLY_ROADS } from './supply-roads.js';
 import { addEntity, radio } from './spawn.js';
 import { nextRandom } from './rng.js';
-import { away, entOf, isFought, note, replace, standing, takeAway, unitAt, wakeOrSleep } from './front-units.js';
+import { away, entOf, isFought, note, replace, rile, standing, takeAway, unitAt, wakeOrSleep } from './front-units.js';
 
 /** What a new world has of them. leftAt: when their units last went back to numbers. out: every stack of a dump gone. */
 export const newRadar = (place, newUnit) => ({ id: place.id, leftAt: 0, units: place.units.map(([kind]) => newUnit(kind)) });
@@ -50,14 +50,16 @@ const names = ids => {
 export const sitesOf = place => names(place.feeds || place.covers);
 /** Everything a radar warns, by name: launch sites and dumps. */
 export const areaOf = radar => [...DUMPS, ...LAUNCH_SITES].filter(place => radar.covers.includes(place.id));
-const POST_H = { radar: WORLD.RADAR_H, depot: WORLD.DUMP_H, tor: WORLD.RADAR_GUARD_H, pantsir: WORLD.RADAR_GUARD_H };
+const POST_H = { artillery: WORLD.BATTERY_H, radar: WORLD.RADAR_H, depot: WORLD.DUMP_H, tor: WORLD.RADAR_GUARD_H, pantsir: WORLD.RADAR_GUARD_H };
 export const stacksUp = (front, d) => standing(DUMPS[d], front.dumps[d], 'depot');
 
-function tickPost(state, map, place, holder, lost, back) {
+/** What a radar, a dump or a battery has lost and gets back. lost(kind), back(kind): what is said of it. */
+export function tickPost(state, map, place, holder, lost, back) {
   const { front, heli } = state;
   const gone = [];                              // (said when all of it is counted: one blast can take both stacks)
   note(state, place, holder, (k, kind) => {
     holder.units[k].back = front.hours + (POST_H[kind] || WORLD.GUARD_H);
+    rile(front, kind, place);
     if (!gone.includes(kind)) gone.push(kind);
   });
   gone.forEach(lost);
@@ -151,12 +153,14 @@ export function cargoOf(convoy) {
   }
   return cargo;
 }
+const fallen = { x: 0, z: 0, deck: 0 };
 /** A lorry burns: what was on it has to be sent again, after a while. */
 function lose(state, convoy, unit, s) {
   const { front } = state, site = front.sites[convoy.to], place = LAUNCH_SITES[convoy.to];
   unit.hp = 0;
   unit.ent = 0;
   unit.fell = s;
+  rile(front, unit.kind, convoyAt(convoy, fallen));
   // (one that has arrived may be set up already: then only the empty lorry burns)
   if (unit.part >= 0 && convoy.there && !site.units[unit.part].back) unit.part = -1;
   if (unit.part >= 0) Object.assign(site.units[unit.part], { sent: 0, back: front.hours + WORLD.AGAIN_H + travelH(convoy.to) });

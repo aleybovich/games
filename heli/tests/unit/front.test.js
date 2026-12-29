@@ -49,7 +49,7 @@ test('the three new bases stand on flat ground of ours, a few kilometres from th
 test('a site far away is numbers; near it its units stand there; away again the damage is kept', () => {
   const state = begin(), i = site('oleshky'), place = LAUNCH_SITES[i];
   run(state, map, 5);
-  assert.equal(state.ents.filter(ent => ent.cls === 'ground').length, 0);
+  assert.equal(unitsOf(state, i).length, 0);
   hang(state, place.x, place.z + 12000);
   run(state, map, 8);
   const units = unitsOf(state, i);
@@ -72,10 +72,11 @@ test('raids take off from the launchers one after another; without launchers not
   const state = begin(), i = site('oleshky'), place = LAUNCH_SITES[i];
   const said = ofType(run(state, map, WORLD.FIRST_RAID_S + 3), 'radio').filter(event => /taking off/.test(event.text));
   assert.equal(said.length, 1);
-  assert.equal(state.ents.length, 1, 'the first is up');
-  assert.ok(LAUNCH_SITES.some(one => Math.hypot(one.x - state.ents[0].x, one.z - state.ents[0].z) < 700));
+  const up = state.ents.filter(ent => ent.cls === 'air');
+  assert.equal(up.length, 1, 'the first is up');
+  assert.ok(LAUNCH_SITES.some(one => Math.hypot(one.x - up[0].x, one.z - up[0].z) < 700));
   run(state, map, 40);
-  assert.ok(state.ents.length >= 2 && state.groups.length === 1);
+  assert.ok(state.ents.filter(ent => ent.cls === 'air').length >= 2 && state.groups.length === 1);
   hang(state, place.x, place.z + 12000);
   run(state, map, 8);
   const events = [];

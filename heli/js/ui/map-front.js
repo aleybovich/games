@@ -2,9 +2,10 @@
 // dumps with the roads to their sites, the convoys Control knows of; and what the panel says about each when it is
 // tapped. map-ui.js calls it and lends it its tools (`kit`); the rules and the words are the model's.
 import { GROUND, HELI, WORLD } from '../model/config.js';
-import { DUMPS, LAUNCH_SITES, RADARS } from '../model/places.js';
+import { BASES, BATTERIES, DUMPS, LAUNCH_SITES, RADARS } from '../model/places.js';
+import { gunsUp, isPlotted } from '../model/front-strikes.js';
 import { areaOf, convoyAt, dumpOf, isOnRoad, meetConvoy, wayTo } from '../model/front-supply.js';
-import { cargoWords, convoyFacts, dumpFacts, playTime, radarFacts } from '../model/front-words.js';
+import { batteryFacts, cargoWords, convoyFacts, dumpFacts, playTime, radarFacts } from '../model/front-words.js';
 import { worldToScreen } from '../model/map-model.js';
 
 const TAU = Math.PI * 2, AREA_DASH = [2, 7], WAY_DASH = [7, 5], NO_DASH = [];
@@ -48,6 +49,20 @@ export function paintSupply(ctx, v, state, kit) {
       ctx.globalAlpha = 0.95;
       ctx.stroke();
     }
+  });
+  // a battery's line runs to the base it shells
+  BATTERIES.forEach((place, b) => {
+    if (!isPlotted(state.front, b) || (!isSelected('guns', place.id) && !isSelected('base', place.shells))) return;
+    const base = BASES.find(one => one.id === place.shells);
+    ctx.beginPath();
+    worldToScreen(v, place.x, place.z, P);
+    ctx.moveTo(P.x, P.y);
+    worldToScreen(v, base.x, base.z, P);
+    ctx.lineTo(P.x, P.y);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = gunsUp(state.front, b) ? C.red : C.muted;
+    ctx.globalAlpha = 0.95;
+    ctx.stroke();
   });
   ctx.setLineDash(WAY_DASH);
   for (let i = 0; i < ways.length; i++) {
@@ -101,6 +116,14 @@ export function paintPosts(ctx, v, state, time, kit) {
     ctx.rect(P.x - s * 1.1, P.y, s, s);
     ctx.rect(P.x + s * 0.1, P.y, s, s);
   }));
+  BATTERIES.forEach((place, b) => {
+    if (isPlotted(state.front, b)) box(place, 'guns', !gunsUp(state.front, b), () => {
+      ctx.moveTo(P.x - r * 0.65, P.y + r * 0.35);
+      ctx.lineTo(P.x + r * 0.7, P.y - r * 0.6);
+      ctx.moveTo(P.x + r * 0.1, P.y + r * 0.35);
+      ctx.arc(P.x - r * 0.2, P.y + r * 0.35, r * 0.3, 0, TAU);
+    });
+  });
   for (const convoy of state.front.convoys) {
     if (!isOnRoad(convoy) || (v.mPerPx < BOTH_MARKS_ZOOM && convoy.units.some(unit => unit.ent))) continue;
     convoyAt(convoy, spot);
@@ -127,6 +150,7 @@ export function paintPosts(ctx, v, state, time, kit) {
 export function postItems(state, items) {
   for (const place of RADARS) items.push({ type: 'radar', id: place.id, x: place.x, z: place.z, name: place.name, bias: 5 });
   for (const place of DUMPS) items.push({ type: 'dump', id: place.id, x: place.x, z: place.z, name: place.name, bias: 5 });
+  BATTERIES.forEach((place, b) => { if (isPlotted(state.front, b)) items.push({ type: 'guns', id: place.id, x: place.x, z: place.z, name: place.name, bias: 5 }); });
   for (const convoy of state.front.convoys) {
     if (!isOnRoad(convoy)) continue;
     convoyAt(convoy, spot);
@@ -137,6 +161,7 @@ export function postItems(state, items) {
 export function postOf(state, sel) {
   if (sel.type === 'radar') return RADARS.find(place => place.id === sel.id) || null;
   if (sel.type === 'dump') return DUMPS.find(place => place.id === sel.id) || null;
+  if (sel.type === 'guns') return BATTERIES.find(place => place.id === sel.id) || null;
   const convoy = state && state.front ? state.front.convoys.find(one => one.id === sel.id) : null;
   return convoy && isOnRoad(convoy) ? { ...convoyAt(convoy, spot), convoy } : null;
 }
@@ -147,6 +172,7 @@ export function convoyPoint(state, thing) {
 export const POST_ROWS = {
   radar: [['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
   dump: [['stacks', 'Stacks'], ['feeds', 'Feeds'], ['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
+  guns: [['stands', 'Howitzers'], ['shells', 'Shells'], ['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
   convoy: [['load', 'On board'], ['lorries', 'Lorries'], ['arrives', 'Arrives in'], ['dist', 'Distance']],
 };
 const guardWords = guards => (guards.length ? guards.map(kind => GROUND[kind].name).join(', ') : 'None seen yet');
@@ -160,6 +186,16 @@ export function describePost(state, sel, thing, put, flag) {
     put('load', cargoWords(facts.cargo));
     put('lorries', String(facts.cargo.lorries));
     put('arrives', playTime(facts.time * WORLD.CLOCK / 3600));
+    return facts.note;
+  }
+  if (sel.type === 'guns') {
+    const facts = batteryFacts(front, BATTERIES.indexOf(thing));
+    put('eyebrow', 'Howitzers' + (facts.guns ? '' : ' · destroyed'));
+    flag(facts.guns > 0);
+    put('stands', `${facts.guns} of ${facts.gunsAll}`);
+    put('shells', facts.base);
+    put('guards', guardWords(facts.guards));
+    put('behind', `${thing.km} km`);
     return facts.note;
   }
   const isRadar = sel.type === 'radar', facts = isRadar ? radarFacts(front, RADARS.indexOf(thing)) : dumpFacts(front, DUMPS.indexOf(thing)), dead = isRadar ? !facts.up : facts.out;

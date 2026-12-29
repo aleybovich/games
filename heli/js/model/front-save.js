@@ -6,12 +6,13 @@ import { ASSETS, BASES, LAUNCH_SITES } from './places.js';
 import { newHeli, newState } from './state.js';
 import { createSim, stepSim } from './sim.js';
 import { nearestBase } from './flight.js';
-import { newHelicopter, newLedger } from './front.js';
+import { LEDGER_VERSION, newHelicopter, newLedger } from './front.js';
+import { newStrikes } from './front-strikes.js';
 import { POSTS, holderAt } from './front-units.js';
 
 export const WORLD_KEY = 'shahedhunter.world.v1';
 /** Goes up by one whenever something in the state changes its meaning; what is missing from it is noticed anyway. */
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 
 /** The world as text. */
 export function packWorld(state) {
@@ -41,12 +42,15 @@ export function readWorld(storage) {
   } catch (error) { return null; }
 }
 
-/** A state from before there were radars, dumps and convoys (version 1) gets them, whole and as new, and flies on. */
+/** A state from an earlier version gets what there is now and was not then, whole and as new, and flies on. */
 function upgrade(saved) {
   const front = saved.state && saved.state.front;
-  if (saved.v !== 1 || !front || !Array.isArray(front.sites)) return;
-  const fresh = newLedger();
-  front.v = fresh.v;
+  if (!front || !Array.isArray(front.sites)) return;
+  if (saved.v === 1) fromFirst(saved, front, newLedger());
+  if (saved.v === 2) fromSecond(saved, front, newLedger());
+}
+/** Version 1 had no radars, dumps and convoys. */
+function fromFirst(saved, front, fresh) {
   for (const key of ['radars', 'dumps', 'convoys', 'convoysMade', 'calmT']) front[key] = fresh[key];
   front.sites.forEach((site, i) => {
     site.nextAt = 0;
@@ -54,7 +58,13 @@ function upgrade(saved) {
     site.units.forEach(unit => { unit.sent = 0; });
     if (fresh.sites[i]) site.units.push(...fresh.sites[i].units.slice(site.units.length));
   });
-  saved.v = STATE_VERSION;
+  saved.v = 2;
+}
+/** Version 2: nobody hit back. */
+function fromSecond(saved, front, fresh) {
+  for (const key of Object.keys(newStrikes())) front[key] = fresh[key];
+  front.v = LEDGER_VERSION;
+  saved.v = 3;
 }
 const sameKeys = (thing, fresh) => Boolean(thing) && typeof thing === 'object' && Object.keys(fresh).every(key => thing[key] !== undefined);
 const sameSpots = (list, places) => Array.isArray(list) && list.length === places.length && places.every((place, i) => list[i].id === place.id && Math.hypot(list[i].x - place.x, list[i].z - place.z) < 1);
@@ -65,7 +75,7 @@ function flies(saved) {
   if (saved.v !== STATE_VERSION || !sameKeys(state, newState()) || !sameKeys(state.heli, newHeli()) || !sound(state, newState()) || !sound(state.heli, newHeli())) return false;
   if (!sameSpots(state.bases, BASES) || !sameSpots(state.assets, ASSETS) || !state.mission || state.mission.id !== 'world' || !state.front) return false;
   const { front } = state;
-  return sameKeys(front, newLedger()) && front.sites.length + front.radars.length + front.dumps.length === POSTS.length
+  return sameKeys(front, newLedger()) && front.sites.length + front.radars.length + front.dumps.length + front.batteries.length === POSTS.length
     && POSTS.every((place, i) => { const holder = holderAt(front, i); return holder.id === place.id && holder.units.length === place.units.length; })
     && Array.isArray(state.ents) && state.ents.every(ent => Number.isFinite(ent.x + ent.y + ent.z));
 }

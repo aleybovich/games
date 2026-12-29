@@ -498,6 +498,16 @@ export const WORLD = {
   VECTOR_EVERY_S: 120,
   RUINS_H: 10,                   // burnt-out houses are built up again after this long
   SKY_H: [3, 6], BLEND_H: 0.6,   // the weather holds this long, and takes this long to turn
+  // they hit back (model/front-strikes.js). Anger: what each loss of theirs adds, and in how many hours two thirds of it are forgotten
+  ANGER: { launcher: 1, depot: 1, radar: 2, tor: 2, pantsir: 2, artillery: 0.7, strela: 0.5, truck: 0.25, btr: 0.25, manpads: 0.25, zu23: 0.25 },
+  ANGER_H: 8, ANGER_FULL: 4,
+  STRIKE_S: 2100, STRIKE_SLOW: 0.15,     // seconds until they go for a forward base while they are angry; the clock of it runs this slowly when they are not
+  STRIKE_GUNS: 0.6,              // share of those that are howitzers, while a battery stands; the rest are drones
+  STRIKE_DRONES: 4,
+  SHELL_WARN_S: 75, SHELLS: 9, SHELL_EVERY_S: 3, SHELL_SPREAD_M: 110, SHELL_BLAST_M: 45, SHELL_DAMAGE: 24, SHELL_AGL_M: 35, SHELL_SEEN_M: 25000,
+  LIFT_OFF_M: 4200,              // a drone this near the base the player stands on is a reason to lift off now
+  SHUT_H: 2.7, SHUT_NO_BRIDGE: 1.5,      // a base that was hit is closed for so long, and so many times longer without the bridge
+  BATTERY_H: 24,
   // the autopilot
   FRONT_AHEAD_M: 3000,           // it hands over with the front this near ahead
   SAVE_EVERY_S: 20,

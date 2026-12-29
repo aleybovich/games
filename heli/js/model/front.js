@@ -4,26 +4,27 @@
 // All of it that lasts is the ledger, state.front: a few numbers for each site. A site has units (state.ents) only
 // while the helicopter is near; what happens to them is written back every second, so nothing is lost when the site
 // goes back to numbers (front-units.js). What the sites hang on, the radars, the dumps and the lorries that bring
-// everything, has rules of its own: front-supply.js. Two clocks: state.t is seconds of play, front.hours the hours of this world (WORLD.CLOCK
-// times as fast), by which things are replaced and mended.
+// everything, has rules of its own: front-supply.js; how they hit back, front-strikes.js. Two clocks: state.t is
+// seconds of play, front.hours the hours of this world (WORLD.CLOCK times as fast), by which things are replaced and mended.
 //
 //   ports     each two standing bring an R-60 for the store every few hours
 //   power     each one standing keeps its city lit, and Control's radar seeing far
 //   bridge    while it stands the repair crews are three times as fast
 import { AIR, FLIGHT, GROUND, HELI, LOAD, WING, WORLD } from './config.js';
-import { DUMPS, ENTRIES, LAUNCH_SITES, RADARS } from './places.js';
+import { BASES, DUMPS, ENTRIES, LAUNCH_SITES, RADARS } from './places.js';
 import { newHeli } from './state.js';
 import { baseById, nearestBase } from './flight.js';
 import { outOfReach } from './tanker.js';
 import { killEntity } from './weapons.js';
 import { nextRandom } from './rng.js';
 import { addGroup, between, goalPoint, headingTo, oneOf, radio, spawnAir, spawnWave } from './spawn.js';
-import { away, hasRadar, newUnit, note, replace, standing, planned, unitAt, wakeOrSleep } from './front-units.js';
+import { away, hasRadar, newUnit, note, replace, rile, standing, planned, unitAt, wakeOrSleep } from './front-units.js';
 import { driveConvoys, newDump, newRadar, passConvoys, roomAt, tickConvoys, tickPosts } from './front-supply.js';
+import { mendBase, newStrikes, passStrikes, tickStrikes } from './front-strikes.js';
 import { nowLine } from './front-words.js';
 
 const KM = 1000;
-export const LEDGER_VERSION = 2;
+export const LEDGER_VERSION = 3;
 const REPLACED_H = { launcher: WORLD.LAUNCHER_H, depot: WORLD.STORE_H, tor: WORLD.RADAR_GUARD_H, pantsir: WORLD.RADAR_GUARD_H };
 const isRaider = ent => ent.cls === 'air' && !AIR[ent.kind].gunship;
 
@@ -42,6 +43,7 @@ const newSite = place => ({ id: place.id, drones: planned(place, 'launcher') * W
  *   raidT      state.t of the next raid. calmT: none before this (a site was just put out of action). raids: those still taking off: { site, goal, kinds, nextT, alt, aside, group, up }
  *   spares     helicopters left; spareAt, supplyAt, repairAt: the hours of the next delivery and repair
  *   sky        the weather: { from, to, at (the hour it began to turn), until }
+ *   batteries, anger, strike, shut ...: front-strikes.js
  *   lost       helicopters lost. outs: times a site was put out of action. down: why the present one is lost, or ''
  */
 export function newLedger() {
@@ -50,7 +52,7 @@ export function newLedger() {
     radars: RADARS.map(place => newRadar(place, newUnit)), dumps: DUMPS.map(place => newDump(place, newUnit)), convoys: [], convoysMade: 0,
     raidT: WORLD.FIRST_RAID_S, calmT: 0, raids: [],
     spares: WORLD.SPARES, spareAt: 0, supplyAt: WORLD.SUPPLY_H, repairAt: 0, sky: { from: 'fair', to: 'fair', at: 0, until: WORLD.SKY_H[0] },
-    lost: 0, outs: 0, down: '',
+    ...newStrikes(), lost: 0, outs: 0, down: '',
   };
 }
 const placeOf = site => LAUNCH_SITES.find(place => place.id === site.id);
@@ -65,7 +67,7 @@ export const sitesAtWork = front => front.sites.reduce((sum, site) => sum + (sit
 export function mendLedger(saved) {
   const front = newLedger(), number = (value, fallback) => (Number.isFinite(value) ? value : fallback);
   if (!saved || typeof saved !== 'object') return front;
-  for (const key of ['hours', 'spareAt', 'supplyAt', 'repairAt', 'lost', 'outs']) front[key] = Math.max(0, number(saved[key], front[key]));
+  for (const key of ['hours', 'spareAt', 'supplyAt', 'repairAt', 'lost', 'outs', 'anger']) front[key] = Math.max(0, number(saved[key], front[key]));
   front.spares = Math.min(WORLD.SPARES, Math.max(0, Math.round(number(saved.spares, front.spares))));
   front.sky.at = front.hours;
   front.sky.until = front.hours + WORLD.SKY_H[0];
@@ -92,6 +94,9 @@ export function mendLedger(saved) {
   }
   for (const radar of front.radars) mendUnits(radar, saved.radars);
   front.dumps.forEach((dump, i) => { mendUnits(dump, saved.dumps); dump.out = !standing(DUMPS[i], dump, 'depot'); });
+  for (const battery of front.batteries) mendUnits(battery, saved.batteries);
+  const { shut } = saved;
+  if (shut && BASES.some(base => base.id === shut.base && base.kind === 'farp') && shut.left > 0 && shut.left <= WORLD.SHUT_H) front.shut = { base: shut.base, by: shut.by === 'guns' ? 'guns' : 'drones', left: shut.left, at: front.hours };
   return front;
 }
 /** Fills the state for the world, with a ledger kept from before or a new one. */
@@ -105,6 +110,7 @@ export function setupFront(state, kept) {
     state.heli.aam = Math.min(state.heli.aam, kept.store);
     state.store = kept.store - state.heli.aam;
   } else state.store = WORLD.STORE_FIRST;
+  mendBase(state);
   state.mission.objectives[0].text = nowLine(state);
   state.radarShare = radarShare(state);
 }
@@ -116,6 +122,7 @@ function noteSite(state, place, site) {
   const front = state.front;
   note(state, place, site, (k, kind) => {
     Object.assign(site.units[k], { back: front.hours + (REPLACED_H[kind] || WORLD.GUARD_H), sent: 0 });
+    rile(front, kind, place);
     if (kind !== 'depot') return;
     // with the store goes what waited in it: what stands on the launchers is all there is
     site.drones = Math.min(site.drones, launchersUp(site));
@@ -189,15 +196,18 @@ function sizeOf(state, standing) {
   return Math.max(2, Math.round((WORLD.SIZE + standing * WORLD.SIZE_MORE + nextRandom(state) * WORLD.SIZE_VARY) * ramp));
 }
 function raidFromSite(state, map, i, standing) {
-  const front = state.front, site = front.sites[i], place = LAUNCH_SITES[i], goal = pickGoal(state, place);
-  if (!goal) return false;
-  const kinds = kindsOf(state, Math.min(site.drones, sizeOf(state, standing)));
+  const goal = pickGoal(state, LAUNCH_SITES[i]);
+  return goal ? sendRaid(state, map, i, goal, goal.id, Math.min(state.front.sites[i].drones, sizeOf(state, standing))) : false;
+}
+/** Drones from a site to a place of ours, whose goal id is goalId. */
+function sendRaid(state, map, i, goal, goalId, size) {
+  const front = state.front, place = LAUNCH_SITES[i], kinds = kindsOf(state, size);
   const group = addGroup(state, goal.name, kinds.length, false);
   // (Control has seen them take off and says so itself: raids in front.js, not the radar's first call)
   group.called = true;
   // (without a radar of theirs to lead them they fly high and straight)
   const open = !hasRadar(front, place.id), aside = open ? WORLD.ASIDE_M / 8 : WORLD.ASIDE_M;
-  const raid = { site: i, goal: goal.id, kinds, nextT: state.t, alt: Math.round(between(state, ...(open ? WORLD.OPEN_ALT_M : WORLD.ALT_M))), aside: between(state, -aside, aside), group: group.id, up: 0, open };
+  const raid = { site: i, goal: goalId, kinds, nextT: state.t, alt: Math.round(between(state, ...(open ? WORLD.OPEN_ALT_M : WORLD.ALT_M))), aside: between(state, -aside, aside), group: group.id, up: 0, open };
   front.raids.push(raid);
   const many = kinds.length === 2 ? 'two drones' : kinds.length === 1 ? 'one drone' : COUNT[kinds.length] + ' drones';
   radio(state, 'Control: ' + many + ' taking off at ' + place.name + ', for ' + goal.name + (open ? '. They fly high.' : '.'));
@@ -366,6 +376,7 @@ function passHours(state, map, hours) {
   for (let i = 0; i < steps; i++) {
     front.hours += hours / steps;
     passConvoys(front, hours / steps);
+    passStrikes(state, hours / steps);
     tickLedger(state, map);
     repair(state);
     deliver(state);
@@ -417,6 +428,7 @@ export function stepFront(state, map, dt) {
   if (front.tickT < WORLD.TICK_S) return;
   front.tickT = 0;
   tickLedger(state, map);
+  tickStrikes(state, map, (i, base, size) => sendRaid(state, map, i, base, 'base:' + base.id, size));
   tickRaids(state, map);
   tickGuns(state);
   repair(state);

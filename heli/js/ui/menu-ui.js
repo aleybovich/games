@@ -306,6 +306,7 @@ const LOST_HELI = {
   gun: 'Shot down by gunfire.',
   blast: 'You were too close when a warhead went off.',
   strike: 'A missile strike caught you on the ground.',
+  shell: 'Howitzer shells caught you on the ground.',
   samRadar: 'A radar-guided missile hit you. Flares do nothing against those: get low.',
   samIr: 'A heat-seeking missile hit you. Throw flares as soon as the warning sounds.',
   r60ru: 'An R-60 fired from a drone or a helicopter hit you. Flares work against those.',

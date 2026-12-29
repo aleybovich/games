@@ -7,7 +7,7 @@ import { game } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
 import { AIR, GROUND, HELI } from '../model/config.js';
 import { TOWNS, ASSETS, BASES, LAUNCH_SITES } from '../model/places.js';
-import { feederOf, playTime, siteFacts, whenLine } from '../model/front-words.js';
+import { feederOf, playTime, shutNote, siteFacts, whenLine } from '../model/front-words.js';
 import { POST_ROWS, convoyPoint, describePost, paintPosts, paintSupply, postItems, postOf } from './map-front.js';
 import { missionById } from '../model/missions.js';
 import { CELL_X_M, CELL_Z_M, HALF_W_M, HALF_H_M, WORLD_W_M, WORLD_H_M, lonToX, latToZ } from '../model/geo.js';
@@ -1761,9 +1761,9 @@ function refreshInfo() {
     const left = world ? (thing.closedUntil || 0) - world.t : 0;
     put('eyebrow', `${KIND_WORDS[thing.kind] || 'Base'} · ${left > 0 ? closedWords(left) : 'open'}`);
     flag(left > 0);
-    noteText = left > ALL_NIGHT_S ? 'It was hit: no fuel or weapons here tonight.' : left > 0 ? 'Hit by a missile strike: no fuel or weapons here until it reopens.' : 'Land on the pad to rearm, refuel and repair.';
+    noteText = left > 0 && world.front ? shutNote(world, thing) : left > ALL_NIGHT_S ? 'It was hit: no fuel or weapons here tonight.' : left > 0 ? 'Hit by a missile strike: no fuel or weapons here until it reopens.' : 'Land on the pad to rearm, refuel and repair.';
   } else if (sel.type === 'air') {
-    const goal = thing.goalAsset ? byId(assetsOf(world), thing.goalAsset) : null;
+    const goal = thing.goalAsset ? byId(assetsOf(world), thing.goalAsset) || basesOf(world).find(base => 'base:' + base.id === thing.goalAsset) : null;
     const meet = interceptNow(world, thing);
     put('eyebrow', 'Air contact');
     put('speed', `${Math.round(groundSpeed(thing) * 3.6)} km/h`);
@@ -1842,6 +1842,7 @@ const LEGEND = [
   [SVG(`<rect x="5" y="2" width="12" height="12" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/><path d="M7.800 6.500a4.500 4.500 0 0 0 5.500 5M9.500 9.800L13 6" fill="none" stroke="${C.red}" stroke-width="1.4"/>`), 'Their radar, its area dotted'],
   [SVG(`<rect x="1" y="2" width="12" height="12" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/><path d="M5.500 4.500h3v3h-3zM3 8.500h3v3H3zM8 8.500h3v3H8z" fill="none" stroke="${C.red}" stroke-width="1.1"/><path d="M13 8h9" stroke="${C.redText}" stroke-width="1.4" stroke-dasharray="3 2"/>`), 'Dump, and the roads from it'],
   [SVG(`<path d="M4 4h9v7H4zM13 7h5v4h-5z" fill="#3a0a08" stroke="${C.red}" stroke-width="1.4"/><path d="M6 13h2.500M14 13h2.500" stroke="${C.red}" stroke-width="2"/>`), 'Convoy we know of'],
+  [SVG(`<rect x="5" y="2" width="12" height="12" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/><path d="M7 10.500l8-5" stroke="${C.red}" stroke-width="1.5"/><circle cx="10" cy="10.500" r="1.700" fill="none" stroke="${C.red}" stroke-width="1.1"/>`), 'Howitzers that shell a base'],
   [SVG(`<path d="M5 11l6-7 6 7" fill="none" stroke="${C.red}" stroke-width="1.9"/><path d="M11 9l8-5" stroke="${C.red}" stroke-width="1.2"/>`), 'Air contact, 1 min ahead'],
   [SVG(`<path d="M11 3l5 5-5 5-5-5z" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/>`), 'Ground unit, boat'],
   [SVG(`<circle cx="11" cy="8" r="6.2" fill="rgba(255,70,54,.12)" stroke="${C.red}" stroke-width="1.3"/>`), 'Air defence: radar'],

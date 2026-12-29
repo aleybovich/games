@@ -1,23 +1,25 @@
-// The places of the endless world that have units: launch sites, radars, ammunition dumps (places.js). What every one of
+// The places of the endless world that have units: launch sites, radars, ammunition dumps, batteries (places.js). What every one of
 // them has in common: a few numbers in the ledger (state.front), and units in the field only while the helicopter is
 // near. What happens to those is written back every second, so nothing is lost when they go back to numbers. Pure.
 import { GROUND, WORLD } from './config.js';
-import { DUMPS, LAUNCH_SITES, RADARS } from './places.js';
+import { BATTERIES, DUMPS, LAUNCH_SITES, RADARS } from './places.js';
 import { addEntity, spawnUnit } from './spawn.js';
 
 /** Every place with units. holderAt(front, n) is what the ledger has of number n. */
-export const POSTS = [...LAUNCH_SITES, ...RADARS, ...DUMPS];
+export const POSTS = [...LAUNCH_SITES, ...RADARS, ...DUMPS, ...BATTERIES];
 export function holderAt(front, n) {
   if (n < LAUNCH_SITES.length) return front.sites[n];
   const k = n - LAUNCH_SITES.length;
-  return k < RADARS.length ? front.radars[k] : front.dumps[k - RADARS.length];
+  if (k < RADARS.length) return front.radars[k];
+  const d = k - RADARS.length;
+  return d < DUMPS.length ? front.dumps[d] : front.batteries[d - DUMPS.length];
 }
 export const away = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const unitAt = (place, k) => ({ x: place.x + place.units[k][1], z: place.z + place.units[k][2] });
 
 /** What Control knows of from the first day; the small guards have to be found. */
 const PLOTTED = new Set(['launcher', 'depot', 'radar', 'strela', 'tor', 'pantsir']);
-const PEACEFUL = new Set(['launcher', 'depot', 'radar']);
+const PEACEFUL = new Set(['launcher', 'depot', 'radar', 'artillery']);
 /**
  * A unit in the ledger: hp, missiles, known (it is on the map), back (the hour a destroyed one may be replaced, 0: it
  * stands), ent (its entity while the place is awake, or 0), sent (at a launch site, of a destroyed one: 0 not on its way
@@ -87,6 +89,11 @@ export function note(state, place, holder, lost) {
 export function isFought(state, unit) {
   for (const shot of state.shots) if (shot.owner === unit.ent || shot.target === unit.ent) return true;
   return false;
+}
+/** They have lost something, at a place: what they do about it is front-strikes.js's. */
+export function rile(front, kind, at) {
+  front.anger += WORLD.ANGER[kind] || 0;
+  front.sore = { x: Math.round(at.x), z: Math.round(at.z) };
 }
 /** Puts a new one in the place of a destroyed one. */
 export function replace(state, place, holder, k) {
