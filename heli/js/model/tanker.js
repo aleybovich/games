@@ -55,12 +55,19 @@ function pump(state, tanker, input, dt) {
 function hold(state, map, tanker) {
   const heli = state.heli, held = heli.held;
   heli.held = '';
-  if (!isHere(state, tanker)) return;
+  if (!isHere(state, tanker)) {
+    // (with climb held it is off the moment the rotor lets it, before it could be told that it may)
+    if (heli.alive && !heli.landed && tanker.doneAt >= 0 && tanker.gotL > 0) sayReady(state, tanker);
+    return;
+  }
   if (HOSE_IN.has(stageOf(tanker).name)) { heli.held = 'hose'; return; }
   if (tanker.doneAt < 0 || tanker.t < tanker.doneAt) return;
   if (held === 'hose') { heli.engineOut = false; heli.fuelWarned = false; }        // the hose is out: engines
   if (!tanker.ready && driverAway(tanker, tankerAct(tanker, map, act)) < TANKER.CLEAR_M) heli.held = 'crew';
-  if (tanker.ready || heli.held || heli.rotor < FLIGHT.TAKEOFF_ROTOR) return;
+  if (!heli.held && heli.rotor >= FLIGHT.TAKEOFF_ROTOR) sayReady(state, tanker);
+}
+function sayReady(state, tanker) {
+  if (tanker.ready) return;
   tanker.ready = true;
   state.events.push({ type: 'tanker', what: 'ready' });
 }

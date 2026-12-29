@@ -115,11 +115,12 @@ function meetSolids(state, map, lift, dt) {
     if (fresh || heli.strikeFor >= SOLID.STRIKE_REPEAT_S) {
       heli.strikeFor = 0;
       heli.strikeDmg = (fresh ? 0 : heli.strikeDmg) + SOLID.STRIKE_DAMAGE;
-      state.events.push({ type: 'radio', from: 'crew', urgent: true, text: 'Rotor strike! We are in ' + met.cause + ': climb out.' });
+      state.events.push({ type: 'radio', from: 'crew', urgent: true, text: 'Rotor strike! We are in ' + met.cause + (heli.engineOut ? ': hold on!' : ': climb out.') });
     }
     heli.strikeT = 0;
     if (Math.abs(heli.speed) < SOLID.STRIKE_SIT_MS) heli.strikeDmg += SOLID.STRIKE_DAMAGE_PER_S * dt;
-    if (lift > -0.5) heli.vs = Math.max(heli.vs, SOLID.STRIKE_PUSH_MS);
+    // (with dead engines nothing holds it up there: it goes down through them)
+    if (lift > -0.5 && !heli.engineOut) heli.vs = Math.max(heli.vs, SOLID.STRIKE_PUSH_MS);
     heli.speed *= Math.max(0, 1 - SOLID.STRIKE_DRAG_PER_S * dt);
     if (heli.strikeDmg >= STRIKE_LUMP) {
       state.events.push({ type: 'rotorstrike', x: heli.x, y: heli.y + 1.8, z: heli.z });
@@ -582,6 +583,7 @@ export function stepFlight(state, map, input, dt) {
   const heli = state.heli;
   heli.hitT += dt;
   if (!heli.alive) return;
+  if (state.options.fuel === 'off') heli.engineOut = false;         // (the setting can change with dry tanks)
   const commands = input.cmd;
   for (let i = 0; i < commands.length; i++) if (commands[i] === 'land') toggleAutoLand(state);
   if (heli.crashT > 0) stepFalling(state, map, dt);

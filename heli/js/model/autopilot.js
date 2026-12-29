@@ -38,7 +38,7 @@ export function meetOnRoute(state, ent, speedMs) {
 export function flyThere(state, point) {
   const { heli } = state;
   heli.auto = null;
-  if (!point || !heli.alive || heli.engineOut) return;
+  if (!point || !heli.alive || (heli.engineOut && !heli.landed)) return;
   heli.landing = false;
   heli.auto = { x: point.x, z: point.z, id: point.ent || 0, name: point.name || '', lookT: 0, pushT: 0, floorY: -Infinity, lostT: 0, late: false };
 }

@@ -11,6 +11,7 @@ import { awaitsFuel, tankerStage, liftWords, fuelShare } from '../../js/model/ta
 import { posePerson } from '../../js/model/person-rig.js';
 import { newCampaign, nightOf, applyNight } from '../../js/model/campaign.js';
 import { createHistory, record, poseAt, restore } from '../../js/model/rewind.js';
+import { flyThere } from '../../js/model/autopilot.js';
 import { worldOf } from '../../js/model/world.js';
 import { planDistance, HARD, TRUNK } from '../../js/model/solids.js';
 import { makeRandom } from '../../js/model/rng.js';
@@ -348,4 +349,43 @@ test('on the real map, in fields all over it, the truck finds a clean way in, a 
   }
   console.log(`clean ${clean} of ${tried}, plan ${(sum / tried).toFixed(1)} ms, slowest ${slowest.toFixed(1)} ms`);
   assert.ok(clean >= tried * 0.93, `${clean} of ${tried} are clean`);
+});
+
+test('with climb held it is told that it may go in the moment it goes', () => {
+  const state = field();
+  until(state, ours, s => s.tanker && s.tanker.doneAt >= 0 && s.tanker.t > s.tanker.doneAt + 1);
+  const events = [];
+  for (let t = 0; t < 40 && state.heli.landed; t += STEP_S) events.push(...run(state, ours, STEP_S, climb));
+  events.push(...run(state, ours, STEP_S, climb));
+  assert.ok(!state.heli.landed);
+  assert.equal(ofType(events, 'tanker').filter(event => event.what === 'ready').length, 1);
+});
+
+test('fuel switched off with dry tanks: the engines run again and it stays up', () => {
+  const state = field();
+  run(state, ours, 5);
+  state.options.fuel = 'off';
+  run(state, ours, 30, climb);
+  assert.ok(!state.heli.landed && !state.heli.engineOut && state.heli.agl > 30);
+});
+
+test('told where to fly while it waits for fuel, it flies there afterwards', () => {
+  const state = field();
+  run(state, ours, 5);
+  flyThere(state, { x: state.heli.x, z: state.heli.z - 30000, name: 'north' });
+  until(state, ours, s => tankerStage(s) === 'ready');
+  run(state, ours, 40, input => { input.lift = state.heli.agl < 20 ? 1 : 0; });
+  assert.ok(state.heli.auto && !state.heli.landed && state.heli.speed > 20);
+});
+
+test('dry over a wood it comes down, one way or the other', async () => {
+  const map = await realMap(), random = makeRandom(4);
+  for (let n = 0; n < 12;) {
+    const x = (random() - 0.5) * 200000, z = (random() - 0.5) * 100000;
+    if (map.isWater(x, z) || map.isOccupied(x, z) || map.coverAt(1, x, z) < 0.5) continue;
+    n++;
+    const state = emptySim(map, { fuel: 'game' }), { heli } = state;
+    Object.assign(heli, { x, z, y: map.heightAt(x, z) + 60, agl: 58, speed: 15, vs: -3, landed: false, baseId: null, rotor: 0.8, fuelL: 0.01 });
+    until(state, map, () => heli.landed || !heli.alive || heli.crashT > 0, 60);
+  }
 });
