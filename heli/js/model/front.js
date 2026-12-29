@@ -393,7 +393,9 @@ function passHours(state, map, hours) {
 export const hoursToSpare = front => (front.spares > 0 ? 0 : Math.max(0.1, front.spareAt - front.hours));
 /** A new helicopter at the nearest open base. With none in reserve the clock moves on to the next delivery first. */
 export function newHelicopter(state, map) {
-  const front = state.front, was = state.heli, base = nearestBase(state, was.x, was.z, true) || state.bases[0];
+  const front = state.front, was = state.heli, aimed = front.strike ? front.strike.base : '';
+  // (not where shells or drones are about to come down)
+  const base = nearestBase({ ...state, bases: state.bases.filter(one => one.id !== aimed) }, was.x, was.z, true) || state.bases[0];
   state.events.length = 0;
   state.shots = state.shots.filter(shot => shot.target !== -1);
   state.tanker = null;

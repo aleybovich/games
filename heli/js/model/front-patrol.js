@@ -57,7 +57,7 @@ function goHome(state, up) {
   state.ents = state.ents.filter(ent => !up.includes(ent));
   if (up.some(ent => ent.id === state.heli.targetId)) state.heli.targetId = 0;
   if (patrol.told) radio(state, 'Control: the gunships have turned for home.');
-  Object.assign(patrol, { ids: [], wait: WORLD.PATROL_S * between(state, 0.8, 1.2), over: 0 });
+  Object.assign(patrol, { ids: [], wait: WORLD.PATROL_S * between(state, 0.8, 1.2), over: 0, told: false });
 }
 /** Once a second. */
 export function tickPatrol(state, map) {
@@ -71,7 +71,7 @@ export function tickPatrol(state, map) {
   }
   const up = patrol.ids.map(id => entOf(state, id)).filter(ent => ent && ent.alive);
   if (!up.length) {
-    Object.assign(patrol, { ids: [], wait: WORLD.PATROL_AGAIN_S, over: 0 });
+    Object.assign(patrol, { ids: [], wait: WORLD.PATROL_AGAIN_S, over: 0, told: false });
     radio(state, 'Control: both gunships are down. They will not send others for a while.');
     return;
   }

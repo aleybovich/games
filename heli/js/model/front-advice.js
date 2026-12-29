@@ -13,6 +13,7 @@ import { gunsUp, isPlotted } from './front-strikes.js';
 import { cargoWords, siteFacts } from './front-words.js';
 
 export const newAdvice = () => ({ pick: null, rest: WORLD.ADVICE_FIRST_S, quiet: 0, told: -1e6, said: false });
+const DUMP_BLIND = 30;
 const WORDS = ['no', 'one', 'two', 'three', 'four'];
 const many = (n, one) => `${WORDS[n] || n} ${one}${n === 1 ? '' : 's'}`;
 const isBig = kind => kind === 'tor' || kind === 'pantsir';
@@ -20,8 +21,9 @@ const bigOne = (place, holder) => place.units.findIndex(([kind], k) => isBig(kin
 /** The guards of a site that Control knows of have fired every missile they had, and have not got new ones yet. */
 function hasSpent(front, place, site) {
   if (!site.units.some(unit => unit.ent) && front.hours - site.leftAt > WORLD.RELOAD_H) return false;
-  const armed = site.units.filter((unit, k) => unit.known && !unit.back && GROUND[place.units[k][0]].missiles);
-  return armed.length > 0 && armed.every(unit => unit.missiles === 0);
+  const armed = site.units.filter((unit, k) => !unit.back && GROUND[place.units[k][0]].missiles);
+  // (one it has not seen that still has some: then it says nothing of the sort)
+  return armed.some(unit => unit.known) && armed.every(unit => unit.missiles === 0);
 }
 function ofSite(state, i) {
   const { front } = state, place = LAUNCH_SITES[i], site = front.sites[i], facts = siteFacts(front, i), { name } = place;
@@ -43,7 +45,7 @@ function ofDump({ front }, i) {
   const place = DUMPS[i], blind = !hasRadar(front, place.id), big = bigOne(place, front.dumps[i]) >= 0;
   if (!stacksUp(front, i)) return null;
   const thing = { type: 'dump', id: place.id, name: place.name, x: place.x, z: place.z };
-  if (blind && big) return { ...thing, key: 'blind', cost: 30, why: `The radar of its area is down, so its Tor sees you late. It feeds ${sitesOf(place)}.` };
+  if (blind && big) return { ...thing, key: 'blind', cost: DUMP_BLIND, why: `The radar of its area is down, so its Tor sees you late. It feeds ${sitesOf(place)}.` };
   return { ...thing, key: 'dump', cost: big ? 52 : 28, why: `It feeds ${sitesOf(place)}: without it they run dry.` };
 }
 function ofBattery({ front }, b) {
@@ -70,12 +72,16 @@ function every(state) {
     ...BATTERIES.map((place, b) => ofBattery(state, b)), ...front.convoys.map(convoy => ofConvoy(state, convoy, false))].filter(Boolean);
 }
 const at = (list, id) => list.findIndex(place => place.id === id);
-/** What a kept suggestion is now: { type, id, name, x, z, why }, or null when it is done or its reason has gone. */
+/**
+ * What a kept suggestion is now: { type, id, name, x, z, why }, or null when it is done or has become a harder one (the
+ * guards have missiles again, the radar is back). Half done it stays, with the reason that is true now.
+ */
 function look(state, { type, id, key }) {
   const { front } = state, convoy = type === 'convoy' ? front.convoys.find(one => one.id === id) : null;
   const now = type === 'site' ? ofSite(state, at(LAUNCH_SITES, id)) : type === 'radar' ? ofRadar(state, at(RADARS, id)) : type === 'dump' ? ofDump(state, at(DUMPS, id))
     : type === 'guns' ? ofBattery(state, at(BATTERIES, id)) : convoy ? ofConvoy(state, convoy, true) : null;
-  return now && now.key === key ? now : null;
+  const harder = now && now.key !== key && (now.key === 'deep' || (now.key === 'dump' && now.cost > DUMP_BLIND));
+  return harder ? null : now;
 }
 /** What Control suggests at this moment, for the screens. */
 export const adviceNow = state => (state.front && state.front.advice.pick ? look(state, state.front.advice.pick) : null);
@@ -93,6 +99,7 @@ export function tickAdvice(state, map) {
   advice.quiet = isQuiet(state, map) ? advice.quiet + WORLD.TICK_S : 0;
   let now = adviceNow(state);
   if (advice.pick && !now) Object.assign(advice, { pick: null, rest: WORLD.ADVICE_REST_S, said: false });
+  else if (now) advice.pick.key = now.key;
   if (!advice.pick) {
     advice.rest -= WORLD.TICK_S;
     if (advice.rest > 0) return;

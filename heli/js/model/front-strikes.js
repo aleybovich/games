@@ -13,7 +13,7 @@
 import { WORLD } from './config.js';
 import { BATTERIES, LAUNCH_SITES } from './places.js';
 import { nextRandom } from './rng.js';
-import { between, oneOf, radio } from './spawn.js';
+import { between, oneOf, radio, threatsOff } from './spawn.js';
 import { hurtHeli } from './weapons.js';
 import { nearestBase } from './flight.js';
 import { away, entOf, newUnit, standing } from './front-units.js';
@@ -72,7 +72,8 @@ function sitesFor(state, base) {
 }
 /** Begins one, if there is anything to do it with. raid(site, base, size): sends drones, front.js's. */
 function begin(state, raid) {
-  const { front } = state, loaded = BATTERIES.map((place, b) => b).filter(b => gunsUp(front, b));
+  // ("Air defence off: nothing shoots back" is said of howitzers too)
+  const { front } = state, loaded = threatsOff(state) ? [] : BATTERIES.map((place, b) => b).filter(b => gunsUp(front, b));
   if (loaded.length && nextRandom(state) < WORLD.STRIKE_GUNS) {
     const b = oneOf(state, loaded), base = baseOf(state, BATTERIES[b].shells), here = standsOn(state, base);
     front.strike = { kind: 'guns', base: base.id, guns: b, at: state.t + WORLD.SHELL_WARN_S, left: WORLD.SHELLS, warned: true };
@@ -98,7 +99,7 @@ function shell(state, map, strike, base) {
   const guns = state.front.batteries[strike.guns].units.map(unit => (unit.ent ? entOf(state, unit.ent) : null)).filter(ent => ent && ent.alive && ent.kind === 'artillery');
   if (guns.length) { const gun = guns[strike.left % guns.length]; state.events.push({ type: 'explode', x: gun.x, y: gun.y + 3, z: gun.z, size: 3, kind: 'air' }); }
   const range = Math.hypot(heli.x - x, heli.z - z);
-  if (range < WORLD.SHELL_BLAST_M && heli.agl < WORLD.SHELL_AGL_M) hurtHeli(state, WORLD.SHELL_DAMAGE * (1 - 0.6 * range / WORLD.SHELL_BLAST_M), 'shell');
+  if (!threatsOff(state) && range < WORLD.SHELL_BLAST_M && heli.agl < WORLD.SHELL_AGL_M) hurtHeli(state, WORLD.SHELL_DAMAGE * (1 - 0.6 * range / WORLD.SHELL_BLAST_M), 'shell');
 }
 /** The howitzers fire: from the first shell on everybody knows where they stand. */
 function fire(state, map, strike, base) {

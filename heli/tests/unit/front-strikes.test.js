@@ -8,6 +8,7 @@ import { notFinite, ofType, run } from './sim-helpers.mjs';
 import { createSim, nearestBase } from '../../js/model/sim.js';
 import { GROUND, WORLD } from '../../js/model/config.js';
 import { BASES, BATTERIES, LAUNCH_SITES } from '../../js/model/places.js';
+import { newHelicopter } from '../../js/model/front.js';
 import { gunsUp, isPlotted } from '../../js/model/front-strikes.js';
 import { batteryFacts, nowLine, shutNote, standLines } from '../../js/model/front-words.js';
 import { packWorld, readWorld, resumeWorld } from '../../js/model/front-save.js';
@@ -225,4 +226,26 @@ test('nobody hunts who only defends, nor with the threats off; both shot down, t
   for (const ent of gunships(state)) killEntity(state, ent, 'r60');
   assert.ok(said(run(state, map, 2), /both gunships are down/));
   assert.ok(state.front.patrol.wait > WORLD.PATROL_AGAIN_S - 5);
+});
+test('with the threats off no shell hurts and no howitzer begins; a new helicopter is not put where shells are coming', () => {
+  const off = begin({ threats: 'off' });
+  aim(off, 0);
+  Object.assign(off.front.strike, { at: off.t + 1 });
+  run(off, map, 60);
+  assert.equal(off.heli.hp, 100);
+  const state = begin(), base = baseOf(state, BATTERIES[0].shells);
+  assert.equal(state.heli.baseId, base.id);
+  aim(state, 0);
+  state.front.strike.at = state.t + 5;
+  Object.assign(state.heli, { alive: false });
+  newHelicopter(state, map);
+  assert.ok(state.heli.baseId !== base.id);
+  run(state, map, 60);
+  assert.equal(state.heli.hp, 100);
+});
+test('once the gunships are gone Control has words for other things again', () => {
+  const state = begin();
+  Object.assign(state.front.patrol, { ids: [123456], told: true });
+  run(state, map, 2);
+  assert.ok(!state.front.patrol.told && !state.front.patrol.ids.length);
 });

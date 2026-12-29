@@ -42,25 +42,31 @@ test('it is dropped when it is done or its reason has gone, and another comes af
   run(state, map, WORLD.ADVICE_REST_S + 3);
   const next = adviceNow(state);
   assert.ok(next && next.id !== first.id);
-  // one launcher left is another reason than two
+  // half done it stays, for the reason that is true then
   state.front.advice.pick = { type: 'site', id: 'nova-kakhovka', key: 'plain' };
   assert.match(adviceNow(state).why, /three launchers and only small guards, 10 km/);
   state.front.sites[index('nova-kakhovka')].units[0].back = 1e6;
-  assert.equal(adviceNow(state), null);
+  assert.match(adviceNow(state).why, /Only two launchers left/);
+  run(state, map, 1);
+  assert.deepEqual(state.front.advice.pick, { type: 'site', id: 'nova-kakhovka', key: 'last' });
 });
 test('what it says of a place is so: the radar that is down, guards without missiles, howitzers once they are known', () => {
   const state = begin(), { front } = state, look = (type, id, key) => { front.advice.pick = { type, id, key }; return adviceNow(state); };
-  assert.equal(look('site', 'skadovsk', 'blind'), null);
+  assert.equal(look('site', 'skadovsk', 'blind'), null, 'its radar stands: harder than it was said to be');
+  assert.equal(look('dump', 'south-dump', 'blind'), null);
   assert.match(look('site', 'skadovsk', 'deep').why, /Tor-M2 guards it: fly low/);
   front.radars[RADARS.findIndex(radar => radar.id === 'south-radar')].units[0].back = 1e6;
   assert.match(look('site', 'skadovsk', 'blind').why, /radar of its area is down/);
   assert.match(look('dump', 'south-dump', 'blind').why, /feeds Lazurne and Skadovsk/);
-  assert.equal(look('site', 'oleshky', 'spent'), null);
+  assert.doesNotMatch(look('site', 'oleshky', 'spent').why, /no missiles/);
   const site = front.sites[index('oleshky')];
   site.units.forEach((unit, k) => { if (LAUNCH_SITES[index('oleshky')].units[k][0] === 'manpads') Object.assign(unit, { known: true, missiles: 0 }); });
+  const hidden = front.sites[index('nova-kakhovka')], kinds = LAUNCH_SITES[index('nova-kakhovka')].units.map(([kind]) => kind);
+  Object.assign(hidden.units[kinds.indexOf('strela')], { known: true, missiles: 0 });
+  assert.doesNotMatch(look('site', 'nova-kakhovka', 'plain').why, /no missiles/, 'an Igla team it has not seen still has two');
   assert.match(look('site', 'oleshky', 'spent').why, /no missiles left: a good moment/);
   front.hours += WORLD.RELOAD_H + 0.1;
-  assert.equal(look('site', 'oleshky', 'spent'), null, 'they have new ones by now');
+  assert.doesNotMatch(look('site', 'oleshky', 'spent').why, /no missiles/, 'they have new ones by now');
   assert.equal(look('guns', BATTERIES[0].id, 'guns'), null, 'nobody knows where it stands');
   front.batteries[0].units[0].known = true;
   assert.match(look('guns', BATTERIES[0].id, 'guns').why, /reach FARP Chornobaivka/);
