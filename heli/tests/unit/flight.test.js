@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { HELI, LOAD, BASE, STEP_S } from '../../js/model/config.js';
 import { HALF_W_M, HALF_H_M } from '../../js/model/geo.js';
 import { baseById, nearestBase, rangeLeftM } from '../../js/model/sim.js';
+import { comesIn } from '../../js/model/flight.js';
 import { fakeMap, emptySim, airborne, run, ofType, notFinite } from './sim-helpers.mjs';
 
 const flat = fakeMap();
@@ -227,4 +228,13 @@ test('at the edge of the map the pilot is warned and turned back, never stopped 
   assert.ok(heli.speed > 60);
   assert.equal(notFinite(state), '');
   assert.ok(STEP_S > 0);
+});
+
+test('landing is offered on the way in to a base, not on the way out or going past it', () => {
+  const base = { x: 0, z: 0 }, at = (z, yaw, speed = 60, x = 0) => ({ x, z, yaw, speed, landed: false });
+  assert.ok(comesIn(at(2000, 0), base) && !comesIn(at(2600, 0), base), 'from the south, flying north');
+  assert.ok(!comesIn(at(400, Math.PI), base) && !comesIn(at(100, Math.PI), base, true), 'leaving');
+  assert.ok(!comesIn(at(0, 0, 60, 1500), base) && comesIn(at(0, 0, 60, 1500), base, true), 'abeam: not offered, but it does not go away in a wide turn');
+  assert.ok(comesIn(at(50, Math.PI, 5), base), 'hovering over it');
+  assert.ok(!comesIn({ ...at(10, 0, 0), landed: true }, base) && !comesIn(at(100, 0), null));
 });

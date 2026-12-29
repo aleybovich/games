@@ -16,7 +16,7 @@ export const game = {
   booked: null,             // the campaign as the night just flown leaves it, until Continue takes it or a rewind undoes it
   career: null,             // model/career.js: newCareer()
   picture: null,            // game/quality.js: { ladder, governor, preference, build, next, heavy, died, lasting }: the picture's levels, the one in use, the scenery
-  fast: 0,                  // on a long quiet leg: how many times as fast time runs (4 or 8), or 0
+  fast: 0,                  // how many times as fast time runs (4 or 8), or 0: normal
   view: 'chase',            // chase | cockpit
   look: createLook(),       // model/look.js: how far the player has turned the view to look around
   nav: null,                // { x, z, name }: where the HUD's steering arrow points (a base or a contact picked on the map), or null

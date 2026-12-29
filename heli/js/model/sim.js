@@ -5,7 +5,7 @@
 // Also here: the small read-only helpers the screens need (the map, the HUD), so that they never reach into
 // the rules themselves.
 import { worldOf } from './world.js';
-import { HELI, QUIET_RANGE_M } from './config.js';
+import { HELI } from './config.js';
 import { newState } from './state.js';
 import { BASES, ASSETS } from './places.js';
 import { stepFlight, nearestBase, baseById, rangeLeftM } from './flight.js';
@@ -167,22 +167,6 @@ export function threatRings(state) {
 export function interceptPoint(heli, ent, state = null) {
   const onRoute = state && meetOnRoute(state, ent, HELI.MAX_SPEED_MS);
   return onRoute || straightMeet(heli, ent, Math.max(Math.abs(heli.speed), HELI.CRUISE_SPEED_MS));
-}
-
-/**
- * True while nothing known is near enough to need the pilot: the only time the game offers to run faster, and
- * what ends it.
- */
-export function quiet(state) {
-  const heli = state.heli;
-  // (on the ground only while a fuel truck is awaited: until the helicopter may lift again there is nothing to do)
-  if (heli.landed ? !awaitsFuel(state) : heli.landing || heli.engineOut) return false;
-  if (!heli.alive || heli.warn.radar > 1 || heli.warn.missiles > 0) return false;
-  for (const ent of state.ents) {
-    if (!ent.alive || !ent.seen || ent.side !== 'ru') continue;
-    if (Math.abs(ent.x - heli.x) < QUIET_RANGE_M && Math.abs(ent.z - heli.z) < QUIET_RANGE_M) return false;
-  }
-  return true;
 }
 
 export {

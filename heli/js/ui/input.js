@@ -5,10 +5,7 @@
 // gets the stick under it wherever it lands; let go and it is centred. The arrow keys are the same stick. Two fingers
 // on the view (or the mouse's right button) look around instead, and steer nothing.
 import { IS_TOUCH } from '../engine/gfx.js';
-import { AUTOLAND } from '../model/config.js';
-import { nearestBase } from '../model/flight.js';
-import { quiet } from '../model/sim.js';
-import { awaitsFuel } from '../model/tanker.js';
+import { comesIn, nearestBase } from '../model/flight.js';
 import { rocketAirShot } from '../model/weapons.js';
 import {
   createGlass, clearGlass, besideButton, fingerDown, fingerMove, fingerUp, mouseDown, mouseMove, mouseUp,
@@ -282,18 +279,15 @@ let missileKind = 'aam';
 
 /**
  * What the context button offers now: 'rewind' (the helicopter is lost), 'busy' (rearming), 'cancel', 'land',
- * 'fast' (time x4, on a long quiet leg), 'faster' (x8, the second tap), 'slow' (the third) or nothing.
+ * 'fast' (time x4), 'faster' (x8, the second tap) or 'slow' (the third): there whenever nothing else is offered.
  */
 function contextState(sim) {
   const heli = sim.heli;
   if (!heli.alive) return rewindOnOffer() ? 'rewind' : '';
-  if (heli.landed && (heli.serviceOn || !awaitsFuel(sim))) return heli.serviceOn ? 'busy' : '';
+  if (heli.landed && heli.serviceOn) return 'busy';
   if (heli.landing) return 'cancel';
   if (game.fast) return game.fast === 4 ? 'faster' : 'slow';
-  if (heli.landed) return quiet(sim) ? 'fast' : '';           // (a fuel truck is awaited)
-  const base = nearestBase(sim, heli.x, heli.z, true);
-  if (base && Math.hypot(base.x - heli.x, base.z - heli.z) <= AUTOLAND.RANGE_M) return 'land';
-  return quiet(sim) ? 'fast' : '';
+  return comesIn(heli, nearestBase(sim, heli.x, heli.z, true), contextAction === 'land') ? 'land' : 'fast';
 }
 const CONTEXT = {
   land: { text: 'Land', key: 'L', look: '' },

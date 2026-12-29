@@ -211,6 +211,8 @@ export const AUTOPILOT = {
 };
 export const AUTOLAND = {
   RANGE_M: 2500,
+  OFFER_OFF_RAD: 1.05, KEEP_OFF_RAD: 1.75,      // the button is offered with the base no farther off the nose than this, and stays until so far
+  OVER_M: 300, OVER_MS: 15,      // or slowly over the base itself
   CANCEL_STICK: 0.25,            // any input bigger than this takes the helicopter back
   SPEED_MS: 55, SLOW_MS2: 1.8, MIN_SPEED_MS: 2.5,   // it brakes at this so as to arrive slow
   GLIDE: 0.1,                    // height over the ground per metre still to go
@@ -370,7 +372,6 @@ export const VARY = {
 };
 export const SPAWN = { SETTLE_STEP_M: 125, SETTLE_MAX_M: 2500, FORMATION_M: 260, COLUMN_M: 70 };
 
-export const QUIET_RANGE_M = 10000;    // "time x4" is offered only while no known enemy is nearer than this
 
 /**
  * Solid things (model/world.js says what stands where; model/obstacles.js what touching it does). A wall, a mast, a

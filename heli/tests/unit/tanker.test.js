@@ -3,7 +3,7 @@
 // truck and its driver keep clear of what stands about, of each other and of the helicopter.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSim, quiet } from '../../js/model/sim.js';
+import { createSim } from '../../js/model/sim.js';
 import { HELI, TANKER, STEP_S } from '../../js/model/config.js';
 import { stagesOf, stageOf, tankerAct, newAct } from '../../js/model/tanker-act.js';
 import { planVisit, wayAt, FILLER, REAR_M } from '../../js/model/tanker-way.js';
@@ -39,7 +39,7 @@ test('a truck comes to a dry helicopter, fills it up and lets it go, and the mis
   const state = field();
   const events = run(state, ours, 2);
   assert.equal(ofType(events, 'tanker')[0].what, 'called');
-  assert.ok(state.tanker && awaitsFuel(state) && quiet(state), 'waiting: the clock may run fast');
+  assert.ok(state.tanker && awaitsFuel(state), 'waiting');
   const truck = until(state, ours, s => tankerStage(s) === 'hose') + 2;
   assert.ok(truck > 20 && truck < 30, `the truck stands there after ${truck} s`);
   assert.ok(until(state, ours, s => fuelShare(s) > 0.5) > 10);
@@ -49,7 +49,6 @@ test('a truck comes to a dry helicopter, fills it up and lets it go, and the mis
   while (tankerStage(state) !== 'ready' && total < 200) { events2.push(...run(state, ours, STEP_S)); total += STEP_S; }
   const all = state.t;
   assert.ok(all > 70 && all < 92, `ready after ${all} s`);
-  assert.equal(quiet(state), false, 'and the clock runs as it should from here');
   assert.ok(state.heli.fuelL >= HELI.FUEL_L * TANKER.TANK_SHARE - 1 && !state.heli.engineOut && !state.heli.fuelWarned);
   assert.match(liftWords(state), /^Enough to reach .+\. Lift off$/);
   assert.equal(state.heli.hp, HELI.HP);
@@ -150,16 +149,6 @@ test('gone before the truck came, or lost while it was there: the truck goes hom
   run(lost, ours, 3);
   assert.equal(lost.mission.reason, 'heli');
   assert.ok(lost.tanker.doneAt > 0 && !awaitsFuel(lost));
-});
-
-test('a drone near by takes the fast clock away, and gives it back', () => {
-  const state = field();
-  run(state, ours, 4);
-  assert.ok(quiet(state));
-  const ent = addEnemy(state, ours, 'geran2', state.heli.x + 4000, state.heli.z, { up: 300 });
-  assert.equal(quiet(state), false);
-  ent.alive = false;
-  assert.ok(quiet(state));
 });
 
 test('a night of the campaign with a stop in a field is not a lost helicopter', () => {

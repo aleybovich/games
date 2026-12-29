@@ -46,6 +46,15 @@ export function nearestBase(state, x, z, openOnly = false) {
   }
   return best;
 }
+/** True while the helicopter is on its way in to a base, not leaving it or passing by: when landing there is worth offering. */
+export function comesIn(heli, base, offered = false) {
+  if (!base) return false;
+  const dx = base.x - heli.x, dz = base.z - heli.z, range = Math.hypot(dx, dz);
+  if (heli.landed || range > AUTOLAND.RANGE_M) return false;
+  if (range < AUTOLAND.OVER_M && Math.abs(heli.speed) < AUTOLAND.OVER_MS) return true;
+  const off = Math.abs(angleDelta(heli.yaw, Math.atan2(dx, -dz)));
+  return off < (offered ? AUTOLAND.KEEP_OFF_RAD : AUTOLAND.OFFER_OFF_RAD);
+}
 function padUnder(state, heli) {
   const base = nearestBase(state, heli.x, heli.z, false);
   return base && Math.hypot(base.x - heli.x, base.z - heli.z) <= BASE.PAD_RADIUS_M ? base : null;

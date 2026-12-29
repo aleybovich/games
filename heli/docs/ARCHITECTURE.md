@@ -488,7 +488,7 @@ Commands (a screen asks, `game/flow.js` does):
 `cmd:pause` · `cmd:resume` · `cmd:restart` · `cmd:title` · `cmd:map` (open or close the map) ·
 `cmd:view` (next camera) · `cmd:rewind` (start the replay of the last 30 s) ·
 `cmd:replay-seek(t)` · `cmd:takeover` (fly on from the replay's moment) · `cmd:nav(point or null)` ·
-`cmd:setting(key, value)` · `cmd:fast` (time x4 on a quiet leg, and back) · `cmd:replay-back` (leave the
+`cmd:setting(key, value)` · `cmd:fast` (time x4, x8 and back: the player's choice at any moment; `loop.js: needsPilot` ends it) · `cmd:replay-back` (leave the
 replay for the screen it was opened from).
 
 How the pieces meet: `loop.js: frameOnce(dt)` steps the simulation (or moves the replay), hands each

@@ -7,7 +7,7 @@ import { resetCamera, shakeCamera } from './camera.js';
 import { isTurned, easeLookBack } from '../model/look.js';
 import { clearTape, cutTape, easeIn } from './loop.js';
 import { setPreference } from './quality.js';
-import { createSim, readySortie, quiet } from '../model/sim.js';
+import { createSim, readySortie } from '../model/sim.js';
 import { createHistory, span, restore, poseAt } from '../model/rewind.js';
 import { orderWing } from '../model/wingman.js';
 import { flyThere } from '../model/autopilot.js';
@@ -223,10 +223,10 @@ function changeSetting(key, value) {
   if (game.sim && key in game.sim.options) game.sim.options[key] = value;
   emit('settings');
 }
-/** Four times as fast, then eight, then as it was. */
+/** Four times as fast, then eight, then as it was: whenever the player likes. What ends it by itself: loop.js, needsPilot. */
 function toggleFast() {
   const next = SPEEDS[SPEEDS.indexOf(game.fast) + 1] || 0;
-  game.fast = game.sim && quiet(game.sim) ? next : 0;
+  game.fast = game.mode === 'flight' && game.sim && game.sim.heli.alive ? next : 0;
 }
 
 /* ---------- what the pilot is told ---------- */
@@ -260,6 +260,7 @@ function onEvent(event) {
     case 'kill': if (event.by !== 'wing') msg(`${nameOf(event.kind)} destroyed  +${event.score}`, 'good'); break;
     case 'warn': tellWarning(event.kind); break;
     case 'hit':
+      game.fast = 0;
       flash('radial-gradient(ellipse at center,rgba(255,60,50,.05) 30%,rgba(255,40,30,.55) 100%)', Math.min(1, 0.45 + event.dmg / 60));
       shakeCamera(0.4 + event.dmg / 60);
       break;

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { flyThere, meetOnRoute } from '../../js/model/autopilot.js';
-import { interceptPoint, quiet } from '../../js/model/sim.js';
+import { interceptPoint } from '../../js/model/sim.js';
 import { AUTOPILOT, HELI } from '../../js/model/config.js';
 import { fakeMap, emptySim, airborne, addEnemy, run, ofType } from './sim-helpers.mjs';
 
@@ -104,11 +104,4 @@ test('a spotter that circles is never out of reach, and a lost helicopter has no
   heli.crashT = 1;
   run(state, flat, 0.2);
   assert.equal(heli.auto, null);
-});
-
-test('time never runs fast with the engines out', () => {
-  const state = emptySim(flat), heli = airborne(state, flat, { agl: 200 });
-  assert.equal(quiet(state), true);
-  heli.engineOut = true;
-  assert.equal(quiet(state), false);
 });
