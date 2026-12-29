@@ -329,6 +329,16 @@ try {
     if (i === 1) await shot('time-x8');
   }
   assert.deepEqual(speeds, [[0, 'Time ×4'], [4, 'Time ×8'], [8, 'Normal time'], [0, 'Time ×4']]);
+  // a tap that comes just after a missile ended it does not start it again
+  assert.deepEqual(await page.evaluate(() => {
+    const { game } = globalThis.ShahedHunter;
+    for (let i = 0; i < 4; i++) globalThis.ShahedHunter.frameOnce(0.5);       // (the game has eased in after the map)
+    game.fast = 8;
+    game.sim.heli.warn.missiles = 5;
+    globalThis.ShahedHunter.frameOnce(0.02);
+    document.querySelector('#bCtx').click();
+    return game.fast;
+  }), 0);
   // dry tanks in a field: the fuel truck comes, fills it up, and the night goes on
   await page.evaluate(async () => {
     const { place } = await import('./js/model/geo.js');

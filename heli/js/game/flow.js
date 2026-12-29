@@ -5,7 +5,7 @@ import { setPlants } from '../engine/scenery.js';
 import { clearViews, paintKillMarks } from './views.js';
 import { resetCamera, shakeCamera } from './camera.js';
 import { isTurned, easeLookBack } from '../model/look.js';
-import { clearTape, cutTape, easeIn } from './loop.js';
+import { clearTape, cutTape, easeIn, endFast } from './loop.js';
 import { setPreference } from './quality.js';
 import { createSim, readySortie } from '../model/sim.js';
 import { createHistory, span, restore, poseAt } from '../model/rewind.js';
@@ -225,13 +225,14 @@ function changeSetting(key, value) {
 }
 /** Four times as fast, then eight, then as it was: whenever the player likes. What ends it by itself: loop.js, needsPilot. */
 function toggleFast() {
+  if (!game.fast && Math.abs(game.time - game.slowedAt) < SLOWED_S) return;        // the tap that meant to slow it down, a moment too late
   const next = SPEEDS[SPEEDS.indexOf(game.fast) + 1] || 0;
   game.fast = game.mode === 'flight' && game.sim && game.sim.heli.alive ? next : 0;
 }
 
 /* ---------- what the pilot is told ---------- */
 const nameOf = kind => (AIR[kind] || GROUND[kind] || { name: kind }).name;
-const SPEEDS = [0, 4, 8];
+const SPEEDS = [0, 4, 8], SLOWED_S = 1;
 const AUTO_TEXT = {
   taken: 'You have control',
   contact: 'Drone ahead, marked for you. You have control',
@@ -260,7 +261,7 @@ function onEvent(event) {
     case 'kill': if (event.by !== 'wing') msg(`${nameOf(event.kind)} destroyed  +${event.score}`, 'good'); break;
     case 'warn': tellWarning(event.kind); break;
     case 'hit':
-      game.fast = 0;
+      endFast();
       flash('radial-gradient(ellipse at center,rgba(255,60,50,.05) 30%,rgba(255,40,30,.55) 100%)', Math.min(1, 0.45 + event.dmg / 60));
       shakeCamera(0.4 + event.dmg / 60);
       break;
@@ -270,13 +271,13 @@ function onEvent(event) {
       shakeCamera(Math.min(1, event.size * 6 / Math.max(20, distance)));
       break;
     }
-    case 'auto': game.fast = 0;             // whoever gets the controls gets them at normal speed
+    case 'auto': endFast();             // whoever gets the controls gets them at normal speed
       if (AUTO_TEXT[event.what]) msg(AUTO_TEXT[event.what], event.what === 'contact' ? 'good' : 'warn');
       break;
     case 'tanker':
       if (event.what === 'here') msg('The fuel truck is here', 'good');      // (the rest the HUD's own line says: ui/hud.js)
       if (event.what !== 'ready') break;
-      game.fast = 0;                        // it may lift: the clock runs as it should again
+      endFast();                            // it may lift: the clock runs as it should again
       msg(liftWords(game.sim), 'good');
       break;
     case 'service': if (event.done) msg('Rearmed and refuelled. Good to go', 'good'); break;

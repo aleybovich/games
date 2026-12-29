@@ -286,8 +286,8 @@ function contextState(sim) {
   if (!heli.alive) return rewindOnOffer() ? 'rewind' : '';
   if (heli.landed && heli.serviceOn) return 'busy';
   if (heli.landing) return 'cancel';
-  if (game.fast) return game.fast === 4 ? 'faster' : 'slow';
-  return comesIn(heli, nearestBase(sim, heli.x, heli.z, true), contextAction === 'land') ? 'land' : 'fast';
+  if (comesIn(heli, nearestBase(sim, heli.x, heli.z, true), contextAction === 'land')) return 'land';
+  return !game.fast ? 'fast' : game.fast === 4 ? 'faster' : 'slow';
 }
 const CONTEXT = {
   land: { text: 'Land', key: 'L', look: '' },

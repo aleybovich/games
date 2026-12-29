@@ -43,11 +43,15 @@ export function easeIn() { easeLeft = EASE_IN_S; }
 
 /**
  * Fast time is the player's to choose, near the enemy too. Only what cannot wait ends it, and once: a missile on its
- * way, a hit, the engines out, ground or a building right ahead. A tap makes it fast again even then.
+ * way, a hit, the engines out, ground or a building right ahead, the start of a landing. A tap makes it fast again even then.
  */
 let trouble = 0;
+export function endFast() {
+  if (game.fast) game.slowedAt = game.time;
+  game.fast = 0;
+}
 function needsPilot({ heli }) {
-  const now = heli.alive ? heli.warn.missiles + (heli.engineOut && !heli.landed ? 1 : 0) + (heli.pullUp ? 1 : 0) : 99;
+  const now = heli.alive ? heli.warn.missiles + (heli.landing ? 1 : 0) + (heli.engineOut && !heli.landed ? 1 : 0) + (heli.pullUp || heli.obstacle ? 1 : 0) : 99;
   const more = now > trouble;
   trouble = now;
   return more;
@@ -57,7 +61,7 @@ function timeScale(dt) {
     easeLeft -= dt;
     return EASE_FROM + (1 - EASE_FROM) * (1 - Math.max(0, easeLeft) / EASE_IN_S);
   }
-  if (needsPilot(game.sim)) game.fast = 0;
+  if (needsPilot(game.sim)) endFast();
   return game.fast || 1;
 }
 
