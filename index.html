@@ -72,13 +72,14 @@ h1 span{color:var(--accent)}
 .install:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .count{font:500 13px/1 var(--f-mono);color:var(--ink-dim);border:1px solid var(--line);border-radius:999px;padding:8px 12px;white-space:nowrap;font-variant-numeric:tabular-nums}
 
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
 .card{
   position:relative;display:flex;flex-direction:column;min-width:0;
   background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;
   transition:transform .25s ease,border-color .25s ease,box-shadow .25s ease;
 }
 .card:hover{transform:translateY(-3px);border-color:rgba(255,139,61,.45);box-shadow:0 18px 40px -18px rgba(0,0,0,.7)}
+@media(max-width:680px){.grid{grid-template-columns:minmax(0,1fr)}}
 .card:only-child{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}
 .cover{position:relative;display:block;aspect-ratio:16/9;overflow:hidden;background:#20364a;max-width:100%}
 .card:only-child .cover{aspect-ratio:auto;min-height:100%}
@@ -86,7 +87,7 @@ h1 span{color:var(--accent)}
 .card:hover .cover img{transform:scale(1.035)}
 .cover::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(12,23,34,.55),transparent 45%);pointer-events:none}
 .badge{position:absolute;left:14px;top:14px;z-index:1;font:600 12px/1 var(--f-display);letter-spacing:.16em;text-transform:uppercase;background:var(--accent);color:var(--accent-ink);padding:6px 9px;border-radius:5px}
-.body{display:flex;flex-direction:column;gap:14px;padding:24px 24px 26px;min-width:0}
+.body{display:flex;flex:1;flex-direction:column;gap:14px;padding:24px 24px 26px;min-width:0}
 .card:only-child .body{padding:32px 32px 34px;justify-content:center}
 .genre{font:500 12px/1 var(--f-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
 h2{margin:0;font:700 clamp(34px,4.4vw,48px)/.95 var(--f-display);text-transform:uppercase;letter-spacing:.005em;text-wrap:balance}
@@ -98,7 +99,7 @@ h2 a:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-rad
 .specs{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:4px 0 0;font-size:14px}
 .specs dt{font:500 11px/1.9 var(--f-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim)}
 .specs dd{margin:0;color:#c3d1dc;min-width:0}
-.actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-top:6px}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-top:auto;padding-top:6px}
 .play{
   display:inline-flex;align-items:center;gap:10px;text-decoration:none;
   background:var(--accent);color:var(--accent-ink);border-radius:9px;padding:14px 22px 13px;
@@ -123,6 +124,7 @@ footer{font:500 12px/1.6 var(--f-mono);color:var(--ink-dim);letter-spacing:.04em
   .card:only-child .body{padding:22px 20px 24px}
   .wrap{gap:28px}
 }
+@media (max-width:370px){h2{font-size:clamp(22px,9vw,33px)}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}.card:hover{transform:none}.card:hover .cover img{transform:none}}
 </style>
 </head>
@@ -138,13 +140,17 @@ footer{font:500 12px/1.6 var(--f-mono);color:var(--ink-dim);letter-spacing:.04em
     <div class="side">
       <span class="status" id="offline" hidden><i></i><span id="offline-t">Ready offline</span></span>
       <button class="install" id="install" type="button" hidden>Install app</button>
-      <span class="count" id="count">3 games</span>
+      <span class="count" id="count">4 games</span>
     </div>
   </header>
 
   <main>
     <section class="grid" id="grid" aria-label="Games">
       <!-- rendered from GAMES below; this static copy shows if scripts are off -->
+      <article class="card">
+        <a class="cover" href="glasswright/" tabindex="-1" aria-hidden="true"><img src="glasswright/cover.jpg" alt="" width="1280" height="720"></a>
+        <div class="body"><h2><a href="glasswright/">Glasswright</a></h2><div class="actions"><a class="play" href="glasswright/">Play</a></div></div>
+      </article>
       <article class="card">
         <a class="cover" href="seaplane/" tabindex="-1" aria-hidden="true"><img src="seaplane/cover.jpg" alt="" width="1280" height="720"></a>
         <div class="body"><h2><a href="seaplane/">Fjord Floatplane</a></h2><div class="actions"><a class="play" href="seaplane/">Play</a></div></div>
@@ -168,6 +174,17 @@ footer{font:500 12px/1.6 var(--f-mono);color:var(--ink-dim);letter-spacing:.04em
 <script>
 /* To add a game: put it in its own folder and add one entry here. */
 const GAMES = [
+  {
+    path: 'glasswright/',
+    title: 'Glasswright',
+    genre: 'Triangle puzzle',
+    badge: 'New',
+    cover: 'glasswright/cover.jpg',
+    coverSmall: 'glasswright/cover-640.jpg',
+    desc: 'Fit every piece of stained glass into the frame. Start with a two-piece hexagon, then turn and flip pieces to solve intricate windows.',
+    chips: ['Phone & desktop', 'Works offline', 'Hints', 'Endless levels'],
+    specs: [['Controls', 'Drag to place, tap to turn, hold to flip'], ['Levels', '120 in six chapters, then endless']]
+  },
   {
     path: 'seaplane/',
     title: 'Fjord Floatplane',

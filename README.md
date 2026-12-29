@@ -2,6 +2,7 @@
 
 Browser games. Live at https://aleybovich.github.io/games/
 
+- [Glasswright](glasswright/) - stained-glass triangle puzzle
 - [Fjord Floatplane](seaplane/) - 3D seaplane simulator
 - [Starward](starward/) - space trading and combat across an endless galaxy
 - [Shahed Hunter](heli/) - Mi-24V helicopter sim: drone defence over the real Odesa, Mykolaiv and Kherson coast
