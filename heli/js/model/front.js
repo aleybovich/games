@@ -3,42 +3,42 @@
 //
 // All of it that lasts is the ledger, state.front: a few numbers for each site. A site has units (state.ents) only
 // while the helicopter is near; what happens to them is written back every second, so nothing is lost when the site
-// goes back to numbers. Two clocks: state.t is seconds of play, front.hours the hours of this world (WORLD.CLOCK
+// goes back to numbers (front-units.js). What the sites hang on, the radars, the dumps and the lorries that bring
+// everything, has rules of its own: front-supply.js. Two clocks: state.t is seconds of play, front.hours the hours of this world (WORLD.CLOCK
 // times as fast), by which things are replaced and mended.
 //
 //   ports     each two standing bring an R-60 for the store every few hours
 //   power     each one standing keeps its city lit, and Control's radar seeing far
 //   bridge    while it stands the repair crews are three times as fast
 import { AIR, FLIGHT, GROUND, HELI, LOAD, WING, WORLD } from './config.js';
-import { ENTRIES, LAUNCH_SITES } from './places.js';
+import { DUMPS, ENTRIES, LAUNCH_SITES, RADARS } from './places.js';
 import { newHeli } from './state.js';
 import { baseById, nearestBase } from './flight.js';
 import { outOfReach } from './tanker.js';
 import { killEntity } from './weapons.js';
 import { nextRandom } from './rng.js';
-import { addGroup, addEntity, between, goalPoint, headingTo, oneOf, radio, spawnAir, spawnUnit, spawnWave } from './spawn.js';
+import { addGroup, between, goalPoint, headingTo, oneOf, radio, spawnAir, spawnWave } from './spawn.js';
+import { away, hasRadar, newUnit, note, replace, standing, planned, unitAt, wakeOrSleep } from './front-units.js';
+import { driveConvoys, newDump, newRadar, passConvoys, roomAt, tickConvoys, tickPosts } from './front-supply.js';
 import { nowLine } from './front-words.js';
 
 const KM = 1000;
-export const LEDGER_VERSION = 1;
-/** What Control knows of from the first day; the small guards have to be found. */
-const PLOTTED = new Set(['launcher', 'depot', 'strela', 'tor', 'pantsir']);
+export const LEDGER_VERSION = 2;
 const REPLACED_H = { launcher: WORLD.LAUNCHER_H, depot: WORLD.STORE_H, tor: WORLD.RADAR_GUARD_H, pantsir: WORLD.RADAR_GUARD_H };
 const isRaider = ent => ent.cls === 'air' && !AIR[ent.kind].gunship;
-const away = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // ---- the ledger -------------------------------------------------------------------------------------------------
 
-const newUnit = kind => ({ hp: GROUND[kind].hp, missiles: GROUND[kind].missiles || 0, known: PLOTTED.has(kind), back: 0, ent: 0 });
-const newSite = place => ({ id: place.id, drones: launchersOf(place) * WORLD.DRONES, refill: 0, leftAt: 0, out: false, units: place.units.map(([kind]) => newUnit(kind)) });
-const launchersOf = place => place.units.filter(([kind]) => kind === 'launcher').length;
+const newSite = place => ({ id: place.id, drones: planned(place, 'launcher') * WORLD.DRONES, nextAt: 0, leftAt: 0, out: false, units: place.units.map(([kind]) => newUnit(kind)) });
 
 /**
  * A new world's ledger.
- *   hours      since the first morning. sites: in the order of places.js: { id, drones, refill (hours towards the
- *              next one), leftAt (when its units last went back to numbers), out (every launcher gone, and said so),
- *              units: [{ hp, missiles, known, back (the hour a destroyed one is replaced, 0: it stands), ent (its
- *              entity while the site is awake, or 0) }] }
+ *   hours      since the first morning. sites: in the order of places.js: { id, drones, nextAt (the hour the next lorries
+ *              may leave for it), leftAt (when its units last went back to numbers), out (every launcher gone, and said
+ *              so), units: front-units.js newUnit }. radars, dumps: the same, in their order, as front-supply.js has them
+ *   convoys    on the road: { id, to (the number of the site), at (metres along the way), units: [{ kind, hp, ent, load
+ *              (drones), part (the unit of the site it replaces, or -1), fell (where on the way it was destroyed) }],
+ *              known, said, there (it has arrived) }. convoysMade: how many there have been
  *   raidT      state.t of the next raid. raids: those still taking off: { site, goal, kinds, nextT, alt, aside, group, up }
  *   spares     helicopters left; spareAt, supplyAt, repairAt: the hours of the next delivery and repair
  *   sky        the weather: { from, to, at (the hour it began to turn), until }
@@ -46,22 +46,20 @@ const launchersOf = place => place.units.filter(([kind]) => kind === 'launcher')
  */
 export function newLedger() {
   return {
-    v: LEDGER_VERSION, hours: 0, tickT: 0, sites: LAUNCH_SITES.map(newSite), raidT: WORLD.FIRST_RAID_S, raids: [],
+    v: LEDGER_VERSION, hours: 0, tickT: 0, sites: LAUNCH_SITES.map(newSite),
+    radars: RADARS.map(place => newRadar(place, newUnit)), dumps: DUMPS.map(place => newDump(place, newUnit)), convoys: [], convoysMade: 0,
+    raidT: WORLD.FIRST_RAID_S, raids: [],
     spares: WORLD.SPARES, spareAt: 0, supplyAt: WORLD.SUPPLY_H, repairAt: 0, sky: { from: 'fair', to: 'fair', at: 0, until: WORLD.SKY_H[0] },
     lost: 0, outs: 0, down: '',
   };
 }
+const placeOf = site => LAUNCH_SITES.find(place => place.id === site.id);
 /** The launchers of a site that stand. */
-export function launchersUp(site) {
-  const { units } = LAUNCH_SITES[indexOf(site)];
-  let up = 0;
-  for (let k = 0; k < units.length; k++) if (units[k][0] === 'launcher' && !site.units[k].back) up += 1;
-  return up;
-}
-const indexOf = site => LAUNCH_SITES.findIndex(place => place.id === site.id);
-export const storeUp = site => LAUNCH_SITES[indexOf(site)].units.every(([kind], k) => kind !== 'depot' || !site.units[k].back);
+export const launchersUp = site => standing(placeOf(site), site, 'launcher');
+export const storeUp = site => standing(placeOf(site), site, 'depot') > 0;
 export const sitesUp = front => front.sites.reduce((sum, site) => sum + (launchersUp(site) > 0 ? 1 : 0), 0);
-const unitAt = (place, k) => ({ x: place.x + place.units[k][1], z: place.z + place.units[k][2] });
+/** Sites something can take off from now: a launcher that stands, and a drone to put on it. */
+export const sitesAtWork = front => front.sites.reduce((sum, site) => sum + (site.drones > 0 && launchersUp(site) > 0 ? 1 : 0), 0);
 
 /** A ledger that was saved, by this version of the game or another: what is still known of it is taken over, the rest is new. */
 export function mendLedger(saved) {
@@ -71,20 +69,29 @@ export function mendLedger(saved) {
   front.spares = Math.min(WORLD.SPARES, Math.max(0, Math.round(number(saved.spares, front.spares))));
   front.sky.at = front.hours;
   front.sky.until = front.hours + WORLD.SKY_H[0];
-  for (const site of front.sites) {
-    const was = Array.isArray(saved.sites) ? saved.sites.find(one => one && one.id === site.id) : null;
-    if (!was || !Array.isArray(was.units) || was.units.length !== site.units.length) continue;
-    site.drones = Math.min(site.drones, Math.max(0, Math.round(number(was.drones, 0))));
-    site.out = Boolean(was.out);
-    site.units.forEach((unit, k) => {
-      const old = was.units[k] || {};
+  // (a save from before there were radars, dumps and more guards has the ones it knew; the rest is new. Lorries that were
+  // on the road start again)
+  const mendUnits = (holder, list) => {
+    const was = Array.isArray(list) ? list.find(one => one && one.id === holder.id) : null;
+    if (!was || !Array.isArray(was.units) || was.units.length > holder.units.length) return null;
+    was.units.forEach((old, k) => {
+      const unit = holder.units[k];
+      if (!old) return;
       unit.hp = Math.min(unit.hp, Math.max(1, number(old.hp, unit.hp)));
       unit.missiles = Math.min(unit.missiles, Math.max(0, number(old.missiles, unit.missiles)));
       unit.back = Math.max(0, number(old.back, 0));
+      unit.sent = unit.back && old.sent === 2 ? 2 : 0;
       unit.known = unit.known || Boolean(old.known);
     });
+    return was;
+  };
+  for (const site of front.sites) {
+    const was = mendUnits(site, saved.sites);
+    if (was) site.drones = Math.min(site.drones, Math.max(0, Math.round(number(was.drones, 0))));
     site.out = launchersUp(site) === 0;
   }
+  for (const radar of front.radars) mendUnits(radar, saved.radars);
+  front.dumps.forEach((dump, i) => { mendUnits(dump, saved.dumps); dump.out = !standing(DUMPS[i], dump, 'depot'); });
   return front;
 }
 /** Fills the state for the world, with a ledger kept from before or a new one. */
@@ -102,100 +109,43 @@ export function setupFront(state, kept) {
   state.radarShare = radarShare(state);
 }
 
-// ---- a site's units ---------------------------------------------------------------------------------------------
+// ---- a site -----------------------------------------------------------------------------------------------------
 
-const entOf = (state, id) => { for (let i = 0; i < state.ents.length; i++) if (state.ents[i].id === id) return state.ents[i]; return null; };
-function putUnit(state, map, place, unit, k) {
-  const kind = place.units[k][0], spot = unitAt(place, k);
-  if (unit.back) {
-    // what is left of it still stands there, burnt out
-    const wreck = addEntity(state, kind, 'ground', spot.x, map.heightAt(spot.x, spot.z), spot.z, 0);
-    Object.assign(wreck, { alive: false, hp: 0, burning: true, deadT: 99 });
-    wreck.ai.mode = 'wreck';
-    unit.ent = wreck.id;
-    return;
-  }
-  const ent = spawnUnit(state, map, { kind, x: spot.x, z: spot.z, headingDeg: 340 + k * 13, known: unit.known });
-  if (!ent) return;                                    // (air defence with the threats off)
-  ent.hp = unit.hp;
-  ent.missiles = unit.missiles;
-  unit.ent = ent.id;
-}
-function takeAway(state, unit) {
-  const at = state.ents.findIndex(ent => ent.id === unit.ent);
-  if (at >= 0) state.ents.splice(at, 1);
-  if (state.heli.targetId === unit.ent) state.heli.targetId = 0;
-  unit.ent = 0;
-}
-/** What has become of the units in the field, written into the ledger. */
-function note(state, place, site) {
+/** What of a site has been destroyed since the last look. */
+function noteSite(state, place, site) {
   const front = state.front;
-  for (let k = 0; k < site.units.length; k++) {
-    const unit = site.units[k], ent = unit.ent ? entOf(state, unit.ent) : null;
-    if (!ent) { unit.ent = 0; continue; }
-    unit.known = unit.known || ent.known;
-    if (ent.alive) {
-      unit.hp = ent.hp;
-      unit.missiles = ent.missiles;
-      continue;
-    }
-    if (unit.back) continue;
-    const kind = place.units[k][0];
-    unit.back = front.hours + (REPLACED_H[kind] || WORLD.GUARD_H);
-    if (kind !== 'depot') continue;
+  note(state, place, site, (k, kind) => {
+    Object.assign(site.units[k], { back: front.hours + (REPLACED_H[kind] || WORLD.GUARD_H), sent: 0 });
+    if (kind !== 'depot') return;
     // with the store goes what waited in it: what stands on the launchers is all there is
     site.drones = Math.min(site.drones, launchersUp(site));
     if (launchersUp(site)) radio(state, 'Control: the drone store at ' + place.name + ' is gone. They have only what is on the launchers.');
-  }
+  });
   if (site.out || launchersUp(site)) return;
   site.out = true;
   front.outs += 1;
   front.raidT = Math.max(front.raidT, state.t + WORLD.RESPITE_S);
   state.events.push({ type: 'site', id: site.id, name: place.name });
-  radio(state, 'Control: the launch site at ' + place.name + ' is out. Nothing will come from there for a while.');
+  radio(state, 'Control: the launch site at ' + place.name + ' is out. Nothing will come from there until lorries bring a new launcher.');
 }
-/** Somebody is shooting at it, or it at us: it is not taken off the field. */
-function isFought(state, unit) {
-  for (const shot of state.shots) if (shot.owner === unit.ent || shot.target === unit.ent) return true;
-  return false;
-}
+/** What lorries have brought to replace something is set up once nobody sees it. */
 function rebuild(state, place, site) {
-  const { front, heli } = state;
   for (let k = 0; k < site.units.length; k++) {
-    const unit = site.units[k];
-    if (!unit.back || unit.back > front.hours) continue;
-    const spot = unitAt(place, k);
-    if (away(heli, spot) < WORLD.UNSEEN_M) continue;
-    takeAway(state, unit);
-    Object.assign(unit, newUnit(place.units[k][0]), { known: unit.known });
+    if (!site.units[k].back || site.units[k].sent !== 2 || away(state.heli, unitAt(place, k)) < WORLD.UNSEEN_M) continue;
+    replace(state, place, site, k);
     if (place.units[k][0] !== 'launcher' || !site.out) continue;
     site.out = false;
     site.drones = Math.max(site.drones, 1);
     radio(state, 'Control: they have a new launcher at ' + place.name + '. Drones will come from there again.');
   }
 }
-function tickSite(state, map, i, dh) {
-  const { front, heli } = state, site = front.sites[i], place = LAUNCH_SITES[i], range = away(heli, place);
-  note(state, place, site);
+function tickSite(state, map, i) {
+  const site = state.front.sites[i], place = LAUNCH_SITES[i];
+  noteSite(state, place, site);
   rebuild(state, place, site);
-  const most = launchersUp(site) * WORLD.DRONES;
-  site.refill = storeUp(site) && site.drones < most ? site.refill + dh : 0;
-  if (site.refill >= WORLD.REFILL_H) {
-    site.refill = 0;
-    site.drones += 1;
-  }
-  const awake = site.units.some(unit => unit.ent);
-  if (range < WORLD.WAKE_M) {
-    if (!awake && front.hours - site.leftAt > WORLD.RELOAD_H) site.units.forEach((unit, k) => { unit.missiles = GROUND[place.units[k][0]].missiles || 0; });
-    // one unit at a time: the ground it stands on may have to be worked out first
-    const k = site.units.findIndex((unit, at) => !unit.ent && !(state.options.threats === 'off' && !PEACEFUL.has(place.units[at][0])));
-    if (k >= 0) putUnit(state, map, place, site.units[k], k);
-  } else if (awake && range > WORLD.SLEEP_M && !site.units.some(unit => unit.ent && isFought(state, unit))) {
-    for (const unit of site.units) if (unit.ent) takeAway(state, unit);
-    site.leftAt = front.hours;
-  }
+  site.drones = Math.min(site.drones, Math.max(1, roomAt(state.front, i, false)));
+  wakeOrSleep(state, map, place, site);
 }
-const PEACEFUL = new Set(['launcher', 'depot']);
 
 // ---- the raids --------------------------------------------------------------------------------------------------
 
@@ -244,10 +194,12 @@ function raidFromSite(state, map, i, standing) {
   const group = addGroup(state, goal.name, kinds.length, false);
   // (Control has seen them take off and says so itself: raids in front.js, not the radar's first call)
   group.called = true;
-  const raid = { site: i, goal: goal.id, kinds, nextT: state.t, alt: Math.round(between(state, ...WORLD.ALT_M)), aside: between(state, -WORLD.ASIDE_M, WORLD.ASIDE_M), group: group.id, up: 0 };
+  // (without a radar of theirs to lead them they fly high and straight)
+  const open = !hasRadar(front, place.id), aside = open ? WORLD.ASIDE_M / 8 : WORLD.ASIDE_M;
+  const raid = { site: i, goal: goal.id, kinds, nextT: state.t, alt: Math.round(between(state, ...(open ? WORLD.OPEN_ALT_M : WORLD.ALT_M))), aside: between(state, -aside, aside), group: group.id, up: 0, open };
   front.raids.push(raid);
   const many = kinds.length === 2 ? 'two drones' : kinds.length === 1 ? 'one drone' : COUNT[kinds.length] + ' drones';
-  radio(state, 'Control: ' + many + ' taking off at ' + place.name + ', for ' + goal.name + '.');
+  radio(state, 'Control: ' + many + ' taking off at ' + place.name + ', for ' + goal.name + (open ? '. They fly high.' : '.'));
   launch(state, map, raid);
   return true;
 }
@@ -277,6 +229,7 @@ function launch(state, map, raid) {
   const ent = spawnAir(state, map, state.options.threats === 'off' && kind === 'geran2armed' ? 'geran2' : kind, spot.x, spot.z, WORLD.LAUNCH_UP_M, yaw, raid.goal);
   ent.group = raid.group;
   ent.ai.alt = raid.alt + (raid.up % 3) * 15;
+  if (raid.open) ent.ai.open = true;
   ent.speed = WORLD.LAUNCH_MS;
   // out to one side of the straight line, each a little apart from the one before it
   const aside = raid.aside + ((raid.up % 3) - 1) * 260;
@@ -291,7 +244,7 @@ function tickRaids(state, map) {
   front.raids = front.raids.filter(raid => raid.kinds.length > 0);
   const inAir = countRaiders(state);
   if (!inAir && !front.raids.length && !heli.landed && !map.isOccupied(heli.x, heli.z)) front.raidT = Math.min(front.raidT, state.t + WORLD.QUIET_S);
-  const standing = sitesUp(front), all = front.sites.length;
+  const standing = sitesAtWork(front), all = front.sites.length;
   if (state.t < front.raidT || inAir >= WORLD.AIR_LEAST + standing * WORLD.AIR_MORE) return;
   const beyond = nextRandom(state) < 1 - (1 - WORLD.BEYOND) * standing / all && front.hours > 1;
   let gone = false;
@@ -314,7 +267,7 @@ function tickGuns(state) {
     const reach = WORLD.GUNS_M * Math.max(1, ent.speed / AIR.geran2.speedMs);
     if (Math.hypot(ent.x - ent.ai.gx, ent.z - ent.ai.gz) > reach) continue;
     ent.ai.guns = true;
-    if (nextRandom(state) < WORLD.GUNS_SHARE) killEntity(state, ent, 'guns');
+    if (nextRandom(state) < (ent.ai.open ? WORLD.OPEN_GUNS : WORLD.GUNS_SHARE)) killEntity(state, ent, 'guns');
   }
 }
 
@@ -397,6 +350,12 @@ function watchHeli(state, map) {
   if (dry) radio(state, 'Control: you are down behind their lines. We will get you out. The helicopter is lost.', 'control', true);
   state.events.push({ type: 'down', reason: front.down });
 }
+/** The enemy's side of the ledger, once a second. */
+function tickLedger(state, map) {
+  tickPosts(state, map);
+  for (let i = 0; i < state.front.sites.length; i++) tickSite(state, map, i);
+  tickConvoys(state, map);
+}
 /** The clock goes on by so many hours in which nobody flies: what was in the air is gone, everything else goes its way. */
 function passHours(state, map, hours) {
   const front = state.front, steps = Math.ceil(hours / 0.25);
@@ -405,7 +364,8 @@ function passHours(state, map, hours) {
   for (const group of state.groups) group.more = false;
   for (let i = 0; i < steps; i++) {
     front.hours += hours / steps;
-    for (let k = 0; k < front.sites.length; k++) tickSite(state, map, k, hours / steps);
+    passConvoys(front, hours / steps);
+    tickLedger(state, map);
     repair(state);
     deliver(state);
   }
@@ -452,10 +412,10 @@ export function stepFront(state, map, dt) {
   state.hour = (state.hour + dh - dt / 3600) % 24;          // (sim.js has counted the step itself already)
   front.tickT += dt;
   if (!state.heli.alive || state.heli.dryT > 0) watchHeli(state, map);
+  driveConvoys(state, dt);
   if (front.tickT < WORLD.TICK_S) return;
-  const passed = front.tickT * WORLD.CLOCK / 3600;
   front.tickT = 0;
-  for (let i = 0; i < front.sites.length; i++) tickSite(state, map, i, passed);
+  tickLedger(state, map);
   tickRaids(state, map);
   tickGuns(state);
   repair(state);

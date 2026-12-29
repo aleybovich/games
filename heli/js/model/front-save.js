@@ -6,11 +6,12 @@ import { ASSETS, BASES, LAUNCH_SITES } from './places.js';
 import { newHeli, newState } from './state.js';
 import { createSim, stepSim } from './sim.js';
 import { nearestBase } from './flight.js';
-import { newHelicopter } from './front.js';
+import { newHelicopter, newLedger } from './front.js';
+import { POSTS, holderAt } from './front-units.js';
 
 export const WORLD_KEY = 'shahedhunter.world.v1';
 /** Goes up by one whenever something in the state changes its meaning; what is missing from it is noticed anyway. */
-export const STATE_VERSION = 1;
+export const STATE_VERSION = 2;
 
 /** The world as text. */
 export function packWorld(state) {
@@ -40,6 +41,21 @@ export function readWorld(storage) {
   } catch (error) { return null; }
 }
 
+/** A state from before there were radars, dumps and convoys (version 1) gets them, whole and as new, and flies on. */
+function upgrade(saved) {
+  const front = saved.state && saved.state.front;
+  if (saved.v !== 1 || !front || !Array.isArray(front.sites)) return;
+  const fresh = newLedger();
+  front.v = fresh.v;
+  for (const key of ['radars', 'dumps', 'convoys', 'convoysMade']) front[key] = fresh[key];
+  front.sites.forEach((site, i) => {
+    site.nextAt = 0;
+    delete site.refill;
+    site.units.forEach(unit => { unit.sent = 0; });
+    if (fresh.sites[i]) site.units.push(...fresh.sites[i].units.slice(site.units.length));
+  });
+  saved.v = STATE_VERSION;
+}
 const sameKeys = (thing, fresh) => Boolean(thing) && typeof thing === 'object' && Object.keys(fresh).every(key => thing[key] !== undefined);
 const sameSpots = (list, places) => Array.isArray(list) && list.length === places.length && places.every((place, i) => list[i].id === place.id && Math.hypot(list[i].x - place.x, list[i].z - place.z) < 1);
 const sound = (thing, fresh) => Object.keys(fresh).every(key => typeof fresh[key] !== 'number' || Number.isFinite(thing[key]));
@@ -48,8 +64,9 @@ function flies(saved) {
   const { state } = saved;
   if (saved.v !== STATE_VERSION || !sameKeys(state, newState()) || !sameKeys(state.heli, newHeli()) || !sound(state, newState()) || !sound(state.heli, newHeli())) return false;
   if (!sameSpots(state.bases, BASES) || !sameSpots(state.assets, ASSETS) || !state.mission || state.mission.id !== 'world' || !state.front) return false;
-  const { sites } = state.front;
-  return Array.isArray(sites) && sites.length === LAUNCH_SITES.length && LAUNCH_SITES.every((place, i) => sites[i].id === place.id && sites[i].units.length === place.units.length)
+  const { front } = state;
+  return sameKeys(front, newLedger()) && front.sites.length + front.radars.length + front.dumps.length === POSTS.length
+    && POSTS.every((place, i) => { const holder = holderAt(front, i); return holder.id === place.id && holder.units.length === place.units.length; })
     && Array.isArray(state.ents) && state.ents.every(ent => Number.isFinite(ent.x + ent.y + ent.z));
 }
 /** Flies a copy on for a little over a second: what is missing deeper down throws here, not in the pilot's hands. */
@@ -61,7 +78,7 @@ function tried(map, state) {
 /** The state to go on with, from what readWorld gave. options: as createSim's. A helicopter that was lost is replaced. */
 export function resumeWorld(map, saved, options = {}) {
   let state = null;
-  try { state = flies(saved) && tried(map, saved.state) ? saved.state : null; } catch (error) { state = null; }
+  try { upgrade(saved); state = flies(saved) && tried(map, saved.state) ? saved.state : null; } catch (error) { state = null; }
   if (!state) {
     const kept = BASES.some(base => base.id === saved.kept.baseId) ? saved.kept : { ...saved.kept, baseId: WORLD.FIRST_BASE };
     state = createSim(map, 'world', { ...options, kept });

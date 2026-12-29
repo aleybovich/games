@@ -108,10 +108,26 @@ export const LAUNCH_SITES = [
   { id: 'hola-prystan', name: 'Hola Prystan', km: 9, ...at(46.4750, 32.5600), units: [...TWO, STORE, IGLA, ZU] },
   { id: 'kinburn', name: 'Kinburn Spit', km: 13, ...at(46.5215, 31.6953), units: [...TWO, STORE, IGLA, ZU] },
   { id: 'nova-kakhovka', name: 'Nova Kakhovka', km: 10, ...at(46.7000, 33.3900), units: [...THREE, STORE, IGLA, ZU, ['strela', -330, -560]] },
-  { id: 'lazurne', name: 'Lazurne', km: 47, ...at(46.1000, 32.5600), units: [...TWO, STORE, IGLA, ZU] },
+  { id: 'lazurne', name: 'Lazurne', km: 47, ...at(46.1000, 32.5600), units: [...TWO, STORE, IGLA, ZU, ['tor', -240, 300]] },
   { id: 'skadovsk', name: 'Skadovsk', km: 53, ...at(46.1522, 32.9267), units: [...THREE, STORE, IGLA, ZU, ['tor', -240, 300]] },
-  { id: 'kalanchak', name: 'Kalanchak', km: 54, ...at(46.2778, 33.2700), units: [...TWO, STORE, IGLA, ['strela', -330, -560]] },
+  { id: 'kalanchak', name: 'Kalanchak', km: 54, ...at(46.2778, 33.2700), units: [...TWO, STORE, IGLA, ['strela', -330, -560], ['pantsir', -240, 300]] },
   { id: 'chaplynka', name: 'Chaplynka', km: 46, ...at(46.3700, 33.4967), units: [...THREE, STORE, IGLA, ZU, ['pantsir', -240, 300]] },
+];
+/**
+ * What those sites hang on (model/front-supply.js), standing the same way. A radar: every place in `covers` is its area,
+ * and its Tor and Pantsir are ready for a helicopter only while it stands. An ammunition dump: lorries take drones, and
+ * whatever has to be replaced, from it to the sites in `feeds`, along the ways of supply-roads.js. A dump's Tor stands
+ * some kilometres behind it, so that what lies nearer to the front is out of its reach. The names say where to look.
+ */
+export const RADARS = [
+  { id: 'west-radar', name: 'West radar', km: 9, ...at(46.4200, 32.2000), covers: ['west-dump', 'kinburn', 'hola-prystan', 'oleshky'], units: [['radar', 0, 0], ['manpads', -480, -420], ['zu23', 300, 260]] },
+  { id: 'south-radar', name: 'South radar', km: 30, ...at(46.2182, 32.4448), covers: ['south-dump', 'lazurne', 'skadovsk'], units: [['radar', 0, 0], ['manpads', -480, -420], ['zu23', 300, 260]] },
+  { id: 'east-radar', name: 'East radar', km: 22, ...at(46.5392, 33.1709), covers: ['east-dump', 'nova-kakhovka', 'kalanchak', 'chaplynka'], units: [['radar', 0, 0], ['manpads', -480, -420], ['strela', 360, 300]] },
+];
+export const DUMPS = [
+  { id: 'west-dump', name: 'West dump', km: 18, ...at(46.3786, 32.5974), feeds: ['oleshky', 'hola-prystan', 'kinburn'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['zu23', 330, -300], ['tor', 1700, 4800]] },
+  { id: 'south-dump', name: 'South dump', km: 38, ...at(46.1838, 32.7957), feeds: ['lazurne', 'skadovsk'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['zu23', 330, -300], ['tor', -900, 700]] },
+  { id: 'east-dump', name: 'East dump', km: 24, ...at(46.4610, 33.0126), feeds: ['nova-kakhovka', 'kalanchak', 'chaplynka'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['strela', 330, -300], ['tor', -900, 700]] },
 ];
 
 /** Where waves enter the box: out at sea to the south-east (from Crimea) and from the east (from the Azov coast). */

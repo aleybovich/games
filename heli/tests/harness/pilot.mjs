@@ -22,11 +22,13 @@ function needsService(state) {
   if (heli.fuelL < HELI.FUEL_L * 0.3 || heli.hp < 50) return true;
   const airSpent = heli.gun < 140 && heli.aam === 0;
   const groundSpent = heli.gun < 140 && heli.atgm === 0 && heli.rockets === 0;
-  const hardLeft = state.ents.some(ent => ent.alive && ent.seen && ARMOUR.includes(ent.kind));
+  const hardLeft = state.ents.some(ent => ent.alive && ent.seen && isArmour(state, ent));
   const raiders = state.ents.some(ent => ent.alive && RAIDER(ent));
   return raiders ? airSpent : groundSpent || (hardLeft && heli.atgm === 0);
 }
 const ARMOUR = ['tor', 'pantsir', 'strela'];
+/** Worth keeping the Shturms for. (In the endless world the next place's air defence is about too, far off.) */
+const isArmour = (state, ent) => ARMOUR.includes(ent.kind) && (!state.front || Math.hypot(ent.x - state.heli.x, ent.z - state.heli.z) < 9000);
 function fullyServed(heli) {
   return heli.gun === LOAD.GUN_ROUNDS && heli.aam === LOAD.AAM && heli.atgm === LOAD.ATGM && heli.fuelL > HELI.FUEL_L * 0.97 && heli.hp >= HELI.HP - 1;
 }
@@ -130,7 +132,7 @@ function wantsMissile(state, quarry, range) {
   if (state.shots.some(shot => shot.owner === -1 && shot.target === quarry.id && shot.kind !== 's8')) return false;
   if (quarry.cls === 'air') return range > 900 || quarry.kind === 'geran3' || quarry.kind === 'ka52';
   if (ARMOUR.includes(quarry.kind)) return true;
-  return !state.ents.some(ent => ent.alive && ARMOUR.includes(ent.kind)) && range > 1500;
+  return !state.ents.some(ent => ent.alive && isArmour(state, ent)) && range > 1500;
 }
 /** What a pilot does when the crew calls an obstacle (heli.obstacle): up, and no faster. The auto-land looks after itself. */
 function heedObstacle(heli, input) {

@@ -460,8 +460,22 @@ export const WORLD = {
   UNSEEN_M: 9500,                // what is replaced or repaired appears only this far from the helicopter
   LAUNCHER_H: 6, STORE_H: 8, GUARD_H: 8, RADAR_GUARD_H: 12,       // hours until what was destroyed is replaced
   RELOAD_H: 1,                   // a guard left alone this long has its missiles again
-  DRONES: 5,                     // the most a site holds for each launcher
-  REFILL_H: 0.4,                 // hours for the store to bring up one more
+  DRONES: 4,                     // the most a site holds for each launcher
+  // the radars
+  RADAR_H: 24,                   // hours until one is replaced
+  BLIND_SHARE: 0.38,             // with its radar gone a Tor or a Pantsir reaches this share as far ...
+  BLIND_TRACK: 1.7, READY_TRACK: 0.8,    // ... and needs so much longer before it fires; with it, a little less than by itself
+  OPEN_ALT_M: [600, 950], OPEN_GUNS: 0.75,   // drones of an area without its radar fly this high, straight, and the guns stop this share
+  // the dumps and the lorries
+  DUMP_H: 24,
+  CONVOY_MS: 18, CONVOY_GAP_M: 55, LANE_M: 2.4, SWERVE_M: 6,
+  LOAD: 4,                       // drones on one lorry
+  LORRIES: 3, BTR_SHARE: 0.4,    // the most lorries in one convoy, and how often a BTR drives in front
+  SEND_H: 1,                     // hours between two convoys to the same site
+  AGAIN_H: 4,                    // what was lost on the road is sent again after this long
+  TELL_M: 16000,                 // a convoy this near the helicopter is worth a word
+  CONVOYS: 14,                   // on the roads at one time
+  WATCHED_M: 34000,              // a convoy this near a forward base of ours is known to Control
   // the raids
   FIRST_RAID_S: 20,
   GAP_S: 460, GAP_LESS_S: 36,    // between raids: so long with every site out, and so much less for each that stands

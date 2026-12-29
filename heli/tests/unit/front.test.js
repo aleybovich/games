@@ -100,14 +100,20 @@ test('with the sites out far fewer drones come than with all of them standing', 
   assert.ok(all > none * 2, `${all} with all, ${none} with none`);
   assert.ok(none > 0, 'but it is never silent for good');
 });
-test('what is destroyed is replaced after its hours, never before the eyes of the pilot', () => {
+test('what is destroyed is replaced once a lorry has brought it, never before the eyes of the pilot', () => {
   const state = begin(), i = site('hola-prystan'), place = LAUNCH_SITES[i], ledger = state.front.sites[i];
   hang(state, place.x, place.z + 4000);
   run(state, map, 8);
   for (const ent of unitsOf(state, i)) killEntity(state, ent, 'gun');
   run(state, map, 2);
   assert.ok(!launchersUp(ledger) && !storeUp(ledger) && ledger.drones === 0);
-  state.front.hours += WORLD.LAUNCHER_H + 0.1;
+  state.front.hours += WORLD.STORE_H + 0.1;
+  hang(state, place.x, place.z - 60000);
+  run(state, map, 2);
+  const convoy = state.front.convoys.find(one => one.to === i);
+  assert.ok(convoy && convoy.units.filter(unit => unit.part >= 0).length === 3, 'the launchers and the store are on the road');
+  assert.equal(launchersUp(ledger), 0, 'and not there yet');
+  convoy.at = 1e9;
   state.ents = state.ents.filter(ent => ent.cls === 'ground');
   hang(state, place.x, place.z + 4000);
   run(state, map, 3);
@@ -265,7 +271,7 @@ test('twelve hours of it: nothing grows, no step gets dearer, there are never si
   run(night, map, 900);
   assert.equal(notFinite(state), '');
   assert.ok(most < 60, `${most} entities`);
-  assert.ok(longest < 45000, `${longest} characters; the long night after a quarter of an hour: ${JSON.stringify(night).length}`);
+  assert.ok(longest < 50000, `${longest} characters; the long night after a quarter of an hour: ${JSON.stringify(night).length}`);
   assert.ok(second < 0.5 && second < first * 3 + 0.05, `${first.toFixed(4)} ms a step, then ${second.toFixed(4)}`);
   assert.ok(state.groups.length < 12 && state.front.raids.length < 5);
   assert.ok(state.assets.some(asset => asset.hp > 0), 'our side is not all gone');
