@@ -77,6 +77,12 @@ export function initMessages() {
     if (up.line) schedule();
     else next();
   });
+  // (what it says is no longer to the point: off the line, or out of the queue)
+  on('unmsg', text => {
+    const at = waiting.findIndex(message => message.text === text);
+    if (at >= 0) waiting.splice(at, 1);
+    else if (up.line && up.line.textContent === text) next();
+  });
   on('banner', (title, sub) => {
     $('#bnT').textContent = title;
     $('#bnS').textContent = sub || '';

@@ -92,6 +92,7 @@ export function isFought(state, unit) {
 }
 /** They have lost something, at a place: what they do about it is front-strikes.js's. */
 export function rile(front, kind, at) {
+  front.day.theirs[kind] = (front.day.theirs[kind] || 0) + 1;
   front.anger += WORLD.ANGER[kind] || 0;
   front.sore = { x: Math.round(at.x), z: Math.round(at.z) };
 }

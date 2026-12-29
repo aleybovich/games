@@ -9,6 +9,7 @@ import { MISSIONS, missionById } from '../model/missions.js';
 import { BASES } from '../model/places.js';
 import { hoursToSpare } from '../model/front.js';
 import { standLines, whenLine } from '../model/front-words.js';
+import { dayLines } from '../model/front-day.js';
 import { span } from '../model/rewind.js';
 import { levelWords } from '../model/quality-levels.js';
 import { solidLine } from '../model/obstacles.js';
@@ -244,7 +245,7 @@ function renderStand() {
       button(`Rewind ${REWIND.SECONDS} s`, '', () => emit('cmd:rewind'), { disabled: !rewindOnOffer() }),
     ]),
     el('p', 'lead', sim.mission.objectives[0].text + '.'),
-    el('div', 'facts', standLines(sim).map(([name, value]) => fact(name, value))),
+    el('div', 'facts', [...standLines(sim), ...dayLines(sim)].map(([name, value]) => fact(name, value))),
   ], [
     button('Settings', '', () => openSheet('settings')),
     button('How to fly', '', () => openSheet('howto')),
@@ -349,7 +350,7 @@ function renderLoss(sim) {
   $('#dbEyebrow').textContent = 'The front · ' + whenLine(front, sim.hour);
   $('#dbEyebrow').className = 'eyebrow bad';
   $('#dbTitle').textContent = title;
-  fill($('#dbBody'), [line ? el('p', 'lead', line) : null, el('p', 'lead', next), el('div', 'facts', standLines(sim).map(([name, value]) => fact(name, value)))]);
+  fill($('#dbBody'), [line ? el('p', 'lead', line) : null, el('p', 'lead', next), el('div', 'facts', [...standLines(sim), ...dayLines(sim)].map(([name, value]) => fact(name, value)))]);
   $('#dbBody').scrollTop = 0;
   $('#dbRewind').hidden = !rewindOnOffer();
   $('#dbRewind').classList.remove('primary');

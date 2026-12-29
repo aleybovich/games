@@ -1,6 +1,6 @@
 // A tiny event bus between the game and the screens, so game code never touches the DOM and the screens never
 // call into the game. Two kinds of event travel on it; docs/ARCHITECTURE.md section 6 lists every one.
-//   news      something happened: msg(text, kind, urgent) banner(title, sub) flash(css, opacity) mode(mode) sim(event)
+//   news      something happened: msg(text, kind, urgent) unmsg(text) banner(title, sub) flash(css, opacity) mode(mode) sim(event)
 //   commands  a screen asks for something, named 'cmd:...': 'cmd:start'(missionId) 'cmd:pause' 'cmd:resume' ...
 const listeners = new Map();
 

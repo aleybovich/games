@@ -19,7 +19,8 @@ import { loadCampaign } from './model/campaign.js';
 import { readWorld } from './model/front-save.js';
 import { readyWorld } from './model/sim.js';
 import { game } from './game/state.js';
-import { on, emit, msg } from './game/bus.js';
+import { on, emit } from './game/bus.js';
+import { initTips, updateTips } from './game/tips.js';
 import { storage } from './game/storage.js';
 import { audio } from './game/audio.js';
 import { initViews, warmViews, paintKillMarks } from './game/views.js';
@@ -104,17 +105,6 @@ function fillScenery(x, y, z) {
   while (updateScenery(x, y, z) > 0);
 }
 
-const FIRST_FLIGHT = IS_TOUCH
-  ? ['Hold ▲ to lift off. Then put a thumb anywhere on the view: push up to go faster, sideways to turn.',
-    'The gun aims itself at the marked target. No red bracket? Tap Tgt first. Then close in and hold Gun.']
-  : ['Hold R to lift off. W speeds up, S slows down, A and D turn. Or drag anywhere on the view with the mouse.',
-    'The gun aims itself at the marked target. No red bracket? Press T first. Then close in and hold Space.'];
-/** The hint about rockets says what the aim help in use makes true: the ring on a drone is part of the full help. */
-function rocketHint() {
-  if (game.settings.aim !== 'full') return 'Rockets fly straight along the nose with Light aim help: keep them for ground targets.';
-  return 'Rockets: get behind the marked drone, about 500 m to 1.1 km back. When the amber ring holds steady on it, ' + (IS_TOUCH ? 'tap Rkt.' : 'press G.');
-}
-
 async function boot() {
   game.settings = loadSettings(storage, IS_TOUCH);
   game.career = loadCareer(storage);
@@ -163,7 +153,7 @@ async function boot() {
   initInput($('#gl'));
   initPwa(showInstall);
   paintKillMarks();
-  on('firstflight', () => [...FIRST_FLIGHT, rocketHint()].forEach(text => msg(text)));
+  initTips();
   // Settings > Buildings changes what the towns are drawn with at once (the other settings have their own listeners)
   on('settings', () => { setBuildingDetail(game.settings.buildings !== 'plain'); setDetailDistance(game.settings.detail); });
   // embedded somewhere (a preview frame, an app shell): there is no games page above this one to go back to
@@ -171,7 +161,7 @@ async function boot() {
   try { framed = window.top !== window.self; } catch (error) { framed = true; }
   if (framed) for (const link of document.querySelectorAll('a.back')) link.hidden = true;
 
-  setFrameHooks(drawHud, dt => { updateFlow(dt); updateContext(); updatePerf(dt); });
+  setFrameHooks(drawHud, dt => { updateFlow(dt); updateTips(dt); updateContext(); updatePerf(dt); });
   const over = titlePose(0).heli;
   fillScenery(over.x, over.y, over.z);
   warmTanker(true);
