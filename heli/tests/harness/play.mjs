@@ -1,9 +1,8 @@
-// Runs the whole game without a browser: boots js/main.js over the stand-in page, lets the scripted pilot fly a
+// Runs the whole game without a browser: boots js/boot.js over the stand-in page, lets the scripted pilot fly a
 // mission through the game's own loop, and saves pictures along the way.
 //   xvfb-run -a node tests/harness/play.mjs outdir [missionId] [--phone] [--minutes 4] [--shots 0,20,60]
 import { mkdirSync } from 'node:fs';
 import { openGame } from './page.mjs';
-import { createPilot, pilotStep } from './pilot.mjs';
 
 const args = process.argv.slice(2);
 const dir = args[0] || '/tmp/play';
@@ -12,6 +11,7 @@ const option = (name, fallback) => { const i = args.indexOf('--' + name); return
 const phone = args.includes('--phone');
 mkdirSync(dir, { recursive: true });
 const page = await openGame(phone ? { width: 844, height: 390, touch: true } : { width: 1366, height: 768 });
+const { createPilot, pilotStep } = await import('./pilot.mjs');
 const { game, frameOnce, save } = page;
 const { emit } = await import('../../js/game/bus.js');
 const FRAME = 1 / 30;

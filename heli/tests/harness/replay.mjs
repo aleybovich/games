@@ -4,12 +4,12 @@
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { openGame } from './page.mjs';
-import { createPilot, pilotStep } from './pilot.mjs';
 
 const dir = process.argv[2] || '/tmp/replay';
 const phone = process.argv.includes('--phone');
 mkdirSync(dir, { recursive: true });
 const page = await openGame(phone ? { width: 844, height: 390, touch: true, settings: { threats: 'real' } } : { width: 1366, height: 768, settings: { threats: 'real' } });
+const { createPilot, pilotStep } = await import('./pilot.mjs');
 const { game, frameOnce, stepGame, settle, save, $, key } = page;
 const { emit } = await import('../../js/game/bus.js');
 const { updateFlow } = await import('../../js/game/flow.js');

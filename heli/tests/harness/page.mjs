@@ -1,4 +1,4 @@
-// A stand-in for the page, so that the whole game (js/main.js and everything it wires) runs in Node: enough of the
+// A stand-in for the page, so that the whole game (js/boot.js and everything it wires) runs in Node: enough of the
 // DOM to parse index.html, find elements, fire events at them and hold 2D canvases (node-canvas). It lays nothing
 // out: CSS is not checked here. Development only.
 import { createRequire } from 'node:module';
@@ -115,7 +115,7 @@ function parse(html, into) {
   assert.equal(open.length, 1, 'all tags closed');
 }
 
-/** Sets up the page at a size, then runs js/main.js as the browser would. Resolves when the game is ready. */
+/** Sets up the page at a size, then runs js/boot.js as the browser would. Resolves when the game is ready. */
 export async function openGame({ width = 1280, height = 720, touch = false, settings = {} } = {}) {
   const screen = createOffscreen(width, height);
   const win = new Target();
@@ -146,7 +146,7 @@ export async function openGame({ width = 1280, height = 720, touch = false, sett
   });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key) } });
   globalThis.top = globalThis;
-  await import('../../js/main.js');
+  await import('../../js/boot.js');
   for (let i = 0; i < 600 && !globalThis.ShahedHunter; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.ok(globalThis.ShahedHunter, 'the game started: ' + doc.querySelector('#fatal').textContent);
   const $ = selector => doc.querySelector(selector);

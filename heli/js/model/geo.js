@@ -1,11 +1,8 @@
 // The map box and its grid: where latitude and longitude land in the game's metres. Pure.
-// Keep in step with tools/bake-map.py. World axes: +x east, +y up, +z south (so north is -z), origin at the box centre.
+// World axes: +x east, +y up, +z south (so north is -z), origin at the box centre.
+import { current } from './region.js';
 
-export const BOX = { lon0: 30.3, lon1: 33.6, lat0: 46.0, lat1: 47.25 };
-export const GRID_W = 2048;
-export const GRID_H = 1024;
-export const WORLD_W_M = 252289;      // east to west across the box at its middle latitude
-export const WORLD_H_M = 138956;      // north to south
+export const { box: BOX, gridW: GRID_W, gridH: GRID_H, worldWM: WORLD_W_M, worldHM: WORLD_H_M } = current();
 export const CELL_X_M = WORLD_W_M / GRID_W;
 export const CELL_Z_M = WORLD_H_M / GRID_H;
 export const HALF_W_M = WORLD_W_M / 2;

@@ -15,9 +15,12 @@ heli/
   index.html               markup only: canvases, touch controls, screens, the import map, one <script>
   css/                     base.css (tokens, buttons, panels) flight.css (touch controls) menu.css map.css
   data/                    the baked map: height.png cover1.png cover2.png aux.png lines.json towns.bin
-  js/main.js               entry module: loads the map, builds everything, wires the screens, starts the loop
+  js/boot.js               page entry, chooses the region before importing main
+  js/regions/south/        the southern front's box, grid, metres and map paths
+  js/main.js               loads the map, builds everything, wires the screens, starts the loop
   js/pwa.js                install prompt and service worker registration (skipped when framed)
   js/model/                pure rules: no DOM, no three.js. Unit-tested in Node
+    region.js              one choice per page, south by default
     geo.js                 the map box, the grid, latitude/longitude to world metres
     mapdata.js             the map as numbers: heightAt, coverAt, isWater, isOccupied, lineOfSight
     pattern.js             the ground pattern (districts, their fields, shelterbelts) shared by shader and scenery
@@ -179,8 +182,10 @@ heli/
 ## 2. How it loads
 
 three.js is r188 (0.188.0): ES modules only, WebGL 2 only. `index.html` holds an import map that
-says where `three` and `three/addons/` come from (jsDelivr, that version), then loads `js/main.js`
-as a module. `js/engine/three.js` is the only file that imports the library: it gathers the core
+says where `three` and `three/addons/` come from (jsDelivr, that version), then loads `js/boot.js`
+as a module. Boot looks up the fragment's `region` in a fixed list. Only south is listed and
+it is the fallback. Boot awaits the data, checks the id and calls `chooseOnce` before importing
+`main.js`. A failed import calls `cannotRun`. `js/engine/three.js` is the only file that imports the library: it gathers the core
 and the post-processing add-ons the game uses into one `THREE` object, and every other module
 imports that. There is no build step and no package to install: what is in the folder, plus those
 library files, is what ships. If the game cannot start, nothing of it runs to say so, so a few
@@ -197,7 +202,12 @@ once at start-up, on any quality, and throws if the text is no longer there, so 
 cannot quietly change the picture (a unit test does the same against the local copy). The bloom's
 blur is checked by its uniforms, not its text, and the opaque drawing context has no check.
 
-Dependencies point one way: `model` imports only other models; `engine` imports three.js and
+Each `regions/<id>/index.js` is plain data with no dependencies on its readers. Only
+`model/region.js` and boot import region data. Models and screens call `current()` before
+deriving constants. Its first call seals the choice even in Node where imports default to
+south. A second choice needs a fresh page or Node process.
+
+Dependencies point one way. Apart from region data, `model` imports only other models; `engine` imports three.js and
 models; `game` imports all three; `ui` imports `game/bus.js`, `game/state.js` and models;
 `main.js` ties them together. A model that needs the DOM, or an engine file that decides a
 rule, is in the wrong folder.
@@ -232,7 +242,12 @@ rule, is in the wrong folder.
 
 ## 4. The map data
 
-`tools/bake-map.py` writes four pictures of `GRID_W` × `GRID_H` (2048 × 1024) cells covering
+The region gives `geo.js` the box, grid and world dimensions. Paths start at the game root.
+`main.js` checks the decoded width and height against the grid before drawing each picture.
+Both the loader and the chart use the region's lines path. A null towns path skips the fetch.
+Missing lines or towns leave the map playable.
+
+For the south, `tools/bake-map.py` writes four pictures of `GRID_W` × `GRID_H` (2048 × 1024) cells covering
 30.3–33.6 E, 46.0–47.25 N (252.3 × 139.0 km), row 0 at the north edge:
 
 | file | red | green | blue |
@@ -1459,6 +1474,9 @@ flight screen's own painter**, so they change when the HUD does and never need r
 
 ## 9. Tests and pictures
 
+`region.test.js` checks the south's ordered data and four 3000-step sorties on real ground.
+Each trace includes the seed at every step and the whole state every 300 steps.
+
 ```
 npm run test:unit                                    models and the offline lists, Node only
 node tests/harness/sim-run.mjs [mission] [--threats off|easy|real]    a scripted pilot flies the missions
@@ -1494,8 +1512,9 @@ CSS layout as it is. Software WebGL takes up to a second a frame at high quality
 
 **Without a browser**: `offscreen.mjs` gives the engine a headless WebGL 2 context (`gl` 10 or
 later; `gl` 8 has only WebGL 1, which three.js no longer runs on) and `pngjs`, `page.mjs` adds
-`canvas` and enough of a DOM to run `index.html` and `js/main.js` whole; all three come from the
-folder named by `HELI_SHOT_MODULES`. `play.mjs` lets the scripted pilot (`pilot.mjs`) fly a mission
+`canvas` and enough of a DOM to parse `index.html` and load `js/boot.js`; all three come from the
+folder named by `HELI_SHOT_MODULES`. Load the pilot after opening the page so its model imports
+leave the choice to boot. `play.mjs` lets the scripted pilot (`pilot.mjs`) fly a mission
 through the real loop and saves pictures with the HUD on. The other scripts draw one part each
 (`models-shot`, `scenery-shot`, `fx-shot`, `hud-shot`, `map-shot`, `cover`); `hud-shot --boxes` outlines
 every box of the flight layout and the helicopter's place. This is fast (many
@@ -1511,7 +1530,7 @@ A rule change comes with a unit test. Look at a picture after any change to a sh
 ## 10. Offline
 
 `sw.js` precaches a generated list (`CORE`) under a generated `VERSION`; the hub's `../sw.js`
-holds the same list in a marked region. After adding, removing or changing any file the game
+holds the same list in a marked region. Both include boot and the modules it imports dynamically. After adding, removing or changing any file the game
 loads: `node tools/gen-precache.mjs` (and `--check`).
 
 The library's files are in `LIBS`, written by hand in both workers: every module `engine/three.js`

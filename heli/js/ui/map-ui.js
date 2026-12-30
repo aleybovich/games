@@ -2,6 +2,7 @@
 // contacts with their tracks, the helicopter with its fuel range and steering line) and the small heading-up
 // radar scope of the flight HUD. Everything is painted on a 2D canvas; the rules of projection, picking and
 // label fitting are in model/map-model.js. A pick on the map asks for steering with emit('cmd:nav', point).
+import { current } from '../model/region.js';
 import * as sim from '../model/sim.js';
 import { game } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
@@ -1945,7 +1946,7 @@ function readCssLook() {
 }
 function fetchLines() {
   if (typeof fetch !== 'function') return;
-  fetch('data/lines.json').then(reply => (reply.ok ? reply.json() : null)).then(lines => {
+  fetch(current().lines).then(reply => (reply.ok ? reply.json() : null)).then(lines => {
     if (lines) layers = prepareLines(lines, game.map);
   }).catch(() => {});
 }

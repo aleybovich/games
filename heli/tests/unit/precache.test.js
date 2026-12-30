@@ -30,7 +30,8 @@ test('both service workers are up to date (run "node tools/gen-precache.mjs" if 
 
 test('the game list holds what the game loads and nothing from tests, tools or docs', () => {
   const files = listGameFiles();
-  for (const needed of ['index.html', 'manifest.webmanifest', 'css/base.css', 'js/main.js', 'js/model/sim.js',
+  for (const needed of ['index.html', 'manifest.webmanifest', 'css/base.css', 'js/boot.js', 'js/main.js', 'js/model/sim.js',
+    'js/model/region.js', 'js/regions/south/index.js',
     'js/engine/terrain.js', 'data/height.png', 'js/game/loop.js', 'js/ui/hud.js', 'icons/icon-192.png']) {
     assert.ok(files.includes(needed), `${needed} is listed`);
   }

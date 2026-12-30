@@ -14,7 +14,7 @@ import { initTanker, warmTanker } from './engine/tanker.js';
 import { initBaseLife, warmBaseLife } from './engine/base-life.js';
 import { createMapData } from './model/mapdata.js';
 import { GRID_W, GRID_H } from './model/geo.js';
-import { TOWNS } from './model/places.js';
+import { current } from './model/region.js';
 import { loadCareer, loadSettings } from './model/career.js';
 import { loadCampaign } from './model/campaign.js';
 import { readWorld } from './model/front-save.js';
@@ -40,7 +40,8 @@ import { paintingHelp, paintStagedScope } from './ui/help-picture.js';
 import { updatePerf } from './ui/perf-ui.js';
 import { initPwa } from './pwa.js';
 
-const PICTURES = ['height', 'cover1', 'cover2', 'aux'];
+const paths = current();
+const PICTURES = Object.keys(paths.pictures);
 const PICTURES_SHARE = 0.6;           // of the progress line; the rest is building
 const WARM_KINDS_LATER = new Set(['mi24']);
 
@@ -59,6 +60,9 @@ async function loadPixels(url) {
     const blob = await (await fetch(url)).blob();
     source = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   } catch (error) { source = await loadImage(url); }      // an older browser without the options
+  if (source.width !== GRID_W || source.height !== GRID_H) {
+    throw new Error(`Wrong map size for ${url}: got ${source.width} × ${source.height}, expected ${GRID_W} × ${GRID_H}.`);
+  }
   const canvas = document.createElement('canvas');
   canvas.width = GRID_W;
   canvas.height = GRID_H;
@@ -70,22 +74,21 @@ async function loadMap() {
   const pictures = {};
   let done = 0;
   // the roads and railways come down beside the pictures, not after them; a map without them still flies
-  const linesComing = fetch('data/lines.json').then(reply => reply.json()).catch(() => {
-    console.warn('No roads: data/lines.json could not be loaded.');
+  const linesComing = fetch(paths.lines).then(reply => reply.json()).catch(() => {
+    console.warn('No roads: ' + paths.lines + ' could not be loaded.');
     return null;
   });
   // (the towns and their streets: six megabytes, read in place; without them the land is still there)
-  const townsComing = fetch('data/towns.bin').then(reply => { if (!reply.ok) throw new Error(String(reply.status)); return reply.arrayBuffer(); }).catch(() => {
-    console.warn('No towns: data/towns.bin could not be loaded.');
+  const townsComing = paths.towns && fetch(paths.towns).then(reply => { if (!reply.ok) throw new Error(String(reply.status)); return reply.arrayBuffer(); }).catch(() => {
+    console.warn('No towns: ' + paths.towns + ' could not be loaded.');
     return null;
   });
   await Promise.all(PICTURES.map(async name => {
-    pictures[name] = await loadPixels('data/' + name + '.png');
+    pictures[name] = await loadPixels(paths.pictures[name]);
     done++;
     setLoading(PICTURES_SHARE * done / PICTURES.length, 'Unfolding the map');
   }));
-  const lines = await linesComing;
-  return createMapData(pictures, lines, await townsComing);
+  return createMapData(pictures, await linesComing, await townsComing);
 }
 
 /** Lets the page paint the progress line between two pieces of building. */
@@ -123,7 +126,11 @@ async function boot() {
     gfx.quality = game.picture.build;
   } catch (error) { console.error(error); showFatal(); return; }
   setLoading(0.02, 'Unfolding the map');
-  try { game.map = await loadMap(); } catch (error) { console.error(error); showFatal('The map could not be loaded. Check the connection and reload the page.'); return; }
+  try { game.map = await loadMap(); } catch (error) {
+    console.error(error);
+    showFatal('The map could not be loaded. Check the connection and reload the page.');
+    return;
+  }
   await build([
     ['Growing the fields', () => {
       initShadows(game.map);
