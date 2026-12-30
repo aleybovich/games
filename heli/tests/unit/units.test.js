@@ -7,7 +7,14 @@ import { RACK_UP_RAD, muzzleOf, onRack, railOf, turnOf } from '../../js/model/un
 import { launchAtHeli } from '../../js/model/weapons.js';
 import { createSim, stepSim } from '../../js/model/sim.js';
 import { poseAt, createHistory, record } from '../../js/model/rewind.js';
-import { LAUNCH_SITES } from '../../js/model/places.js';
+import { DUMPS, LAUNCH_SITES } from '../../js/model/places.js';
+import { SUPPLY_ROADS } from '../../js/model/supply-roads.js';
+import { fieldOf } from '../../js/model/field.js';
+import { unitAt } from '../../js/model/front-units.js';
+import { blastSolids, wallOnWay } from '../../js/model/obstacles.js';
+import { settle } from '../../js/model/spawn.js';
+import { worldOf } from '../../js/model/world.js';
+import { realMap } from './real-map.mjs';
 import { STEP_S, WORLD } from '../../js/model/config.js';
 
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) < by, a + ' is not ' + b);
@@ -98,4 +105,56 @@ test('a drone takes off from its place on the rack, without a jump, and one is g
   }
   assert.equal(poseAt(history, state.t).ents.find(ent => ent.id === racks()[0].id).load, racks()[0].load);
   assert.ok(drone && !drone.ai.rack && drone.y - map.heightAt(drone.x, drone.z) > WORLD.RACK_CLEAR_M);
+});
+
+// ---- the sheds, command posts and bunkers (model/field.js), on the real map
+
+test('they stand on level open ground, clear of the units, of the way drones take off, of the lorries and the roads', async () => {
+  const map = await realMap(), world = worldOf(map), found = [];
+  const field = fieldOf(map);
+  assert.equal(field.length, LAUNCH_SITES.length * 2 + DUMPS.length * 2);
+  for (const at of field) {
+    const place = [...LAUNCH_SITES, ...DUMPS].find(one => one.id === at.place), [{ r }] = at.keepOut, name = at.id;
+    let low = Infinity, high = -Infinity;
+    for (let a = 0; a < 12; a++) {
+      const x = at.x + Math.cos(a) * (r - 2), z = at.z + Math.sin(a) * (r - 2);
+      low = Math.min(low, map.heightAt(x, z));
+      high = Math.max(high, map.heightAt(x, z));
+      assert.ok(!map.isWater(x, z) && map.isOccupied(x, z), name + ' stands dry, on their side');
+    }
+    assert.ok(high - low < 1.2, name + ' stands on level ground');
+    assert.ok(map.roads.clear(at.x, at.z, r, r), name + ' is off the roads');
+    place.units.forEach(([kind], k) => {
+      const spot = settle(map, unitAt(place, k).x, unitAt(place, k).z, false, true), dx = at.x - spot.x, dz = at.z - spot.z;
+      assert.ok(Math.hypot(dx, dz) > r + 20, name + ' is clear of the ' + kind);
+      assert.ok(Math.hypot(spot.x - unitAt(place, k).x, spot.z - unitAt(place, k).z) < 1, 'the ' + kind + ' stands where it is meant to');
+      if (kind !== 'launcher') return;
+      const yaw = (340 + k * 13) * Math.PI / 180, ahead = dx * Math.sin(yaw) - dz * Math.cos(yaw), aside = dx * Math.cos(yaw) + dz * Math.sin(yaw);
+      assert.ok(ahead < 0 || ahead > 300 || Math.abs(aside) > r + 15, name + ' stands in the way of what takes off');
+    });
+    for (const way of Object.values(SUPPLY_ROADS)) for (let i = 1; i < way.length; i++) {
+      const [ax, az] = way[i - 1], [bx, bz] = way[i], length = Math.hypot(bx - ax, bz - az) || 1;
+      const t = Math.min(1, Math.max(0, ((at.x - ax) * (bx - ax) + (at.z - az) * (bz - az)) / length ** 2));
+      assert.ok(Math.hypot(ax + (bx - ax) * t - at.x, az + (bz - az) * t - at.z) > r, name + ' is off the lorries\' way');
+    }
+    world.near(null, at.x, at.z, r, found);
+    assert.ok(found.every(solid => at.solids.includes(solid)), name + ' stands in nothing else');
+  }
+});
+
+test('a shed that is hit burns out as a house does, and stands again when that is forgotten; a bunker does not burn', async () => {
+  const map = await realMap(), state = createSim(map, 'world', { seed: 3, threats: 'off' }), world = worldOf(map), found = [];
+  const [shed] = fieldOf(map), bunker = fieldOf(map).find(at => at.kind === 'bunker');
+  const topOf = at => { world.near(state, at.x, at.z, 2, found); return Math.max(...found.map(solid => solid.y1)) - at.y; };
+  const whole = topOf(shed), earth = topOf(bunker);
+  assert.ok(whole > 4 && whole < 5);
+  const hit = wallOnWay(state, map, shed.x + 60, shed.y + 2, shed.z, shed.x, shed.y + 2, shed.z);
+  assert.equal(hit.solid.what, 'a drone shed');
+  blastSolids(state, map, shed.x, shed.y + 1, shed.z, 6);
+  blastSolids(state, map, bunker.x, bunker.y + 1, bunker.z, 6);
+  assert.deepEqual(state.ruins.list.map(ruin => ruin.lot), [shed.lot]);
+  assert.ok(topOf(shed) < 1.5 && topOf(bunker) === earth);
+  state.ruins.list.length = 0;
+  state.ruins.mark += 1;
+  assert.equal(topOf(shed), whole);
 });

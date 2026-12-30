@@ -82,8 +82,8 @@ export function facesOf(module, options, order = Object.keys(module.JOINTS)) {
   module.build(recorder(order, faces), options);
   return faces;
 }
-/** What a module builds as one geometry, to be shared by every rig of that module. turning: the joints whose lamps go on and off. */
-export function actorGeometry(module, options, turning = []) {
+/** What a module builds as one geometry, to be shared by every rig of that module. turning: the joints whose lamps go on and off; repaint: colour -> the colour to have instead. */
+export function actorGeometry(module, options, turning = [], repaint = {}) {
   const order = Object.keys(module.JOINTS), blinks = new Set(turning);
   const faces = facesOf(module, options, order);
   let count = 0;
@@ -96,7 +96,7 @@ export function actorGeometry(module, options, turning = []) {
     a.set(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
     b.set(r[0] - p[0], r[1] - p[1], r[2] - p[2]);
     n.crossVectors(a, b).normalize();
-    if (!colours.has(colour)) colours.set(colour, lin(colour));
+    if (!colours.has(colour)) colours.set(colour, lin(repaint[colour] || colour));
     const light = colours.get(colour), beacon = blinks.has(order[joint - 1]);
     for (let i = 2; i < points.length; i++) {
       for (const corner of [p, points[i - 1], points[i]]) {

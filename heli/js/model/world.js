@@ -11,6 +11,7 @@ import { createOsmTown } from './osm-town.js';
 import { hullSolids } from './town-hull.js';
 import { createPlants, makeBatch, TREE_REACH, TREE_TOP, TREE_CROWN_FOOT, TREE_STEM, TREE_SUNK_M } from './plants.js';
 import { layoutBase, layoutAsset, layoutRuins, layoutCrossings } from './sites.js';
+import { fieldOf } from './field.js';
 import { roundSolid, lineEnters, before, CROWN, TRUNK } from './solids.js';
 import { ASSETS, BASES, LANDMARKS } from './places.js';
 
@@ -43,6 +44,7 @@ function sitesOf(map, bases, assets) {
     wrecks: assets.map(() => null),
     ruins: layoutRuins(map),
     crossings: layoutCrossings(map, assets),
+    field: fieldOf(map),
     wreckOf(i) { return this.wrecks[i] || (this.wrecks[i] = layoutAsset(map, assets[i], true)); },
   };
   if (standard) laidOut.set(map, sites);
@@ -58,7 +60,7 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
   const streets = map.streets || null;
   const sites = sitesOf(map, bases, assets);
   const keepOut = [];
-  for (const list of [sites.bases, sites.assets, sites.ruins, sites.crossings]) {
+  for (const list of [sites.bases, sites.assets, sites.ruins, sites.crossings, sites.field]) {
     for (const site of list) if (site) keepOut.push(...site.keepOut);
   }
   /** True inside the circles the bases and landmarks keep clear. */
@@ -100,6 +102,7 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
     for (const list of [sites.bases, sites.ruins, sites.crossings]) {
       for (const site of list) for (const solid of site.solids) file(fixed, solid);
     }
+    for (const at of sites.field) for (const solid of ruined.has(at.lot) ? at.burnt : at.solids) file(fixed, solid);
     sites.assets.forEach((site, i) => {
       if (!site) return;
       const wrecked = ((assetsMark >> i) & 1) === 1;
@@ -107,6 +110,7 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
     });
   }
   fileFixed();
+  let fieldGone = '';                   // which of the enemy's field buildings had burnt out when that was done
 
   // ---- towns and trees: worked out a piece of ground at a time, kept while there is room
   // (builtChunks and grownTiles: which pieces are worked out, each with the stamp of the question that last
@@ -235,6 +239,8 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
     if (rm !== ruinsMark) {
       ruinsMark = rm;
       bring(ruined, ruins ? ruins.list : null, 'lot', built, builtChunks, CHUNK_M, BUILDING_REACH_M, 1);
+      const gone = sites.field.filter(at => ruined.has(at.lot)).map(at => at.lot).join();
+      if (gone !== fieldGone) { fieldGone = gone; fileFixed(); }
     }
     if (fm !== felledMark) {
       felledMark = fm;

@@ -11,6 +11,7 @@ import { drawTanker } from '../engine/tanker.js';
 import { totalKills } from '../model/career.js';
 import { GROUND } from '../model/config.js';
 import { AIMS, aimAt, onRack } from '../model/unit-rig.js';
+import { fieldOf } from '../model/field.js';
 import { game } from './state.js';
 
 const DRAW_RANGE_M = 16000;           // beyond this an aircraft is far less than a pixel
@@ -34,6 +35,7 @@ const live = new Map();               // entity or shot id -> { group, kind, wre
 const spare = new Map();              // kind -> groups waiting to be used again
 let stamp = 0;
 const unitPose = { px: 0, look: 0, load: 0, rolled: 0, aims: false, turret: 0, tilt: 0 };
+const STILL = { look: 0, load: 0, rolled: 0, aims: false };
 const scene = { heli: null, pixels: 0 };   // of the pose being drawn: the helicopter, and pixels a metre at one metre
 const pose3 = { rotor: 1, prop: 1, turretYaw: 0, turretPitch: 0, time: 0 };
 
@@ -177,6 +179,21 @@ function drawEntity(ent, dt, eye, moving) {
   view.z = ent.z;
 }
 
+/** The enemy's sheds, command posts and bunkers: standing, or what is left of those that have burnt out (their fire and smoke are smokeRuins's). */
+function drawField(pose, eye) {
+  const ruins = pose.ruins ? pose.ruins.list : null, turn = unitPose;
+  for (const at of fieldOf(game.map)) {
+    const distance = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
+    if (distance > GROUND_RANGE_M) continue;
+    const { group } = viewOf(at.id, at.kind, Boolean(at.burns && ruins && ruins.some(ruin => ruin.lot === at.lot)));
+    Object.assign(turn, STILL);
+    turn.px = scene.pixels / Math.max(1, distance);
+    group.position.set(at.x, at.y, at.z);
+    group.rotation.set(0, -at.yaw, 0, 'YXZ');
+    poseUnit(group, 0, turn);
+  }
+}
+
 /** The second helicopter: the player's own model again. */
 function drawWing(wing, dt, eye) {
   if (Math.hypot(wing.x - eye.x, wing.z - eye.z) > DRAW_RANGE_M) return;
@@ -235,6 +252,7 @@ export function updateViews(pose, dt, time) {
   scene.pixels = pixelScale();
   if (moving) { smokeRuins(pose, dt, eye); smokeFires(pose, dt, eye); }
   for (const ent of pose.ents) drawEntity(ent, dt, eye, moving);
+  drawField(pose, eye);
   if (pose.wing) drawWing(pose.wing, dt, eye);
   drawTanker(pose.heli, pose.tanker, game.map, eye, dt, time);
   for (const shot of pose.shots) drawShot(shot, dt);

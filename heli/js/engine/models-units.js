@@ -15,11 +15,15 @@ import * as DUMP from '../model/actors/ammo-dump.js';
 import * as SHED from '../model/actors/drone-shed.js';
 import * as COMMAND from '../model/actors/command-post.js';
 
+// The module of the dumps paints its second look, the rocket boxes, in the colours it has for what is burnt out: these are the
+// whole ones in their place (the crater that is left of a stack has none of them).
+const UNBURNT = { 0x393635: 0x49563b, 0x524b43: 0x64704c, 0x242425: 0x333f2e, 0x71665a: 0x828471, 0x834932: 0x796c50 };
+
 /**
  * looks: the variants of its module a kind comes in (an entity's `look` picks one); burnt: the one that is left of it;
  * spin: [joint, rad/s] of an aerial that goes round; reachM: nothing of it is farther than this from a metre over its origin;
  * px: pixels a metre of it is on the screen down to which it is drawn whole, under that its body alone (else NEAR_PX): what has
- * large parts that the body alone lacks keeps them longer.
+ * large parts that the body alone lacks keeps them longer; repaint: colours to change.
  */
 const KINDS = {
   tor: { module: TOR, looks: [0], burnt: 1, spin: ['searchRadar', 3], reachM: 6.5 },
@@ -28,7 +32,7 @@ const KINDS = {
   radar: { module: RADAR, looks: [0], burnt: 1, spin: ['aerial', 0.63], reachM: 13, px: 0.7 },
   launcher: { module: LAUNCHER, looks: [0], burnt: 1, spin: null, reachM: 8 },
   truck: { module: LORRY, looks: [0, 2], burnt: 1, spin: null, reachM: 6 },
-  depot: { module: DUMP, looks: [0, 1], burnt: 3, spin: null, reachM: 9, px: 1.2 },
+  depot: { module: DUMP, looks: [0, 1], burnt: 3, spin: null, reachM: 9, px: 1.2, repaint: UNBURNT },
   bunker: { module: DUMP, looks: [2], burnt: 2, spin: null, reachM: 9 },
   shed: { module: SHED, looks: [0], burnt: 1, spin: null, reachM: 13, px: 0.9 },
   command: { module: COMMAND, looks: [0], burnt: 1, spin: null, reachM: 9 },
@@ -49,7 +53,7 @@ let rackPaint = null;
 export function buildUnits(geran) {
   for (const kind of UNIT_KINDS) {
     if (cut[kind]) continue;
-    const { module, looks, burnt } = KINDS[kind], make = (variant, detail) => actorGeometry(module, { variant, detail });
+    const { module, looks, burnt, repaint } = KINDS[kind], make = (variant, detail) => actorGeometry(module, { variant, detail }, [], repaint);
     cut[kind] = { near: looks.map(look => make(look, true)), far: looks.map(look => make(look, false)), burntNear: make(burnt, true), burntFar: make(burnt, false) };
   }
   if (!racks) buildRacks(geran);
