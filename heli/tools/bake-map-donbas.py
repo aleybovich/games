@@ -27,6 +27,7 @@ from scipy import ndimage as ndi
 import shapely
 from shapely.geometry import LineString, Polygon, box, shape
 
+sys.dont_write_bytecode = True
 _spec = importlib.util.spec_from_file_location('bake_map_kharkiv', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bake-map-kharkiv.py'))
 base = importlib.util.module_from_spec(_spec); sys.modules['bake_map_kharkiv'] = base; _spec.loader.exec_module(base)
 WORK, OUT = base.WORK, base.OUT
@@ -43,9 +44,9 @@ KM_LON, KM_LAT = 74.05, 111.2             # kilometres in a degree here
 
 # The elevation tiles' faults. Outside a mapped heap or pit, a pixel this far off the median round it is a fault: first over
 # 450 m, then over 250 m. In the west, where the tiles are at their worst and the land is smooth, less is let pass. On a
-# mapped heap nothing under HEAP_MOST_M is a fault, or the filter would take the heaps for spikes.
+# mapped heap nothing under HEAP_MOST_M is a fault, or the filter would take the heaps for spikes (over 450 m the tallest stands out 68, over 250 m 39).
 SPIKE_WEST_M, SPIKE_EAST_M, EAST_LON = (30.0, 12.0), (36.0, 22.0), 36.9
-HEAP_MOST_M, PIT_MOST_M, LEAST_M = 130.0, 45.0, 5.0        # (and no ground here lies under LEAST_M)
+HEAP_MOST_M, PIT_MOST_M, LEAST_M = (80.0, 50.0), 45.0, 5.0        # (and no ground here lies under LEAST_M)
 COVER_LEVELS = 28                         # the shares of cover in this many steps: the four pictures have to stay under 5 MB
 HEAPS_LISTED, HEAP_LEAST_M, HEAP_APART_M = 90, 25.0, 260.0
 
@@ -173,9 +174,9 @@ class Tiles:
         kept = ndi.binary_dilation(np.asarray(im) > 0, iterations=3)
         east = np.arange(m.shape[1])[None, :] > self.at(EAST_LON, 48)[0]
         mended = 0
-        for size, west_m, east_m in ((9, SPIKE_WEST_M[0], SPIKE_EAST_M[0]), (5, SPIKE_WEST_M[1], SPIKE_EAST_M[1])):
+        for size, west_m, east_m, heap_m in ((9, SPIKE_WEST_M[0], SPIKE_EAST_M[0], HEAP_MOST_M[0]), (5, SPIKE_WEST_M[1], SPIKE_EAST_M[1], HEAP_MOST_M[1])):
             median = ndi.median_filter(m, size); off = m - median
-            bad = np.where(kept, (off > HEAP_MOST_M) | (off < -PIT_MOST_M), np.abs(off) > np.where(east, east_m, west_m))
+            bad = np.where(kept, (off > heap_m) | (off < -PIT_MOST_M), np.abs(off) > np.where(east, east_m, west_m))
             bad |= m < LEAST_M
             mended += int(bad.sum()); m = np.where(bad, median, m)
         # what lies too low still is a whole field of faults: the nearest sound ground
