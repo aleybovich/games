@@ -60,5 +60,8 @@ export function stepFighter(state, fast, dt, taken, fire) {
     f16.fireT = state.t + spec.REST_S;
     fire(mark);
   }
-  if (Math.abs(f16.x) > HALF_W_M + spec.FAR_M || Math.abs(f16.z) > HALF_H_M + spec.FAR_M + 1) landFighter(front);
+  // (on its way home only the edge it goes to counts: it may leave the map over another one first)
+  if (current().homeSide && f16.home) {
+    if ((HOME_E ? f16.x * HOME_E - HALF_W_M : f16.z * HOME_S - HALF_H_M) > spec.FAR_M) landFighter(front);
+  } else if (Math.abs(f16.x) > HALF_W_M + spec.FAR_M || Math.abs(f16.z) > HALF_H_M + spec.FAR_M + 1) landFighter(front);
 }

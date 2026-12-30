@@ -16,14 +16,17 @@ export function initPwa(showSteps) {
     const register = () => {
       try { navigator.serviceWorker.register('sw.js').catch(error => console.warn('Service worker not registered:', error.message)); } catch (error) { /* refused outright */ }
     };
-    // boot.js brings the game in late: the page's own load event is mostly over by now
-    if (document.readyState === 'complete') register();
-    else addEventListener('load', register);
     // A new version took over while this page was open: load it, unless a flight is under way.
     // Not on a first visit, and not when the games hub's worker served the page.
     const sw = navigator.serviceWorker;
     const ownWorkerUrl = new URL('sw.js', location.href).href;
     const servedByOwnWorker = !!sw.controller && sw.controller.scriptURL === ownWorkerUrl;
+    // boot.js brings the game in late: the page's own load event is mostly over by now. (Served by the hub's worker the
+    // whole game is saved already: a second copy would only take room.)
+    if (!sw.controller || servedByOwnWorker) {
+      if (document.readyState === 'complete') register();
+      else addEventListener('load', register);
+    }
     let reloading = false;
     sw.addEventListener('message', event => {
       const version = event.data && event.data.version;

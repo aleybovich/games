@@ -71,6 +71,7 @@ export function checkRegion(region) {
   }
 
   // ---- what hangs on what
+  need(LAUNCH_SITES.length > 0, 'LAUNCH_SITES', 'no drones take off anywhere');
   need(BASES.length > 0, 'BASES', 'there is no airbase and no farp');
   need(BASES.some(base => base.id === region.firstBase), 'index.js', `firstBase '${region.firstBase}' is no base`);
   const isSite = id => LAUNCH_SITES.some(site => site.id === id);

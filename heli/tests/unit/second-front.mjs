@@ -105,6 +105,8 @@ fly(20, [jet]);
 assert.ok(beyond(last) < 0 && saveWorld(storage, late), 'over the map');
 late = resumeWorld(map, readWorld(storage));
 assert.ok(late.front.guard.f16.on);
+// (nearly over another edge: that one does not count)
+if (side !== 'north') Object.assign(late.front.guard.f16, edge[0] ? { z: WORLD_H_M / 2 + GUARD.f16.FAR_M - 50 } : { x: WORLD_W_M / 2 + GUARD.f16.FAR_M - 50 }, { yaw: edge[0] ? Math.PI : Math.PI / 2 });
 fly(600, []);
 assert.ok(!late.front.guard.f16.on && beyond(last) > GUARD.f16.FAR_M, 'it goes home to the ' + side);
 
