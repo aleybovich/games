@@ -18,7 +18,8 @@ import { outOfReach } from './tanker.js';
 import { killEntity } from './weapons.js';
 import { nextRandom } from './rng.js';
 import { addGroup, between, goalPoint, headingTo, oneOf, radio, spawnAir, spawnWave } from './spawn.js';
-import { away, hasRadar, newUnit, note, replace, rile, standing, planned, unitAt, wakeOrSleep } from './front-units.js';
+import { RACK_UP_RAD, RAILS, onRack, railOf } from './unit-rig.js';
+import { away, entOf, hasRadar, newUnit, note, replace, rile, standing, planned, unitAt, wakeOrSleep } from './front-units.js';
 import { driveConvoys, newDump, newRadar, passConvoys, roomAt, tickConvoys, tickPosts } from './front-supply.js';
 import { mendBase, newStrikes, passStrikes, tickStrikes } from './front-strikes.js';
 import { newPatrol, passPatrol, tickPatrol } from './front-patrol.js';
@@ -157,6 +158,22 @@ function tickSite(state, map, i) {
   rebuild(state, place, site);
   site.drones = Math.min(site.drones, Math.max(1, roomAt(state.front, i, false)));
   wakeOrSleep(state, map, place, site);
+  fillRacks(state, place, site);
+}
+/** The launchers of a site that are in the field, in their order. */
+function launchersAwake(state, place, site) {
+  const list = [];
+  for (let k = 0; k < place.units.length; k++) {
+    const ent = place.units[k][0] === 'launcher' && !site.units[k].back && site.units[k].ent ? entOf(state, site.units[k].ent) : null;
+    if (ent && ent.alive) list.push(ent);
+  }
+  return list;
+}
+/** The site's drones stand on its launchers' racks, shared out evenly. With the helicopter near only what takes off changes anything: nothing comes or goes before its eyes. */
+function fillRacks(state, place, site) {
+  const list = launchersAwake(state, place, site), far = away(state.heli, place) > WORLD.RACK_FAR_M;
+  if (!far && list.every(ent => ent.load >= 0)) return;
+  list.forEach((ent, i) => { ent.load = Math.min(RAILS.length, Math.max(0, Math.floor((site.drones + list.length - 1 - i) / list.length))); });
 }
 
 // ---- the raids --------------------------------------------------------------------------------------------------
@@ -240,13 +257,24 @@ function launch(state, map, raid) {
   if (!ready.length || site.drones <= 0) raid.kinds.length = 0;
   if (group) group.more = raid.kinds.length > 1;
   if (!raid.kinds.length) return;
-  const spot = unitAt(place, ready[raid.up % ready.length]);
-  const kind = raid.kinds.shift(), yaw = headingTo(spot.x, spot.z, goal.x, goal.z);
+  // (the next launcher in turn, but rather one that has something on its rack)
+  const awake = launchersAwake(state, place, site), k = ready[raid.up % ready.length];
+  const from = awake.find(ent => ent.id === site.units[k].ent && onRack(ent)) || awake.find(onRack) || awake[0] || null, spot = from || unitAt(place, k);
+  // (what stands on a rack is a Geran: the decoys go last while somebody is near enough to see)
+  const next = from && away(state.heli, place) < WORLD.RACK_FAR_M ? Math.max(0, raid.kinds.findIndex(one => one !== 'gerbera')) : 0;
+  const [kind] = raid.kinds.splice(next, 1), yaw = headingTo(spot.x, spot.z, goal.x, goal.z);
   const ent = spawnAir(state, map, state.options.threats === 'off' && kind === 'geran2armed' ? 'geran2' : kind, spot.x, spot.z, WORLD.LAUNCH_UP_M, yaw, raid.goal);
   ent.group = raid.group;
   ent.ai.alt = raid.alt + (raid.up % 3) * 15;
   if (raid.open) ent.ai.open = true;
   ent.speed = WORLD.LAUNCH_MS;
+  if (from) {
+    // straight off the rack, the topmost first (air-ai.js: offTheRack)
+    railOf(from, onRack(from) - 1, ent);
+    Object.assign(ent, { yaw: from.yaw, pitch: RACK_UP_RAD, speed: WORLD.RACK_SLOW_MS });
+    ent.ai.rack = true;
+    if (from.load > 0) from.load -= 1;
+  }
   // out to one side of the straight line, each a little apart from the one before it
   const aside = raid.aside + ((raid.up % 3) - 1) * 260;
   ent.route.push({ x: (spot.x + goal.x) / 2 + Math.cos(yaw) * aside, z: (spot.z + goal.z) / 2 + Math.sin(yaw) * aside, alt: ent.ai.alt });

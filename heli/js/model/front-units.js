@@ -54,7 +54,7 @@ function putUnit(state, map, place, unit, k) {
   if (unit.back) {
     // what is left of it still stands there, burnt out
     const wreck = addEntity(state, kind, 'ground', spot.x, map.heightAt(spot.x, spot.z), spot.z, 0);
-    Object.assign(wreck, { alive: false, hp: 0, burning: true, deadT: 99 });
+    Object.assign(wreck, { alive: false, hp: 0, burning: true, deadT: 99, look: k % 2 });
     wreck.ai.mode = 'wreck';
     unit.ent = wreck.id;
     return;
@@ -62,6 +62,7 @@ function putUnit(state, map, place, unit, k) {
   const ent = spawnUnit(state, map, { kind, x: spot.x, z: spot.z, headingDeg: 340 + k * 13, known: unit.known });
   if (!ent) return;                                    // (air defence with the threats off)
   ent.hp = unit.hp;
+  ent.look = k % 2;                                    // (two stacks side by side differ)
   ent.missiles = unit.missiles;
   ent.ai.cue = cueOf(state.front, place.id, kind);
   unit.ent = ent.id;

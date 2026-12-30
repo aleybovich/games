@@ -1,6 +1,6 @@
 // Enemy aircraft: strike drones and cruise missiles flying their routes and diving on what they came for, the
 // armed Geran's rear-facing missile, Lancets hunting a base, the Orlan that calls a missile strike, and the Ka-52. Pure.
-import { AIR, DRONE, DRONE_FLIGHT, KA52, BASE, DEFENCE, SOLID } from './config.js';
+import { AIR, DRONE, DRONE_FLIGHT, KA52, BASE, DEFENCE, SOLID, WORLD } from './config.js';
 import { clamp, angleDelta, approach } from './rng.js';
 import { hurtHeli, launchAtHeli, enemyGun, headingOf } from './weapons.js';
 import { clearSight, hitAsset, blastSolids, ruinReachM, topOnWay, overTheRoofs, wallOnWay, wreck } from './obstacles.js';
@@ -213,8 +213,24 @@ function wayDownClear(state, map, ent, goalRange, dt) {
   // (what stands hard by the mark is the mark, as far as the blast goes)
   return (1 - hit.t) * goalRange < DRONE_FLIGHT.ASSET_HIT_M * 0.5;
 }
+/** Off its launcher's rack: straight on and up the way the rack points, faster and faster, until it is clear of the ground. */
+function offTheRack(ent, map, dt) {
+  ent.speed = approach(ent.speed, WORLD.LAUNCH_MS, WORLD.RACK_ACCEL_MS2 * dt);
+  const level = Math.cos(ent.pitch) * ent.speed;
+  ent.vx = Math.sin(ent.yaw) * level;
+  ent.vy = Math.sin(ent.pitch) * ent.speed;
+  ent.vz = -Math.cos(ent.yaw) * level;
+  ent.x += ent.vx * dt;
+  ent.y += ent.vy * dt;
+  ent.z += ent.vz * dt;
+  if (ent.y - map.heightAt(ent.x, ent.z) > WORLD.RACK_CLEAR_M) ent.ai.rack = false;
+}
 function stepStrikeDrone(state, map, ent, spec, dt) {
   const ai = ent.ai, heli = state.heli;
+  if (ai.rack) {
+    offTheRack(ent, map, dt);
+    return;
+  }
   if (ai.mode === 'dive') {
     stepDive(state, map, ent, spec, dt);
     return;

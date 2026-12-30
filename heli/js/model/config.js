@@ -493,6 +493,8 @@ export const WORLD = {
   SIZE: 1.1, SIZE_MORE: 0.17, SIZE_VARY: 1.4, RAMP_S: 1200,       // drones in one: so many, more for each site standing; small at first
   AIR_LEAST: 2, AIR_MORE: 0.45,   // with so many in the air, and so many more for each site standing, no raid starts
   LAUNCH_EVERY_S: 9, LAUNCH_UP_M: 12, LAUNCH_MS: 26,
+  RACK_FAR_M: 2500,              // drones are moved from rack to rack only while the helicopter is farther off than this
+  RACK_SLOW_MS: 6, RACK_ACCEL_MS2: 20, RACK_CLEAR_M: 16,   // off the rack: how fast at first, how much faster every second, straight on until this high over the ground
   LEAST_KM: 25, MOST_KM: 110, ASIDE_M: 9000, ALT_M: [90, 420],
   BEYOND: 0.18,                  // share of the raids that come from beyond the map while every site stands
   BEYOND_KM: 48, BEYOND_CLEAR_M: 16000,

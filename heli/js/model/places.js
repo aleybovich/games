@@ -99,19 +99,21 @@ export const ENEMY_SITES = [
 /**
  * Where the drones of the endless world take off (model/front.js), on open ground beside those places. km: how far
  * behind the front. units: [kind, metres east, metres south] of the middle; `store` is where the drones wait. Two or
- * three launchers each; a radar-guided guard only far behind the front.
+ * three launchers each; a radar-guided guard only far behind the front. built: what stands there besides (model/field.js), [kind,
+ * metres east, metres south, the heading its front has]: on level open ground, clear of the units, of the way the drones take off
+ * and of the lorries' road (tests/unit/units.test.js looks).
  */
 const TWO = [['launcher', -150, 0], ['launcher', 150, 40]], THREE = [['launcher', -210, 20], ['launcher', 0, -40], ['launcher', 210, 30]];
 const STORE = ['depot', 40, 430], IGLA = ['manpads', -560, -420], ZU = ['zu23', 320, -330];
 export const LAUNCH_SITES = [
-  { id: 'oleshky', name: 'Oleshky', km: 9, ...at(46.5583, 32.7933), units: [...TWO, STORE, IGLA, ZU] },
-  { id: 'hola-prystan', name: 'Hola Prystan', km: 9, ...at(46.4750, 32.5600), units: [...TWO, STORE, IGLA, ZU] },
-  { id: 'kinburn', name: 'Kinburn Spit', km: 13, ...at(46.5215, 31.6953), units: [...TWO, STORE, IGLA, ZU] },
-  { id: 'nova-kakhovka', name: 'Nova Kakhovka', km: 10, ...at(46.7000, 33.3900), units: [...THREE, STORE, IGLA, ZU, ['strela', -330, -560]] },
-  { id: 'lazurne', name: 'Lazurne', km: 47, ...at(46.1000, 32.5600), units: [...TWO, STORE, IGLA, ZU, ['tor', -240, 300]] },
-  { id: 'skadovsk', name: 'Skadovsk', km: 53, ...at(46.1522, 32.9267), units: [...THREE, STORE, IGLA, ZU, ['tor', -240, 300]] },
-  { id: 'kalanchak', name: 'Kalanchak', km: 54, ...at(46.2778, 33.2700), units: [...TWO, STORE, IGLA, ['strela', -330, -560], ['pantsir', -240, 300]] },
-  { id: 'chaplynka', name: 'Chaplynka', km: 46, ...at(46.3700, 33.4967), units: [...THREE, STORE, IGLA, ZU, ['pantsir', -240, 300]] },
+  { id: 'oleshky', name: 'Oleshky', km: 9, ...at(46.5583, 32.7933), units: [...TWO, STORE, IGLA, ZU], built: [['shed', -90, 190, 20], ['command', 70, 150, 75]] },
+  { id: 'hola-prystan', name: 'Hola Prystan', km: 9, ...at(46.4750, 32.5600), units: [...TWO, STORE, IGLA, ZU], built: [['shed', 70, 200, 340], ['command', -60, 150, 290]] },
+  { id: 'kinburn', name: 'Kinburn Spit', km: 13, ...at(46.5215, 31.6953), units: [...TWO, STORE, IGLA, ZU], built: [['shed', -120, 150, 35], ['command', 60, 210, 100]] },
+  { id: 'nova-kakhovka', name: 'Nova Kakhovka', km: 10, ...at(46.7000, 33.3900), units: [...THREE, STORE, IGLA, ZU, ['strela', -330, -560]], built: [['shed', 90, 220, 350], ['command', -80, 180, 265]] },
+  { id: 'lazurne', name: 'Lazurne', km: 47, ...at(46.1000, 32.5600), units: [...TWO, STORE, IGLA, ZU, ['tor', -240, 300]], built: [['shed', 60, 180, 10], ['command', 150, 210, 300]] },
+  { id: 'skadovsk', name: 'Skadovsk', km: 53, ...at(46.1522, 32.9267), units: [...THREE, STORE, IGLA, ZU, ['tor', -240, 300]], built: [['shed', -100, 210, 25], ['command', 110, 170, 80]] },
+  { id: 'kalanchak', name: 'Kalanchak', km: 54, ...at(46.2778, 33.2700), units: [...TWO, STORE, IGLA, ['strela', -330, -560], ['pantsir', -240, 300]], built: [['shed', 80, 170, 330], ['command', 0, 250, 250]] },
+  { id: 'chaplynka', name: 'Chaplynka', km: 46, ...at(46.3700, 33.4967), units: [...THREE, STORE, IGLA, ZU, ['pantsir', -240, 300]], built: [['shed', -70, 240, 15], ['command', 100, 150, 110]] },
 ];
 /**
  * What those sites hang on (model/front-supply.js), standing the same way. A radar: every place in `covers` is its area,
@@ -125,9 +127,9 @@ export const RADARS = [
   { id: 'east-radar', name: 'East radar', km: 22, ...at(46.5392, 33.1709), covers: ['east-dump', 'nova-kakhovka', 'kalanchak', 'chaplynka'], units: [['radar', 0, 0], ['manpads', -480, -420], ['strela', 360, 300]] },
 ];
 export const DUMPS = [
-  { id: 'west-dump', name: 'West dump', km: 18, ...at(46.3786, 32.5974), feeds: ['oleshky', 'hola-prystan', 'kinburn'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['zu23', 330, -300], ['tor', 1700, 4800]] },
-  { id: 'south-dump', name: 'South dump', km: 38, ...at(46.1838, 32.7957), feeds: ['lazurne', 'skadovsk'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['zu23', 330, -300], ['tor', -900, 700]] },
-  { id: 'east-dump', name: 'East dump', km: 24, ...at(46.4610, 33.0126), feeds: ['nova-kakhovka', 'kalanchak', 'chaplynka'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['strela', 330, -300], ['tor', -900, 700]] },
+  { id: 'west-dump', name: 'West dump', km: 18, ...at(46.3786, 32.5974), feeds: ['oleshky', 'hola-prystan', 'kinburn'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['zu23', 330, -300], ['tor', 1700, 4800]], built: [['bunker', 60, -60, 200], ['bunker', 110, 150, 340]] },
+  { id: 'south-dump', name: 'South dump', km: 38, ...at(46.1838, 32.7957), feeds: ['lazurne', 'skadovsk'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['zu23', 330, -300], ['tor', -900, 700]], built: [['bunker', -90, 20, 95], ['bunker', 90, 150, 355]] },
+  { id: 'east-dump', name: 'East dump', km: 24, ...at(46.4610, 33.0126), feeds: ['nova-kakhovka', 'kalanchak', 'chaplynka'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['strela', 330, -300], ['tor', -900, 700]], built: [['bunker', 80, -50, 190], ['bunker', 80, 160, 20]] },
 ];
 /**
  * Howitzers that shell one of our forward bases each (model/front-strikes.js): `shells` is its id. A few kilometres

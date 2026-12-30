@@ -70,7 +70,8 @@ export function newEntity(id, kind, cls, side) {
     //   vx vy vz   velocity, m/s (what the gun leads and the missiles lead). maxHp: hp when new.
     //   group      the wave it came with (state.groups), or 0. known: a mission marked it, so it is always on the map.
     //   loop       its route starts again at the end (patrols); otherwise it stops there.
-    vx: 0, vy: 0, vz: 0, maxHp: 1, group: 0, known: false, loop: false,
+    //   look       which of its kind's looks it has, where there are several. load: drones on a launcher's rack, or -1: nobody counts.
+    vx: 0, vy: 0, vz: 0, maxHp: 1, group: 0, known: false, loop: false, look: id % 2, load: -1,
   };
 }
 

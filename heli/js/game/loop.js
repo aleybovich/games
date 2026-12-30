@@ -7,7 +7,7 @@ import { updateTerrain, setTrodden } from '../engine/terrain.js';
 import { updateSky } from '../engine/sky.js';
 import { updateScenery, sceneryFollows } from '../engine/scenery.js';
 import { simEvent, updateFx } from '../engine/fx.js';
-import { dimLamps } from '../engine/models.js';
+import { dimLamps, dimUnits } from '../engine/models.js';
 import { truckNoise } from '../engine/tanker.js';
 import { stepSim } from '../model/sim.js';
 import { record, poseAt } from '../model/rewind.js';
@@ -178,6 +178,7 @@ function draw(pose, moved, dt, blank) {
   sceneryFollows(pose);
   updateScenery(eye.x, eye.y, eye.z);
   dimLamps(env.night);
+  dimUnits(env.night);
   setTrodden(pose.ents);
   updateTerrain();
   updateSky();

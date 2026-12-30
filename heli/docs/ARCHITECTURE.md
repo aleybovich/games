@@ -58,7 +58,9 @@ heli/
     tanker-way.js          where it stops and how it drives in and out, clear of everything
     tanker-act.js          its visit as a list of stages; where truck, driver, nozzle and hose are at a moment of it
     person-rig.js          a shorter stride, a turn with a load, a hand led to a handle: on top of the designer's moves
-    actors/                the designer's truck, person (and moves) and nozzle, as they came: parts on joints
+    actors/                the designer's truck, people (and moves), nozzle, enemy vehicles, dumps and sheds, as they came: parts on joints
+    unit-rig.js            the enemy's vehicles as joints: where turrets point, where missiles, shells and drones leave
+    field.js               the sheds, command posts and bunkers at launch sites and dumps: where they stand, their solids
     chatter.js             the small talk on the radio: written lines, picked by what happens (state.talk)
     ground-ai.js           air defence, vehicles, boats
     radar.js               what friendly radar sees, ground control's calls
@@ -117,6 +119,7 @@ heli/
     scenery-sites.js       bases and landmarks
     models.js              every aircraft, vehicle and missile, built in code: the entry (makeModel, animateModel)
     models-kit.js          the shape toolkit; models-paint.js the painted skins; -mi24 -air -ground -shots the shapes
+    models-units.js        the enemy's vehicles, stacks and field buildings in the designer's models: near, far, burnt, turning
     actor.js               anything with joints from a module of parts, as one skinned mesh; a hose
     tanker.js              the fuel truck's visit drawn: truck, driver, nozzle, hose, lamps, dust
     particles.js           pooled point sprites: fire, smoke, sparks, spray
@@ -380,6 +383,14 @@ helicopter is up again). Angles called `turn` in these files are the models' own
   units: a new kind of thing at a site is a row in `places.js` (at the end of its `units`, so that old saves still fit)
   and a price in hours in `WORLD`. `front.radars` and `front.dumps` are kept the same way, by the same code
   (`front-units.js`: `POSTS` is all the places in one list, `holderAt` the ledger's row of each).
+- *What stands on the racks.* A site's drones stand on its launchers: `ent.load` of a launcher that is awake, shared out by
+  `front.js: fillRacks`. With the helicopter nearer than `RACK_FAR_M` only a launch changes it, so nothing appears or
+  vanishes before its eyes. A drone leaves from its own rail (`unit-rig.js: railOf`), straight up the rack's slope
+  (`air-ai.js: offTheRack`) until it is clear of the ground, and only then turns to its way. A launcher nobody counts for
+  (`load` -1: the missions) has a full rack. `ent.look` picks among the looks of a kind (lorries, stacks).
+- *What is built there* (`places.js: built`, `model/field.js`): a drone shed and a command post at each launch site, two
+  bunkers at each dump. No units: solids of the world, like the houses, and like a house a shed or a command post burns
+  out when it is hit (`state.ruins`, by its `lot`) and is put up again with the houses. They hold nothing the rules know of.
 - *Radars* (`places.js: RADARS`). Each place is in the `covers` of one. `cueOf` says for a Tor or a Pantsir whether that
   radar stands; `note()` writes it on the unit (`ent.ai.cue`) each second, and `ground-ai.js` makes its reach and its time
   to fire from it (`BLIND_SHARE`, `BLIND_TRACK`, `READY_TRACK`). `threatRings` does the same, so the ring on the map
@@ -460,6 +471,7 @@ A solid (`solids.js`) is a box or a round from one height to another, with a nam
   (`trees.js`), and every quality setting draws every tree where the helicopter can meet it. With
   Plants on Plain the light scenery draws a wood's spare trees (`batch.spare`, three in five of
   those among trees) only within 250 m; on Detailed they are lumps of ten triangles further out;
+- the enemy's sheds, command posts and bunkers (`field.js`), as a few boxes each;
 - a road or a railway is a lane: no leaf comes within `plants.js: LANE_HALF_M` (10 m) of its middle
   line, so a helicopter may follow one at any height.
 
@@ -1060,6 +1072,19 @@ before the eye in the frames that warm the shaders (`warmTanker`). The chase vie
 awaited (`camera.js: visited`). Crops lie flat under the helicopter, on the truck's track and where the driver walks
 (`tanker-act.js: laidFlat` -> `scenery-flora.js: layCropsFlat`, at most twelve strips).
 
+### The enemy's vehicles
+`models-units.js` draws them with the designer's modules (`KINDS`: which module, its looks, its burnt variant). A copy is
+one rig of joints (`actor.js: makeRig`) that wears one of its kind's geometries, all made at loading and shared: whole
+near the eye, the body alone (`detail: false`) farther off, burnt out. Which one goes by the pixels a metre of it is on the
+screen (`NEAR_PX`, or the kind's own `px`), so a zoom and the level of the picture count too. One draw call a unit however
+much of it turns, and a second for the drones on a launcher's rack (five in one geometry, the first `load` of them drawn).
+`views.js: drawUnit` gives each its pose: the wheels turn by the way it has gone, the turret follows the helicopter while
+the unit tracks it (`ent.track`, also in a replay's pose) or has it in reach of its gun, and what is left of it keeps the
+turn it had. `unit-rig.js` has the same joints as pure arithmetic, so a missile leaves (`weapons.js: launchAtHeli`) from
+where the launcher is drawn. A vehicle within 1.2 km leans with the ground under it. Lamps glow in the field as `dimUnits`
+says; only lorries that drive have a halo. A new vehicle is a module in `model/actors`, a row in `KINDS`, and a row in
+`unit-rig.js: AIMS` if it aims. The colours of a module can be changed on the way in (`repaint`), never in its file.
+
 ### Towns
 
 The towns are real: every building stands on an outline of `data/towns.bin` and every lane is one of its
@@ -1187,7 +1212,8 @@ There are no simpler models for the distance yet: every building in range is dra
 
 Models (`models.js`) are built in code from a small toolkit, nose along −z. `makeModel(kind)`
 returns a `THREE.Group` whose `userData.parts` names what moves (`rotor`, `tailRotor`, `turret`,
-`gun`, `prop`); `animateModel(group, dt, pose)` turns them.
+`gun`, `prop`); `animateModel(group, dt, pose)` turns them. The kinds of `models-units.js` have joints instead and are
+posed with `poseUnit`.
 
 ## 8. The screens
 

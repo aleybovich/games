@@ -75,7 +75,7 @@ function entPose(a, b, share) {
     id: a.id, kind: a.kind, cls: a.cls, side: a.side, alive: a.alive, burning: a.burning, seen: a.seen,
     x: lerp(a.x, b.x, share), y: lerp(a.y, b.y, share), z: lerp(a.z, b.z, share),
     yaw: turn(a.yaw, b.yaw, share), pitch: turn(a.pitch, b.pitch, share), roll: turn(a.roll, b.roll, share),
-    speed: lerp(a.speed, b.speed, share), hp: a.hp,
+    speed: lerp(a.speed, b.speed, share), hp: a.hp, track: a.track, look: a.look, load: a.load,
   };
 }
 function shotPose(a, b, share, ahead) {
