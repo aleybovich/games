@@ -27,8 +27,9 @@ const CONTENT_TYPES = {
   '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
   '.png': 'image/png', '.jpg': 'image/jpeg',
 };
-// taking a screenshot reads the canvas back, and the software driver says so every time: not the game's doing
-const DRIVER_NOISE = /GPU stall due to ReadPixels/;
+// not the game's doing: taking a screenshot reads the canvas back, and the software driver says so every time; and
+// these pages get no service worker (serviceWorkers: 'block' below), which the browser says when the game asks for one
+const DRIVER_NOISE = /GPU stall due to ReadPixels|Service Worker registration blocked by Playwright/;
 
 function fulfillFile(route, file, headers = {}) {
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return route.fulfill({ status: 404, contentType: 'text/plain', body: `not found: ${file}` });
