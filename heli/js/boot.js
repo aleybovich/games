@@ -3,6 +3,7 @@ import { chooseOnce } from './model/region.js';
 
 const regions = new Map([
   ['south', async () => (await import('./regions/south/index.js')).south],
+  ['kharkiv', async () => (await import('./regions/kharkiv/index.js')).kharkiv],
   ['test', async () => (await import('./regions/test/index.js')).test],
 ]);
 

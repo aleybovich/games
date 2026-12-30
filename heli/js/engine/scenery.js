@@ -20,7 +20,7 @@ import { TILE_M } from '../model/pattern.js';
 import { WOOD_STEP_M } from '../model/plants.js';
 import { makeSceneryMaterial } from './scenery-shader.js';
 import { treeGeometry, farTreeGeometry, TREE_FAR_COLOR, TREE_HALF_WIDTH } from './scenery-geo.js';
-import { buildingGeometries } from './scenery-town.js';
+import { buildingGeometries, LANDMARK_REACH_M, LANDMARK_TOP_M, unusedShapes } from './scenery-town.js';
 import { shapeGeometry, shadeGeometry, shapeLook, shapeCount, lookOf } from './scenery-parts.js';
 import { createPlanter, makeBatch, MODEL_FROM } from './scenery-plant.js';
 import { createModelRing } from './scenery-near.js';
@@ -64,7 +64,7 @@ const KEEP_BEYOND_M = 260;            // and kept this much farther, so wobbling
 const EDGE_M = 16;                    // a tree is looked for in the tiles this far round it
 const RESCAN_M = 30;                  // the eye must move this far before the tiles are looked over again
 const RECAST_M = 25;                  // and the circle of shadows this far before its casters are picked again
-const TREE_SHADE_M = 22, TOWN_SHADE_M = 64, SITE_SHADE_M = 60;     // the tallest of each: how long a shadow it can throw
+const TREE_SHADE_M = 22, TOWN_SHADE_M = Math.max(64, LANDMARK_TOP_M), SITE_SHADE_M = 60;     // the tallest of each: how long a shadow it can throw
 const FRAME_BUDGET_MS = 2;            // filling stops for this frame once it has taken this long
 const FAR_BLOCKS = 2;                 // a far tile is this many near tiles a side
 const SPARE_TILES = 2;                // a near tile is this many tiles of spare trees a side: small ones, so that little more stands
@@ -117,9 +117,9 @@ const now = () => performance.now();
 
 // ---- pools: InstancedMeshes of a few sizes, reused for ever
 
-function makePool(geometry, material, tileM) {
+function makePool(geometry, material, tileM, marginM = 70) {
   // every tile of a layer is the same size, so one sphere round the tile's middle serves all its meshes for culling
-  const sphere = new THREE.Sphere(new THREE.Vector3(0, 12, 0), tileM * 0.7072 + 70);
+  const sphere = new THREE.Sphere(new THREE.Vector3(0, 12, 0), tileM * 0.7072 + marginM);
   return { geometry, material, sphere, spare: [], triangles: geometry.userData.triangles };
 }
 
@@ -506,17 +506,18 @@ function buildLayers() {
   useTrees();
   const lit = { litShare: WINDOWS_LIT, litPower: WINDOW_LIGHT };
   const walls = makeSceneryMaterial({ facade: true, town: true, sinkOnly: true, ...lit, fade: [-2, -1, townM * TOWN_FADE_FROM, townM] });
-  const pools = buildingGeometries().map(geometry => makePool(geometry, walls, TILE_M)), body = bodyGeometry();
+  const margin = Math.max(70, Math.hypot(LANDMARK_REACH_M, LANDMARK_TOP_M));
+  const pools = buildingGeometries(true).map(geometry => makePool(geometry, walls, TILE_M, margin)), body = bodyGeometry();
   if (pools.length !== MODEL_FROM) throw new Error('the plain shapes are not one a kind');
   layers.push(makeLayer('town', TILE_M, townM, pools, fillTown, false, true));
   modelRing = createModelRing({ scene: gfx.scene, planter, batch, geometryOf: shapeGeometry, materialOf: modelMaterial, shadeOf: shadeGeometry, rangeM: modelsReach() });
   modelRing.show(detailed);
   bodyLook = makeSceneryMaterial({ facade: true, skyline: true, bodies: true, sinkOnly: true, ...lit, fade: [0, 1, bodiesM * TOWN_FADE_FROM, bodiesM] });
   handOver();
-  layers.push(makeLayer('bodies', TILE_M, bodiesM, [makePool(body, bodyLook, TILE_M)], fillBodies, false, true));
+  layers.push(makeLayer('bodies', TILE_M, bodiesM, [makePool(body, bodyLook, TILE_M, margin)], fillBodies, false, true));
   const boxes = makeSceneryMaterial({ facade: true, skyline: true, bodies: true, sinkOnly: true, ...lit, fade: [bodiesM * SKYLINE_FROM, bodiesM * SKYLINE_TO, skylineM * FADE_FROM, skylineM] });
   const skylineTileM = TILE_M * SKYLINE_BLOCKS;
-  layers.push(makeLayer('skyline', skylineTileM, skylineM, [makePool(body, boxes, skylineTileM)], fillSkyline, false, false));
+  layers.push(makeLayer('skyline', skylineTileM, skylineM, [makePool(body, boxes, skylineTileM, margin)], fillSkyline, false, false));
 }
 
 let modelRing = null, bodyLook = null, modelDepth = null;
@@ -551,7 +552,7 @@ export function readyTowns() {
 }
 let raising = false;                    // the models are being made for a change to Detailed in flight
 function readyOne() {
-  if (!toReady) toReady = usualShapes();
+  if (!toReady) toReady = usualShapes().filter(at => !unusedShapes.has(at));
   if (toReady.length) { const at = toReady.pop(); shapeGeometry(at); shadeGeometry(at); }
   return toReady.length > 0;
 }
@@ -632,7 +633,7 @@ function dropTile(tile) {
 
 /** Queues the tiles of a layer that have come within reach and drops the ones left behind. */
 function scanLayer(layer, x, z) {
-  const reach = layer.rangeM + layer.aheadM;
+  const reach = layer.rangeM + layer.aheadM + (layer.fill === fillBodies || layer.fill === fillSkyline ? LANDMARK_REACH_M : 0);
   const size = layer.tileM;
   const cx1 = Math.floor((x + reach) / size), cz1 = Math.floor((z + reach) / size);
   for (let cz = Math.floor((z - reach) / size); cz <= cz1; cz++) {
@@ -671,7 +672,8 @@ function nextTile(x, z) {
 /** Says which of a tile's meshes are drawn into the shadow picture: those near enough to shade the ground that has shadows. */
 function flagCaster(tile) {
   const layer = tile.layer, size = layer.tileM;
-  const casts = layer.casts && shadesArea((tile.cx + 0.5) * size, (tile.cz + 0.5) * size, size * 0.7072 + RECAST_M, layer.isTrees ? TREE_SHADE_M : TOWN_SHADE_M);
+  const radius = size * 0.7072 + RECAST_M + (layer.isTrees ? 0 : LANDMARK_REACH_M);
+  const casts = layer.casts && shadesArea((tile.cx + 0.5) * size, (tile.cz + 0.5) * size, radius, layer.isTrees ? TREE_SHADE_M : TOWN_SHADE_M);
   for (let i = 0; i < tile.meshes.length; i++) tile.meshes[i].castShadow = casts;
 }
 /** Picks again what is drawn into the shadow picture: only what can shade the ground that has shadows. */

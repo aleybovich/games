@@ -20,7 +20,7 @@ import { cornersOutside, topsInAir, brief } from './solid-check.mjs';
 
 const solidsOf = hull => hull.map(p => (p[0] === 1
   ? roundSolid(p[1], p[2], p[3], p[4], p[5], '')
-  : boxSolid((p[1] + p[4]) / 2, (p[3] + p[6]) / 2, 0, (p[4] - p[1]) / 2, (p[6] - p[3]) / 2, p[2], p[5], '')));
+  : boxSolid((p[1] + p[4]) / 2, (p[3] + p[6]) / 2, p[8] || 0, (p[4] - p[1]) / 2, (p[6] - p[3]) / 2, p[2], p[5], '')));
 const MOST_SOLIDS = 110;              // the television tower's lattice; nothing else comes near
 
 test('every shape of every model: no drawn corner outside its solids, no solid standing in the air', () => {

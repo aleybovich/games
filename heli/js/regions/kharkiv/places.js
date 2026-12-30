@@ -48,17 +48,13 @@ export const TOWNS = [
   { name: 'Dvorichna', size: 1, held: 'ru', at: [49.8509, 37.6826] },
 ];
 
-/**
- * What Kharkiv is known by from the air, on the buildings OpenStreetMap has. kind names a building of js/model/town.js, but for
- * 'derzhprom', which that has not yet: the great block of concrete towers round the square. The television tower lost its
- * upper part to a missile in April 2024 and is to be mended after the war; its spot is given all the same.
- */
+/** The middle of each landmark and the compass heading of its front. */
 export const LANDMARKS = [
-  { name: 'Derzhprom', kind: 'derzhprom', at: [50.0065, 36.2271] },
-  { name: 'Kharkiv station', kind: 'station', at: [49.9896, 36.2044] },
-  { name: 'Annunciation cathedral', kind: 'cathedral', at: [49.9906, 36.2241] },
-  { name: 'Kharkiv opera', kind: 'theatre', at: [49.99917, 36.23219] },
-  { name: 'Kharkiv television tower', kind: 'mast', at: [50.04369, 36.23492] },
+  { name: 'Derzhprom', kind: 'derzhprom', headingDeg: 121, at: [50.00652699, 36.22712805] },
+  { name: 'Kharkiv station', kind: 'kharkivStation', headingDeg: 80, at: [49.98944707, 36.20435792] },
+  { name: 'Annunciation cathedral', kind: 'kharkivCathedral', headingDeg: 266, at: [49.99055502, 36.22398779] },
+  { name: 'Kharkiv opera', kind: 'kharkivOpera', headingDeg: 282, at: [49.99918799, 36.23220403] },
+  { name: 'Kharkiv television tower', kind: 'kharkivTower', headingDeg: 0, at: [50.04369000, 36.23492000] },
 ];
 
 /** What the drones come for: well-known civilian places. hp is how many hits it stands. 'works' plays the part the ports play in the south. */
@@ -133,11 +129,13 @@ export const BATTERIES = [
   { id: 'burluk-guns', name: 'Burluk battery', km: 3, at: [50.1919, 37.6838], shells: 'farp-burluk', units: HOWITZERS },
 ];
 
+export const ENEMY_SITES = [];
+
 /** Where waves from outside the box come in: over the north edge and over the east one. */
 export const ENTRIES = {
-  northWest: { at: [50.77, 35.80] },
-  north: { at: [50.77, 36.65] },
-  northEast: { at: [50.77, 37.60] },
-  east: { at: [50.40, 38.36] },
-  southEast: { at: [49.75, 38.36] },
+  northWest: [50.77, 35.80],
+  north: [50.77, 36.65],
+  northEast: [50.77, 37.60],
+  east: [50.40, 38.36],
+  southEast: [49.75, 38.36],
 };

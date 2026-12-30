@@ -7,18 +7,19 @@
 // view shows. The shadow picture has a set of its own, filled the same way from the cells that can shade the ground
 // that has shadows (also those behind the eye), of the same models less what is too thin to shade anything.
 import { THREE } from './three.js';
+import { LANDMARK_REACH_M, LANDMARK_TOP_M } from './scenery-town.js';
 import { MODEL_FROM } from './scenery-plant.js';
 import { shadowArea, shadesArea } from './shadow.js';
 
 const CELL_M = 110;
-const REACH_M = 60;                   // a building reaches no farther than this over the edge of the cell its middle is in, as a rule (a longer one is long: it is still seen by the rest of it)
+const REACH_M = Math.max(60, LANDMARK_REACH_M);
 const STEP_M = 24;                    // the ring is filled again when the eye has moved this far
 const AHEAD_M = 90;                   // cells are worked out this far before they can show
 const KEPT = 520;                     // and this many are kept
 const ALL_ROUND_M = 70;               // what is this near is in the ring wherever the eye looks
 const SPARE_TURN = 0.12;              // the view's half as scenery.js gives it has this much more to spare (radians) than cells need: they reach over the edge as it is
 const RECAST_M = 25;                  // the shadows' set is filled again when their circle has moved this far
-const SHADE_M = 64;                   // the tallest building: how long a shadow it can throw
+const SHADE_M = Math.max(64, LANDMARK_TOP_M);   // the tallest building: how long a shadow it can throw
 const LEAST = 32;                     // instances a shape's mesh has room for at first
 
 const grown = (Type, old, need) => {
@@ -185,7 +186,7 @@ export function createModelRing({ scene, planter, batch, geometryOf, materialOf,
       const cx = cx0 + i, cz = cz0 + j, d = distance(cx, cz, x, z);
       if (d > reach + AHEAD_M) continue;
       const shown = d <= reach && shows(cx, cz, x, z, view);
-      const casts = d <= reach && shadowArea.live && shadesArea((cx + 0.5) * CELL_M, (cz + 0.5) * CELL_M, CELL_M * 0.7072 + RECAST_M, SHADE_M), wanted = shown || casts;
+      const casts = d <= reach && shadowArea.live && shadesArea((cx + 0.5) * CELL_M, (cz + 0.5) * CELL_M, CELL_M * 0.7072 + RECAST_M + LANDMARK_REACH_M, SHADE_M), wanted = shown || casts;
       let cell = cells.get(keyOf(cx, cz));
       if (!cell && (wanted || missing === 0) && performance.now() - start < budgetMs) cell = make(cx, cz);
       if (!cell) { if (wanted) missing++; else unseen++; continue; }

@@ -17,6 +17,7 @@ const MAGIC = 0x32544853;             // 'SHT2'
 const HEADER_BYTES = 40, ENTRY_BYTES = 12, BUILDING_BYTES = 8, CORNER_BYTES = 4, MARK_BYTES = 12, SMALL_BYTES = 5;
 const SMALL_STEPS = 2048, SMALL_TURNS = 256, SMALL_LEAST_M = 3;
 const TURNS = 512, SIDE_M = 0.5;
+export const OUTLINE_REACH_M = 511 * SIDE_M * Math.SQRT1_2;     // two nine-bit sides, middle to corner
 
 /**
  * createTownData(buffer) -> the towns' data. buffer: data/towns.bin as an ArrayBuffer.

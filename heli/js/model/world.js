@@ -21,9 +21,9 @@ const CHUNK_M = TILE_M;               // and the towns are asked for their build
 const BUILDING_REACH_M = 170;         // no part of a building is further than this from its middle
 const TREE_REACH_M = 12;              // nor of a single tree
 const MOST_CHUNKS = 240, MOST_TREE_TILES = 80;
-const TOWN_TOP_M = 70;                // nothing in a town but a television tower stands higher than this over its ground
+const TOWN_TOP_M = 70;                // nothing in a town but a tall landmark stands higher than this over its ground
 export const TALLEST_M = 200;         // and nothing at all higher than this
-const MAST_REACH_M = 400;             // a television tower stands within this of where the map says it does
+const LANDMARK_REACH_M = 400;             // a tall landmark stands within this of where the map says it does
 const STEM_LEAST_M = 0.3;             // a stem's radius, however slight the tree
 const TREE_BATCH = 6000;
 const READY_ROUND_M = 880, READY_LEG_M = 3500;   // before a sortie the ground is worked out this far round the start and along the first leg
@@ -281,11 +281,12 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
       }
     }
   }
-  /** True where a television tower may stand near: the one thing in a town taller than TOWN_TOP_M. */
-  function mastNear(x, z, r) {
-    for (let i = 0; i < landmarks.length; i++) {
-      const l = landmarks[i];
-      if (l.kind === 'mast' && Math.abs(l.x - x) < MAST_REACH_M + r && Math.abs(l.z - z) < MAST_REACH_M + r) return true;
+  const highMarks = landmarks.filter(l => l.kind === 'mast' || l.kind === 'kharkivTower' || l.kind === 'derzhprom' || l.kind === 'kharkivCathedral');
+  /** True where a landmark may rise above TOWN_TOP_M. */
+  function tallNear(x, z, r) {
+    for (let i = 0; i < highMarks.length; i++) {
+      const l = highMarks[i];
+      if (Math.abs(l.x - x) < LANDMARK_REACH_M + r && Math.abs(l.z - z) < LANDMARK_REACH_M + r) return true;
     }
     return false;
   }
@@ -386,7 +387,7 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
 
   let tallOnes = null;
   /**
-   * Everything that stands higher than a town's roofs (a television tower, a tall chimney, a cooling tower), as it
+   * Everything that stands higher than a town's roofs (a tall landmark, a tall chimney, a cooling tower), as it
    * stood before anything was destroyed: the solids themselves, found once. For planning a way far ahead.
    */
   function tall() {
@@ -397,9 +398,8 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
     for (const list of [sites.bases, sites.assets, sites.ruins, sites.crossings]) {
       for (const site of list) if (site) site.solids.forEach(add);
     }
-    for (let i = 0; i < landmarks.length; i++) {
-      if (landmarks[i].kind !== 'mast') continue;
-      near(null, landmarks[i].x, landmarks[i].z, MAST_REACH_M, seen);
+    for (let i = 0; i < highMarks.length; i++) {
+      near(null, highMarks[i].x, highMarks[i].z, LANDMARK_REACH_M, seen);
       seen.forEach(add);
     }
     return tallOnes;
@@ -417,7 +417,7 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
     stamp++;
     collect(fixed, x - r, z - r, x + r, z + r, x, z, r, found);
     unguarded(state, found);
-    if (town && (aglM < TOWN_TOP_M || mastNear(x, z, r))) {
+    if (town && (aglM < TOWN_TOP_M || tallNear(x, z, r))) {
       needBuildings(x - r, z - r, x + r, z + r);
       collect(built, x - r, z - r, x + r, z + r, x, z, r, found);
     }
@@ -457,7 +457,7 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
           const low = Math.min(ay + dy * t, ay + dy * tOut);
           const cx = (i + 0.5) * CELL_M, cz = (j + 0.5) * CELL_M;
           const agl = low - map.heightAt(cx, cz);
-          if (agl > TALLEST_M || (agl > TOWN_TOP_M && !mastNear(cx, cz, CELL_M))) break;
+          if (agl > TALLEST_M || (agl > TOWN_TOP_M && !tallNear(cx, cz, CELL_M))) break;
           needBuildings(i * CELL_M, j * CELL_M, (i + 1) * CELL_M, (j + 1) * CELL_M);
           list = built.get(key);
         }

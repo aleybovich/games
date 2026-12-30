@@ -19,6 +19,9 @@ const HOUSE = 'a house', OLD_HOUSE = 'an old town house';
 NAME[KIND.gable] = HOUSE; NAME[KIND.hip] = HOUSE; NAME[KIND.wing] = HOUSE; NAME[KIND.cottage] = HOUSE;
 NAME[KIND.oldRow] = OLD_HOUSE; NAME[KIND.oldCorner] = OLD_HOUSE;
 NAME[KIND.khrush] = 'a five-storey block'; NAME[KIND.slab] = 'a nine-storey block'; NAME[KIND.tower] = 'a tower block';
+NAME[KIND.derzhprom] = 'Derzhprom';
+NAME[KIND.kharkivCathedral] = 'Annunciation cathedral'; NAME[KIND.kharkivOpera] = 'Kharkiv opera';
+NAME[KIND.kharkivStation] = 'Kharkiv station'; NAME[KIND.kharkivTower] = 'Kharkiv television tower';
 NAME[KIND.newbuild] = 'a new block of flats';
 NAME[KIND.school] = 'a school'; NAME[KIND.shop] = 'a shop'; NAME[KIND.market] = 'a market'; NAME[KIND.garages] = 'a row of garages';
 NAME[KIND.church] = 'a church'; NAME[KIND.culture] = 'a house of culture'; NAME[KIND.works] = 'a factory'; NAME[KIND.warehouse] = 'a warehouse';
@@ -82,7 +85,7 @@ export function hullSolids(rec, i, out, ruined = false, own = null) {
       solid = roundSolid(x + lx * cos + lz * sin, z - lx * sin + lz * cos, p[3] * (wide + deep) / 2, y + p[4] * tall, y + p[5] * tall, p[7] || name);
     } else {
       const lx = (p[1] + p[4]) / 2 * long, lz = (p[3] + p[6]) / 2 * deep;
-      solid = boxSolid(x + lx * cos + lz * sin, z - lx * sin + lz * cos, yaw, (p[4] - p[1]) / 2 * wide, (p[6] - p[3]) / 2 * deep, y + p[2] * tall, y + p[5] * tall, p[7] || name);
+      solid = boxSolid(x + lx * cos + lz * sin, z - lx * sin + lz * cos, yaw + (p[8] || 0), (p[4] - p[1]) / 2 * wide, (p[6] - p[3]) / 2 * deep, y + p[2] * tall, y + p[5] * tall, p[7] || name);
     }
     solid.own = own;
     out.push(solid);

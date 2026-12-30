@@ -6,7 +6,7 @@
 // both: its model from near by, and the plain body that stands for it farther off.
 // Buildings are worked out a tile of the data at a time (880 m) and kept in a few records of typed arrays. Pure.
 import { current } from './region.js';
-import { CLASS } from './osm-data.js';
+import { CLASS, OUTLINE_REACH_M } from './osm-data.js';
 import { createLots } from './osm-lots.js';
 import { KIND, SPEC } from './town.js';
 import { ROAD_HALF_M, RAIL_BED_HALF_M } from './roads.js';
@@ -39,7 +39,7 @@ const CELLS = 20, CELL_M = 44;                // a record files its buildings un
 const NEXT_TILE_M = 26;                       // a building may reach this far over the edge of its tile
 const MARK_FIND_M = 60;                       // a landmark stands where the map draws a building this near its place
 const TALL_M = 7.4, WIDE_M2 = 700;            // the skyline shows what is at least this high, or this big
-const MOST_FLOORS = 23;               // (nothing in a town but its masts stands higher than model/world.js TOWN_TOP_M)
+const MOST_FLOORS = 23;               // (nothing in a town but its landmarks stands higher than model/world.js TOWN_TOP_M)
 const SALT = 900;
 
 /** The old middles of the towns, where houses stand wall to wall along the street: [lat, lon, radius in metres]. */
@@ -114,11 +114,11 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
     rec = wider;
   }
   /** The next building of the record: its walls and its look, as a body; the caller may make a model of it. -1: nothing can stand there. */
-  function put(x, z, turn, w, d, look, floors, eave, rise) {
+  function put(x, z, turn, w, d, look, floors, eave, rise, fixed = false) {
     const cos = Math.cos(turn), sin = Math.sin(turn);
-    const y = footAt(x, z, cos, sin, w / 2, d / 2);
-    if (y !== y || land.keptOut(x, z, Math.min(w, d) / 2) || onRoad(x, z, cos, sin, w / 2, d / 2)) return -1;
-    if (w * d < STREET_KEEPS_M2 && !streets.boxClear(x, z, cos, sin, w / 2, d / 2)) return -1;
+    const y = fixed ? map.heightAt(x, z) : footAt(x, z, cos, sin, w / 2, d / 2);
+    if (!fixed && (y !== y || land.keptOut(x, z, Math.min(w, d) / 2) || onRoad(x, z, cos, sin, w / 2, d / 2))) return -1;
+    if (!fixed && w * d < STREET_KEEPS_M2 && !streets.boxClear(x, z, cos, sin, w / 2, d / 2)) return -1;
     if (rec.n === rec.most) grow();
     const i = rec.n++;
     rec.kind[i] = BODY; rec.sink[i] = 0; rec.look[i] = look; rec.floors[i] = floors; rec.ruled[i] = 0;
@@ -344,10 +344,12 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
   const MARK_KIND = { waterTower: KIND.waterTower, elevator: KIND.elevator };
   const sites = new Map();              // tile -> [{ kind, x, z, yaw, w, d }]
   const tileKey = (col, row) => (row + 4096) * 8192 + col + 4096;
-  /** Stands a landmark on the biggest building the map draws near its place, turned as that one is. */
-  function site(kind, x, z, always) {
+  /** Without a heading, stand on the biggest nearby outline and take its turn. */
+  function site(kind, x, z, headingDeg) {
+    const fixed = headingDeg !== undefined;
     let yaw = 0, best = 0, bx = x, bz = z;
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    if (fixed) yaw = -headingDeg * Math.PI / 180;
+    else for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
       const slot = data.slotAt(Math.floor(x / tileM) + i, Math.floor(z / tileM) + j);
       if (slot < 0) continue;
       for (let k = 0, n = data.buildingsOf(slot); k < n; k++) {
@@ -356,26 +358,37 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
         if (d < MARK_FIND_M && area > best) { best = area; yaw = one.turn; bx = one.x; bz = one.z; }
       }
     }
-    if (kind !== KIND.mast && kind !== KIND.waterTower && best > 0) { x = bx; z = bz; }
-    const list = [], spec = SPEC[kind];
+    if (kind !== KIND.mast && kind !== KIND.kharkivTower && kind !== KIND.waterTower && best > 0) { x = bx; z = bz; }
+    const spec = SPEC[kind];
     // (its own ground is kept free of other buildings wherever it reaches)
-    const entry = { kind, x, z, yaw, r: Math.hypot(spec.halfX, spec.halfZ), hx: spec.halfX, hz: spec.halfZ, always };
-    for (let row = Math.floor((z - 60) / tileM); row <= Math.floor((z + 60) / tileM); row++) {
-      for (let col = Math.floor((x - 60) / tileM); col <= Math.floor((x + 60) / tileM); col++) {
+    const entry = { kind, x, z, yaw, r: Math.hypot(spec.halfX, spec.halfZ), hx: spec.halfX, hz: spec.halfZ, fixed };
+    // A neighbouring outline can reach back across the tile edge.
+    const reach = Math.max(MARK_FIND_M, entry.r + (fixed ? OUTLINE_REACH_M : 0));
+    for (let row = Math.floor((z - reach) / tileM); row <= Math.floor((z + reach) / tileM); row++) {
+      for (let col = Math.floor((x - reach) / tileM); col <= Math.floor((x + reach) / tileM); col++) {
         const key = tileKey(col, row);
         if (!sites.has(key)) sites.set(key, []);
         sites.get(key).push(entry);
       }
     }
-    return list;
   }
-  for (const mark of landmarks) site(KIND[mark.kind], mark.x, mark.z, true);
-  for (const mark of data.marks) if (MARK_KIND[mark.kind] !== undefined) site(MARK_KIND[mark.kind], mark.x, mark.z, false);
+  for (const mark of landmarks) site(KIND[mark.kind], mark.x, mark.z, mark.headingDeg);
+  for (const mark of data.marks) if (MARK_KIND[mark.kind] !== undefined) site(MARK_KIND[mark.kind], mark.x, mark.z);
   /** True when an outline reaches into a landmark's own ground. */
-  function onLandmark(list, x, z, r) {
+  function onLandmark(list, x, z, w, d, yaw) {
     for (let k = 0; k < list.length; k++) {
       const m = list[k], dx = x - m.x, dz = z - m.z, cos = Math.cos(m.yaw), sin = Math.sin(m.yaw);
-      if (Math.abs(dx * cos - dz * sin) < m.hx + r && Math.abs(dx * sin + dz * cos) < m.hz + r) return true;
+      const u = Math.abs(dx * cos - dz * sin), v = Math.abs(dx * sin + dz * cos);
+      if (!m.fixed) {
+        const r = Math.min(w, d) / 2;
+        if (u < m.hx + r && v < m.hz + r) return true;
+        continue;
+      }
+      // Both rectangles' axes must overlap.
+      const c = Math.abs(Math.cos(yaw - m.yaw)), s = Math.abs(Math.sin(yaw - m.yaw));
+      if (u >= m.hx + (w * c + d * s) / 2 || v >= m.hz + (w * s + d * c) / 2) continue;
+      if (Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) < w / 2 + m.hx * c + m.hz * s
+        && Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)) < d / 2 + m.hx * s + m.hz * c) return true;
     }
     return false;
   }
@@ -385,7 +398,7 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
   const NONE = [];
   let here = NONE;
   function addLot(x, z, turn, wide, deep, cls) {
-    if (here.length && onLandmark(here, x, z, Math.min(wide, deep) / 2)) return;
+    if (here.length && onLandmark(here, x, z, wide, deep, turn)) return;
     one.x = x; one.z = z; one.turn = turn; one.wide = wide; one.deep = deep; one.cls = cls; one.levels = 0; one.row = one.joined = false;
     const first = rec.n;
     stand(one, false);
@@ -399,7 +412,7 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
     for (let k = 0; k < here.length; k++) {
       const m = here[k], spec = SPEC[m.kind];
       if (Math.floor(m.x / tileM) !== col || Math.floor(m.z / tileM) !== row) continue;
-      const i = put(m.x, m.z, m.yaw, spec.halfX * 2, spec.halfZ * 2, LOOK.hall, spec.storeys, spec.storeys * spec.storeyM, 0);
+      const i = put(m.x, m.z, m.yaw, spec.halfX * 2, spec.halfZ * 2, LOOK.hall, spec.storeys, spec.storeys * spec.storeyM, 0, m.fixed);
       if (i >= 0) model(i, m.kind, 1, 1, 0);
     }
     const slot = data.slotAt(col, row);
@@ -409,7 +422,7 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
       for (const town of OLD_TOWNS) if (Math.hypot(town.x - mx, town.z - mz) < town.r + tileM) oldNear = town;
       for (let k = 0, n = data.buildingsOf(slot); k < n; k++) {
         data.building(slot, k, one);
-        if (here.length && onLandmark(here, one.x, one.z, Math.min(one.wide, one.deep) / 2)) continue;
+        if (here.length && onLandmark(here, one.x, one.z, one.wide, one.deep, one.turn)) continue;
         stand(one, oldNear !== null && Math.hypot(oldNear.x - one.x, oldNear.z - one.z) < oldNear.r);
       }
       lots.lotsIn(col, row, addLot);
@@ -498,6 +511,12 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
   }
   function occupied(x, z, marginM, roadwayM = 0) {
     if (roadwayM > 0 && !streets.clear(x, z, 0)) return true;
+    const nearby = sites.get(tileKey(Math.floor(x / tileM), Math.floor(z / tileM)));
+    if (nearby) for (const m of nearby) {
+      if (!m.fixed) continue;
+      const dx = x - m.x, dz = z - m.z, cos = Math.cos(m.yaw), sin = Math.sin(m.yaw);
+      if (Math.abs(dx * cos - dz * sin) < m.hx + marginM && Math.abs(dx * sin + dz * cos) < m.hz + marginM) return true;
+    }
     const reach = NEXT_TILE_M;
     for (let row = Math.floor((z - reach) / tileM); row <= Math.floor((z + reach) / tileM); row++) {
       for (let col = Math.floor((x - reach) / tileM); col <= Math.floor((x + reach) / tileM); col++) {

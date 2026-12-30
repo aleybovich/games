@@ -28,6 +28,11 @@ import { build as waterTower } from './buildings/water-tower.js';
 import { build as cathedral } from './buildings/cathedral.js';
 import { build as theatre } from './buildings/theatre.js';
 import { build as station } from './buildings/station.js';
+import { build as derzhprom } from './buildings/derzhprom.js';
+import { build as kharkivCathedral } from './buildings/kharkiv-cathedral.js';
+import { build as kharkivOpera } from './buildings/kharkiv-opera.js';
+import { build as kharkivStation } from './buildings/kharkiv-station.js';
+import { build as kharkivTower } from './buildings/kharkiv-tower.js';
 import { build as tvTower } from './buildings/tv-tower.js';
 
 export const HOUSE_BACK_M = -13;      // a lot's house: its middle from the lot's, toward the street
@@ -174,8 +179,11 @@ shape('newbuild/0', {
 // ---- one of each: what a town has besides houses and flats
 const ONE_OF_EACH = {
   school, shop, market, garages, church, culture, works: factory, warehouse, boiler, elevator, waterTower, cathedral, theatre, station, mast: tvTower,
+  kharkivCathedral, kharkivOpera, kharkivStation,
 };
 for (const kind of Object.keys(ONE_OF_EACH)) shape(`${kind}/0`, { kind, build: ONE_OF_EACH[kind] });
+shape('derzhprom/0', { kind: 'derzhprom', build: derzhprom, angled: true });
+shape('kharkivTower/0', { kind: 'kharkivTower', build: kharkivTower, options: { broken: true } });
 
 /**
  * Which shape a building of a kind that is one shape is: its place in SHAPES. kind: its kind's name; own: its own
@@ -198,7 +206,7 @@ export function partsOfShape(at) {
   const entry = SHAPES[at];
   if (entry.list) return entry.list;
   const list = partsOf(entry.build, entry.options);
-  return list.concat(skirtsOf(list));
+  return list.concat(skirtsOf(list, entry.angled));
 }
 export function ruleOfShape(at) {
   const entry = SHAPES[at];
@@ -207,7 +215,7 @@ export function ruleOfShape(at) {
 /** A solid of a parts list (its frame: the entrance to +z) in the game's frame: the entrance to -z, its middle at (x, z). */
 const turned = (s, x, z) => (s[0] === 1
   ? [1, -s[1] + x, -s[2] + z, s[3], s[4], s[5], 0, '']
-  : [0, -s[4] + x, s[2], -s[6] + z, -s[1] + x, s[5], -s[3] + z, '']);
+  : [0, -s[4] + x, s[2], -s[6] + z, -s[1] + x, s[5], -s[3] + z, '', ...s.slice(8)]);
 const made = new Map();
 function facts(at) {
   let known = made.get(at);
@@ -215,7 +223,7 @@ function facts(at) {
   const entry = SHAPES[at], list = partsOfShape(at);
   const b = boundsOf(list);
   known = {
-    solids: hullOfParts(list),      // in the list's own frame
+    solids: hullOfParts(list, entry.angled),      // in the list's own frame
     bounds: [-b[3] + entry.at[0], b[1], -b[5] + entry.at[1], -b[0] + entry.at[0], b[4], -b[2] + entry.at[1]],
     hull: null,
   };
@@ -269,7 +277,7 @@ function defaultRooms(at) {
 }
 /**
  * A shape's solids in the building's frame (x along its length, y up, front to -z): boxes [0, x0, y0, z0, x1, y1,
- * z1, ''] and round towers [1, x, z, r, y0, y1, 0, ''], as model/town-hull.js stands them in the world.
+ * z1, '', optional yaw] and round towers [1, x, z, r, y0, y1, 0, ''], as model/town-hull.js stands them in the world.
  */
 export const hullOfShape = at => facts(at).hull;
 /** The box a shape stands in, in the building's frame: [x0, y0, z0, x1, y1, z1]. */

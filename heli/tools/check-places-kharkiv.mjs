@@ -228,7 +228,7 @@ export async function check(land, say = () => {}) {
     say(b.id.padEnd(22), 'shells', base.id, 'from', d.toFixed(1), 'km');
   }
   if (new Set(BATTERIES.map(b => b.shells)).size !== BATTERIES.length) bad('BATTERIES', 'two shell one farp');
-  for (const [name, e] of Object.entries(ENTRIES)) { const p = toXZ(e.at), n = p.z + H / 2, east = W / 2 - p.x; if (Math.min(n, east) > 6000 || n < 0 || east < 0) bad('entry ' + name, 'not at the north or east edge'); if (!land.theirs(p.x, p.z)) bad('entry ' + name, 'not over their ground'); }
+  for (const [name, e] of Object.entries(ENTRIES)) { const p = toXZ(e), n = p.z + H / 2, east = W / 2 - p.x; if (Math.min(n, east) > 6000 || n < 0 || east < 0) bad('entry ' + name, 'not at the north or east edge'); if (!land.theirs(p.x, p.z)) bad('entry ' + name, 'not over their ground'); }
 
   // our air defence
   for (const g of GUARDS) {

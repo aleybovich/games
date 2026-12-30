@@ -7,8 +7,9 @@ export const KIND = {
   shop: 10, market: 11, garages: 12, church: 13, culture: 14, works: 15, warehouse: 16, boiler: 17, elevator: 18, waterTower: 19,
   cathedral: 20, theatre: 21, station: 22, mast: 23,      // landmarks: one of a kind, at set places (places.js LANDMARKS)
   newbuild: 24,           // a new block of flats
+  derzhprom: 25, kharkivCathedral: 26, kharkivOpera: 27, kharkivStation: 28, kharkivTower: 29,
 };
-export const KIND_COUNT = 25;
+export const KIND_COUNT = 30;
 
 const LOT_HALF_W = 11.5, LOT_HALF_D = 22;     // a house's lot: 23 m of street, 44 m deep, the house behind its fence (buildings.js HOUSE_BACK_M)
 export { HOUSE_BACK_M };
@@ -50,6 +51,11 @@ export const SPEC = [
   { name: 'station', halfX: 42, halfZ: 13, storeys: 2, storeyM: 5.5, tall: true },
   { name: 'mast', halfX: 12, halfZ: 12, storeys: 1, storeyM: 3, tall: true },
   { name: 'newbuild', halfX: 10.5, halfZ: 8, storeys: 6, storeyM: 3.1, tall: true },
+  { name: 'derzhprom', halfX: 149, halfZ: 65.3, storeys: 1, storeyM: 63, tall: true },
+  { name: 'kharkivCathedral', halfX: 19, halfZ: 38.4, storeys: 1, storeyM: 9, tall: true },
+  { name: 'kharkivOpera', halfX: 42.9, halfZ: 65.35, storeys: 3, storeyM: 5.5, tall: true },
+  { name: 'kharkivStation', halfX: 90.65, halfZ: 26.6, storeys: 2, storeyM: 5.5, tall: true },
+  { name: 'kharkivTower', halfX: 9.51, halfZ: 10.8, storeys: 1, storeyM: 3, tall: true },
 ];
 /** Gives an entry a value that is worked out the first time it is read. */
 function later(entry, name, make) {

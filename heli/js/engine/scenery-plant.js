@@ -192,7 +192,7 @@ export function createPlanter(map) {
       // the building's own number, and for a block of flats its own windows: the box shows what the building shows
       seed = seedAt(rec.x_[i], rec.z_[i]);
       if (detailed) lightOf(farColourOf(SPEC[kind].name, part, seed, shown));
-      else if (part === 0 || kind === KIND.elevator || kind === KIND.tower || kind === KIND.mast) buildingColor(kind, rec.roll[i], colour);
+      else if (part === 0 || kind === KIND.elevator || kind === KIND.tower || kind === KIND.mast || kind === KIND.kharkivTower || kind === KIND.derzhprom) buildingColor(kind, rec.roll[i], colour);
       else farPartColor(kind, colour);
       y = rec.y[i];
       // a burnt-out building is on the skyline what it is close by: as low as the simulation has left it, black,

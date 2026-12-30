@@ -7,9 +7,22 @@
 // (model/buildings.js). The houses keep the place in their lot they were made for.
 import { makeShape, lin, scaled, PLAIN, TINTED } from './scenery-geo.js';
 import { STYLE, farGrid } from './scenery-facade.js';
+import { meshOf } from '../model/parts.js';
+import { boundsOfShape, partsOfShape, shapeOf } from '../model/buildings.js';
+import { LANDMARKS } from '../model/places.js';
 import { KIND, KIND_COUNT, SPEC } from '../model/town.js';
 
 const FOOT_M = -3;
+const LANDMARK_KINDS = [KIND.derzhprom, KIND.kharkivCathedral, KIND.kharkivOpera, KIND.kharkivStation, KIND.kharkivTower];
+const fixed = LANDMARKS.filter(mark => mark.headingDeg !== undefined);
+export const LANDMARK_REACH_M = Math.max(0, ...fixed.map(mark => {
+  const spec = SPEC[KIND[mark.kind]];
+  return Math.hypot(spec.halfX, spec.halfZ);
+}));
+export const LANDMARK_TOP_M = Math.max(0, ...fixed.map(mark => boundsOfShape(shapeOf(mark.kind, 0))[4]));
+export const unusedShapes = new Set(LANDMARK_KINDS.map(k => SPEC[k].name)
+  .filter(name => !LANDMARKS.some(mark => mark.kind === name)).map(name => shapeOf(name, 0)));
+
 /**
  * A kind with a model and no plain shape of its own is drawn, where the plain shapes are, as another kind's:
  * that kind's shape stretched to its length (halfX: half the length the shape was made to) and stood lower by
@@ -590,8 +603,22 @@ function mast() {
   return shape.build();
 }
 
+// The plain silhouette keeps the walls and open framework.
+function landmark(kind) {
+  const parts = partsOfShape(shapeOf(SPEC[kind].name, 0));
+  const mesh = meshOf(parts.filter(p => p.tag === 'body' || p.tag === 'open'), { turned: true });
+  const { position, normal, colour, index } = mesh, shape = makeShape();
+  for (let i = 0; i < mesh.vertices; i++) {
+    const p = 3 * i, c = 4 * i;
+    shape.vertex(position[p], position[p + 1], position[p + 2], normal[c] / 127, normal[c + 1] / 127, normal[c + 2] / 127,
+      lin(colour[c] / 255, colour[c + 1] / 255, colour[c + 2] / 255));
+  }
+  for (let i = 0; i < index.length; i += 3) shape.tri(index[i], index[i + 1], index[i + 2]);
+  return shape.build();
+}
+
 /** The town buildings in the order of model/town.js KIND. */
-export function buildingGeometries() {
+export function buildingGeometries(localOnly = false) {
   const made = [];
   made[KIND.gable] = gableLot(); made[KIND.hip] = hipLot(); made[KIND.wing] = wingLot(); made[KIND.cottage] = cottageLot();
   made[KIND.oldRow] = oldRow(); made[KIND.oldCorner] = oldCorner();
@@ -602,6 +629,10 @@ export function buildingGeometries() {
   made[KIND.waterTower] = waterTower();
   made[KIND.cathedral] = cathedral(); made[KIND.theatre] = theatre(); made[KIND.station] = station(); made[KIND.mast] = mast();
   made[KIND.newbuild] = made[KIND.slab];
+  for (const kind of LANDMARK_KINDS) {
+    if (localOnly && unusedShapes.has(shapeOf(SPEC[kind].name, 0))) made.length = kind + 1;
+    else made[kind] = landmark(kind);
+  }
   if (made.length !== KIND_COUNT) throw new Error('a kind of building has no shape');
   return made;
 }
@@ -637,6 +668,8 @@ COLOURS[KIND.khrush] = FIVE; COLOURS[KIND.slab] = PANEL; COLOURS[KIND.tower] = P
 COLOURS[KIND.school] = PUBLIC; COLOURS[KIND.culture] = PUBLIC; COLOURS[KIND.shop] = SIGNS; COLOURS[KIND.market] = NONE;
 COLOURS[KIND.garages] = BRICKS; COLOURS[KIND.church] = CHURCHES; COLOURS[KIND.works] = WORKS; COLOURS[KIND.warehouse] = SHEET;
 COLOURS[KIND.cathedral] = CHURCHES; COLOURS[KIND.theatre] = PUBLIC; COLOURS[KIND.station] = PUBLIC; COLOURS[KIND.mast] = [lin(0.84, 0.52, 0.47)];
+COLOURS[KIND.derzhprom] = PUBLIC; COLOURS[KIND.kharkivCathedral] = CHURCHES; COLOURS[KIND.kharkivOpera] = PUBLIC;
+COLOURS[KIND.kharkivStation] = PUBLIC; COLOURS[KIND.kharkivTower] = COLOURS[KIND.mast];
 COLOURS[KIND.boiler] = [lin(0.66, 0.42, 0.33)]; COLOURS[KIND.elevator] = SILO; COLOURS[KIND.waterTower] = TANKS;
 
 /** The colour of one building: `roll` (0..1) picks it from its kind's, a little lighter or darker each time. */
@@ -651,7 +684,7 @@ export function buildingColor(kind, roll, out) {
 const GILDED = lin(0.80, 0.58, 0.16), SOOT = lin(0.50, 0.42, 0.38);
 /** The colour of a part of a building that the far view shows as a box of its own: a dome, a chimney. */
 export function farPartColor(kind, out) {
-  const c = kind === KIND.church || kind === KIND.cathedral ? GILDED : kind === KIND.theatre || kind === KIND.station ? ZINC : SOOT;
+  const c = kind === KIND.church || kind === KIND.cathedral || kind === KIND.kharkivCathedral ? GILDED : kind === KIND.theatre || kind === KIND.station || kind === KIND.kharkivStation || kind === KIND.kharkivOpera ? ZINC : SOOT;
   out[0] = c[0]; out[1] = c[1]; out[2] = c[2];
   return out;
 }

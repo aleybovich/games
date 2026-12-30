@@ -33,6 +33,11 @@ const upright = part => part.shape === 'cyl' && part.from[0] === part.to[0] && p
 /** How far a point is outside a solid of the list's own kind (0 inside). */
 function outside(s, x, y, z) {
   if (s[0] === 1) return Math.hypot(Math.max(Math.hypot(x - s[1], z - s[2]) - s[3], 0), Math.max(s[4] - y, 0, y - s[5]));
+  if (s[8]) {
+    const cx = (s[1] + s[4]) / 2, cz = (s[3] + s[6]) / 2, dx = x - cx, dz = z - cz;
+    x = cx + dx * Math.cos(s[8]) - dz * Math.sin(s[8]);
+    z = cz + dx * Math.sin(s[8]) + dz * Math.cos(s[8]);
+  }
   return Math.hypot(Math.max(s[1] - x, 0, x - s[4]), Math.max(s[2] - y, 0, y - s[5]), Math.max(s[3] - z, 0, z - s[6]));
 }
 
@@ -141,6 +146,7 @@ function cornersOfSolid(s) {
 /** Takes out of a list the solids that lie inside another one of it (a band round a drum, a core inside a wall). */
 function dropInner(solids) {
   for (let a = solids.length - 1; a >= 0; a--) {
+    if (solids[a][8]) continue;       // its corners turn with the block
     const corners = cornersOfSolid(solids[a]);
     let inside = false;
     for (let b = 0; b < solids.length && !inside; b++) {
@@ -224,7 +230,7 @@ function makeField(skip = null) {
  * a list: under every wall that stands on the ground (a body box, a box or a ring drawn as faces) the same outline
  * down to FOOT_M, in the wall's colour.
  */
-export function skirtsOf(list) {
+export function skirtsOf(list, angled = false) {
   const out = [];
   // (a tower's foot can be a low ring of its own: half a metre of wall standing on the ground is a wall)
   const onGround = (y0, y1) => y0 <= 0.05 && y0 > FOOT_M / 2 && y1 >= 0.5;
@@ -248,18 +254,19 @@ export function skirtsOf(list) {
       at += BOX_FACES - 1;
       continue;
     }
-    if (part.shape !== 'box' || part.yaw || !onGround(part.at[1] - part.size[1] / 2, part.at[1] + part.size[1] / 2)) continue;
-    out.push({ shape: 'box', at: [part.at[0], FOOT_M / 2, part.at[2]], size: [part.size[0], -FOOT_M, part.size[2]], yaw: 0, colour: part.colour, tag: 'body' });
+    if (part.shape !== 'box' || (part.yaw && !angled) || !onGround(part.at[1] - part.size[1] / 2, part.at[1] + part.size[1] / 2)) continue;
+    out.push({ shape: 'box', at: [part.at[0], FOOT_M / 2, part.at[2]], size: [part.size[0], -FOOT_M, part.size[2]], yaw: part.yaw, colour: part.colour, tag: 'body' });
   }
   return out;
 }
 
 /**
  * The solids of a parts list, in the list's own frame: [[0, x0, y0, z0, x1, y1, z1, ''], [1, x, z, r, y0, y1, 0, ''], ...]
- * (a box, a round tower). Every corner of every part higher than NOT_SOLID_BELOW_M is inside one of them or within
+ * (a box, a round tower). For angled blocks a box can carry its turn about its middle at index 8.
+ * Every corner of every part higher than NOT_SOLID_BELOW_M is inside one of them or within
  * HULL_TOLERANCE_M of one, and no solid's top stands further than that over what is drawn.
  */
-export function hullOfParts(list) {
+export function hullOfParts(list, angled = false) {
   const solids = [], rest = [];
   for (let at = 0; at < list.length; at++) {
     const part = list[at];
@@ -275,10 +282,12 @@ export function hullOfParts(list) {
       at += BOX_FACES - 1;
       continue;
     }
-    if (part.tag === 'body' && part.shape === 'box' && !part.yaw) {
+    if (part.tag === 'body' && part.shape === 'box' && (!part.yaw || angled)) {
       const [x, y, z] = part.at, [w, h, d] = part.size;
       if (w >= MAIN_MIN_M && d >= MAIN_MIN_M && h >= MAIN_MIN_M && y + h / 2 > NOT_SOLID_BELOW_M) {
-        solids.push(B(x - w / 2, y - h / 2 <= 0.5 ? FOOT_M : y - h / 2, z - d / 2, x + w / 2, y + h / 2, z + d / 2));
+        const box = B(x - w / 2, y - h / 2 <= 0.5 ? FOOT_M : y - h / 2, z - d / 2, x + w / 2, y + h / 2, z + d / 2);
+        if (part.yaw) box.push(part.yaw);
+        solids.push(box);
         continue;
       }
     }
