@@ -50,6 +50,9 @@ const QUALITY = {
   low: { closeM: 0, nearM: 500, farM: 1600, townM: 700, modelsM: 700, bodiesM: 1200, skylineM: 2600, farWoodStepM: 38, spareM: 250, fineM: 80, bodyM: 250, clumpStepM: 27, cropM: 90, wholeM: 29, canopyM: 900 },
 };
 const MODELS_NEAR_M = 250;             // Settings > Detail distance: Near
+// From high up a building is small and there are many more of them in the view: the models are drawn less far off the
+// higher the eye is over the ground, all of modelsM up to LIFT_FROM_M, LIFT_LEAST of it from LIFT_TO_M on.
+const LIFT_FROM_M = 130, LIFT_TO_M = 600, LIFT_LEAST = 0.3, LIFT_STEP = 0.02;
 const FADE_FROM = 0.85;               // a layer's things shrink away over the last 15% of its range
 const HANDOVER_FROM = 0.80, HANDOVER_TO = 0.93;   // the coarser form grows in over this stretch of the finer one's range
 // A building and its far box are the same walls: the box is full height (inside the building, out of sight) before
@@ -518,7 +521,8 @@ function buildLayers() {
 
 let modelRing = null, bodyLook = null, modelDepth = null;
 /** The bodies grow in where what is drawn near the eye goes down: the models, or with Buildings: Plain the plain shapes. */
-const modelsReach = () => (farDetail ? spec.modelsM : Math.min(spec.modelsM, MODELS_NEAR_M));
+let lift = 1;                         // the share of the models' reach that the eye's height leaves
+const modelsReach = () => Math.max(farDetail ? spec.modelsM * lift : 0, Math.min(spec.modelsM, MODELS_NEAR_M));
 function handOver() {
   const nearM = detailed ? modelsReach() : spec.townM, fade = bodyLook.uniforms.uFade.value;
   fade.x = nearM * SKYLINE_FROM; fade.y = nearM * SKYLINE_TO;
@@ -557,6 +561,9 @@ export function setDetailDistance(distance) {
   const far = distance !== 'near';
   if (far === farDetail) return;
   farDetail = far;
+  setModelsReach();
+}
+function setModelsReach() {
   const reachM = modelsReach();
   for (const material of modelMaterials.values()) { const fade = material.uniforms.uFade.value; fade.z = reachM * TOWN_FADE_FROM; fade.w = reachM; }
   modelRing.setRange(reachM);
@@ -771,6 +778,8 @@ export function initScenery(mapData, quality, detailedBuildings = true, plants =
  */
 export function updateScenery(eyeX, eyeY, eyeZ) {
   if (raising && !readyOne()) { raising = false; changeBuildings(true); }
+  const high = Math.min(1, Math.max(0, (eyeY - map.heightAt(eyeX, eyeZ) - LIFT_FROM_M) / (LIFT_TO_M - LIFT_FROM_M))), left = 1 - (1 - LIFT_LEAST) * high;
+  if (Math.abs(left - lift) >= LIFT_STEP || (left !== lift && (left === 1 || left === LIFT_LEAST))) { lift = left; setModelsReach(); }
   const rescan = Math.abs(eyeX - lastX) > RESCAN_M || Math.abs(eyeZ - lastZ) > RESCAN_M;
   if (rescan) {
     lastX = eyeX; lastZ = eyeZ;

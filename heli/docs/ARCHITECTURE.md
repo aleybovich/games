@@ -1225,7 +1225,8 @@ The ground paints the lanes from `engine/street-map.js`: the segments near the e
 updated a row at a time as the eye moves. Lamps stand along the same segments.
 
 **What is drawn.** `scenery-near.js` draws the owner's models as far as `QUALITY.modelsM` (700 m with the light scenery,
-1,200 m with the full), or 250 m with Settings > Detail distance: Near. The ground is cut into cells of
+1,200 m with the full), or 250 m with Settings > Detail distance: Near. (From 130 m over the ground on that reach goes
+down with the eye's height, to three tenths of it at 600 m: `LIFT_*` in `scenery.js`.) The ground is cut into cells of
 110 m whose instances are worked out once; when the eye has moved 24 m or the view has turned, the cells the view shows
 are copied into one InstancedMesh a shape. A second set, for the shadow picture alone, holds the cells that can
 shade the circle of shadows, with each model less the fine parts too small to change a texel
