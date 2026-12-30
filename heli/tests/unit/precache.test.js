@@ -179,7 +179,7 @@ test('both service workers are valid JavaScript with no merge-conflict markers',
 });
 
 /** Installs a service worker's source in a made-up browser. saved: { cache name: [urls] }; missing: urls the server has not got. */
-async function install(source, scope, saved, missing) {
+async function install(source, scope, saved, missing, signIn = []) {
   const stores = new Map(), asked = [];
   const urlOf = request => new URL(typeof request === 'string' ? request : request.url, scope).href;
   class Request { constructor(url, options = {}) { this.url = new URL(url, scope).href; this.cache = options.cache; } }
@@ -192,7 +192,7 @@ async function install(source, scope, saved, missing) {
       kept.set(urlOf(request), 'new');
     };
     return {
-      add, addAll: requests => Promise.all(requests.map(add)), put: async (request, what) => { kept.set(urlOf(request), what); },
+      add, addAll: requests => Promise.all(requests.map(add)), put: async (request, what) => { kept.set(urlOf(request), what.body || what); },
       match: async request => kept.get(urlOf(request)), keys: async () => [...kept.keys()].map(url => new Request(url)),
     };
   };
@@ -202,7 +202,12 @@ async function install(source, scope, saved, missing) {
     registration: { scope }, location: new URL('sw.js', scope), skipWaiting: async () => {}, clients: { claim: async () => {} },
     addEventListener: (type, handler) => { handlers[type] = handler; },
   };
-  vm.runInNewContext(source, { self, caches, Request, URL, console });
+  const fetch = async request => {
+    asked.push(request);
+    if (missing.includes(request.url)) throw new TypeError('no such file');
+    return { ok: true, body: 'new', headers: new Headers({ 'content-type': signIn.includes(request.url) ? 'Text/HTML' : 'image/png' }) };
+  };
+  vm.runInNewContext(source, { self, caches, fetch, Request, URL, console });
   for (const type of ['install', 'activate']) await new Promise((done, failed) => handlers[type]({ waitUntil: work => work.then(done, failed) }));
   const own = [...stores.keys()].filter(name => name !== 'other-app');
   assert.equal(own.length, 1, 'its old versions are cleared');
@@ -216,12 +221,13 @@ test('after an update a region the player has used is saved again, by either wor
   ]) {
     const data = `${scope}${folder}data/`;
     const { kept, asked } = await install(read(file), scope, {
-      [prefix + 'old']: [data + 'height.png', data + 'gone.png', data + 'hills/height.png', data + 'hills/lines.json', `${scope}${folder}js/old.js`],
+      [prefix + 'old']: [data + 'height.png', data + 'gone.png', data + 'hills/height.png', data + 'hills/lines.json', data + 'hills/aux.png', `${scope}${folder}js/old.js`],
       'other-app': [data + 'lakes/height.png'],
-    }, [data + 'hills/lines.json']);
+    }, [data + 'hills/lines.json'], [data + 'hills/aux.png']);
     assert.equal(kept.get(data + 'hills/height.png'), 'new', 'fetched anew, not copied');
     assert.equal(asked.find(request => request.url === data + 'hills/height.png').cache, 'reload');
     assert.equal(kept.get(data + 'hills/lines.json'), 'old', 'a file that cannot be had does not stop the update, and is kept as it was');
+    assert.equal(kept.get(data + 'hills/aux.png'), 'old', 'the page of a network that asks to sign in is not a map');
     assert.ok(kept.has(data + 'height.png'), 'what is in the list is saved as always');
     for (const url of [data + 'gone.png', data + 'lakes/height.png', `${scope}${folder}js/old.js`]) assert.ok(!kept.has(url), url);
   }

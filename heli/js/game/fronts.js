@@ -8,7 +8,7 @@ const has = async file => !!(await caches.match(new URL(file, location.href).hre
 async function load(file) {
   const answer = await fetch(file);
   // (a network that asks to sign in answers everything with a page of its own)
-  if (!answer.ok || /html/.test(answer.headers.get('content-type'))) throw new Error(`${file}: ${answer.status}`);
+  if (!answer.ok || /html/i.test(answer.headers.get('content-type'))) throw new Error(`${file}: ${answer.status}`);
   await answer.arrayBuffer();
 }
 

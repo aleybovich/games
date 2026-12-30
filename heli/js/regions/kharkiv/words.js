@@ -2,7 +2,7 @@
 export const words = {
   home: 'the city',
   cities: 'Kharkiv · Chuhuiv · Bohodukhiv',
-  span: 'Bohodukhiv to Kupiansk',
+  span: 'Kharkiv',
   lede: 'The border is half an hour by road, minutes by drone. One helicopter, a gun, four missiles and a real city to defend.',
   goals: 'our rail yards, our power plants and the bridge',
   behind: 'three ammunition dumps, and three radars watch',
