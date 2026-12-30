@@ -5,6 +5,7 @@
 // plain walls on the real outline under a flat or a pitched roof (engine/scenery-bodies.js draws it). A house has
 // both: its model from near by, and the plain body that stands for it farther off.
 // Buildings are worked out a tile of the data at a time (880 m) and kept in a few records of typed arrays. Pure.
+import { current } from './region.js';
 import { CLASS } from './osm-data.js';
 import { createLots } from './osm-lots.js';
 import { KIND, SPEC } from './town.js';
@@ -42,8 +43,7 @@ const MOST_FLOORS = 23;               // (nothing in a town but its masts stands
 const SALT = 900;
 
 /** The old middles of the towns, where houses stand wall to wall along the street: [lat, lon, radius in metres]. */
-const OLD_TOWNS = [[46.4800, 30.7340, 2300], [46.9700, 31.9950, 1500], [46.6330, 32.6150, 1300], [46.1950, 30.3480, 600]]
-  .map(([lat, lon, r]) => ({ ...place(lat, lon), r }));
+const OLD_TOWNS = (current().oldTowns || []).map(([lat, lon, r]) => ({ ...place(lat, lon), r }));
 
 function makeRecord(most) {
   const f32 = () => new Float32Array(most);

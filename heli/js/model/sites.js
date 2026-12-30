@@ -3,6 +3,7 @@
 // (scenery-sites.js) and the simulation hits each item's solids, both from this one list, so nothing is drawn that
 // cannot be hit and nothing can be hit that is not drawn. Also here: the circles of ground a site keeps clear of
 // trees and houses, and what is left of a place the war has destroyed. Pure: no drawing.
+import { current } from './region.js';
 import { place } from './geo.js';
 import { findCrossings } from './roads.js';
 import { boxSolid, roundSolid } from './solids.js';
@@ -13,7 +14,8 @@ export const DECK_ABOVE_WATER_M = 15;
 export const DECK_WIDTH_M = 13;
 export const SPAN_M = 42;
 const DECK_SOLID_STEP_M = 0.75;         // a sloping span is cut into solids that each rise no more than this
-const RUIN_AT = place(46.672, 32.720);          // the Antonivka bridge
+const { ruin } = current();
+const RUIN_AT = ruin?.length ? place(...ruin) : null;
 const RUIN_REACH_M = 6000, ASSET_REACH_M = 2500;
 const RUIN_CHIMNEY_SHARE = 0.42;      // a destroyed plant's chimneys stand to this share of their height
 
@@ -461,6 +463,7 @@ export function layoutAsset(map, asset, ruined = false) {
 
 /** What the war has left standing: the Antonivka road bridge at Kherson, its middle spans in the river. */
 export function layoutRuins(map) {
+  if (!RUIN_AT) return [];
   const crossing = roadCrossingNear(map, RUIN_AT.x, RUIN_AT.z, RUIN_REACH_M) || findCrossing(map, RUIN_AT.x, RUIN_AT.z, 2200);
   return crossing ? [layoutBridge(map, crossing, { deckM: 24, broken: true })] : [];
 }
@@ -470,7 +473,8 @@ export function layoutRuins(map) {
  * layout of each (some eighty). The crossings the named bridges stand on are left to them.
  */
 export function layoutCrossings(map, assets) {
-  const named = new Set([roadCrossingNear(map, RUIN_AT.x, RUIN_AT.z, RUIN_REACH_M)]);
+  const named = new Set();
+  if (RUIN_AT) named.add(roadCrossingNear(map, RUIN_AT.x, RUIN_AT.z, RUIN_REACH_M));
   for (const asset of assets) if (asset.kind === 'bridge') named.add(roadCrossingNear(map, asset.x, asset.z, ASSET_REACH_M));
   const out = [];
   for (const c of crossings(map)) {

@@ -1,6 +1,7 @@
 // Keeping the endless world between visits. Two things are saved together: the whole state, to go on from the very
 // moment, and what lasts of it (the ledger, the places, the store, the hour), which is enough to go on from a base when
 // the state is from a version of the game that had it otherwise. Pure: the storage is passed in.
+import { current } from './region.js';
 import { newBorder } from './front-border.js';
 import { newFpv } from './fpv.js';
 import { newFighter } from './fighter.js';
@@ -16,7 +17,9 @@ import { LEDGER_VERSION, newHelicopter, newLedger } from './front.js';
 import { newHull } from './wingman.js';
 import { POSTS, holderAt } from './front-units.js';
 
-export const WORLD_KEY = 'shahedhunter.world.v1';
+const { id } = current();
+export const WORLD_KEY = 'shahedhunter.world.v1' + (id === 'south' ? '' : '.' + id);
+const belongsHere = saved => saved && ('region' in saved ? saved.region : 'south') === id;
 /** Goes up by one whenever something in the state changes its meaning; what is missing from it is noticed anyway. */
 export const STATE_VERSION = 3;
 
@@ -27,7 +30,7 @@ export function packWorld(state) {
   for (const asset of state.assets) places[asset.id] = asset.hp;
   state.events = [];
   const text = JSON.stringify({
-    v: STATE_VERSION, kept: { front: state.front, places, store: state.store + heli.aam, hour: state.hour, baseId: base ? base.id : WORLD.FIRST_BASE, kills: state.kills, score: state.score }, state,
+    region: id, v: STATE_VERSION, kept: { front: state.front, places, store: state.store + heli.aam, hour: state.hour, baseId: base ? base.id : WORLD.FIRST_BASE, kills: state.kills, score: state.score }, state,
   });
   state.events = events;
   return text;
@@ -39,10 +42,11 @@ export function saveWorld(storage, state) {
 export function forgetWorld(storage) {
   try { storage.removeItem(WORLD_KEY); } catch (error) { /* nothing was kept */ }
 }
-/** What is kept: { v, kept, state }, or null when there is nothing that can be used. */
+/** What is kept: { region, v, kept, state }, or null when there is nothing that can be used. */
 export function readWorld(storage) {
   try {
     const saved = JSON.parse(storage.getItem(WORLD_KEY));
+    if (!belongsHere(saved)) return null;
     const { kept } = saved;
     return kept && kept.front && typeof kept.places === 'object' && kept.places && Number.isFinite(kept.hour) && Number.isFinite(kept.store) ? saved : null;
   } catch (error) { return null; }
@@ -115,6 +119,7 @@ function offWhatIsNew(state, map) {
 }
 /** The state to go on with, from what readWorld gave. options: as createSim's. A helicopter that was lost is replaced. */
 export function resumeWorld(map, saved, options = {}) {
+  if (!belongsHere(saved)) return null;
   let state = null;
   try { upgrade(saved, map); state = flies(saved) && tried(map, saved.state) ? saved.state : null; } catch (error) { state = null; }
   if (!state) {

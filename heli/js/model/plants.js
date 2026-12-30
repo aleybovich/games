@@ -17,6 +17,7 @@
 //
 // A road or a railway is a lane: no leaf of any tree comes within LANE_HALF_M of its middle line, so a helicopter
 // that keeps to the middle of a road has air for its rotor at any height.
+import { current } from './region.js';
 import { COVER } from './mapdata.js';
 import { TILE_M, SEAM_HALF_M, ihash, cellHash, districtAt, districtOf, toU, toV, toX, toZ, beltOnLowU, beltOnLowV } from './pattern.js';
 import { ROAD_HALF_M, RAIL_BED_HALF_M, ROADSIDE_M, roadsideStands } from './roads.js';
@@ -64,8 +65,7 @@ const WOOD_BROAD = [1.12, 1.45, 1.35, 1.25, 1, 1];   // and broader, the slender
 /** How much of the far grid's step a clump of far-off wood reaches to either side: over a half they close up (0.40: they stand apart, as the plain trees' do). */
 export const CLUMP_CLOSED = 0.66, CLUMP_APART = 0.40;
 const CLUMP_TALL = 0.62;              // and it is as tall as an oak this far up the range of heights
-// the Dnipro and its estuary as a line (lon, lat): south of it are the left-bank sands with their pine plantations
-const RIVER_LINE = [[31.40, 46.59], [32.30, 46.56], [32.62, 46.60], [33.37, 46.75], [33.60, 46.80]].map(p => [lonToX(p[0]), latToZ(p[1])]);
+const RIVER_LINE = (current().pines || []).map(p => [lonToX(p[0]), latToZ(p[1])]);
 
 /** A batch of things to draw: plain arrays, reused for every tile. */
 export function makeBatch(capacity) {
@@ -80,7 +80,7 @@ export function makeBatch(capacity) {
 export { cellHash };
 
 function onLeftBank(x, z) {
-  if (x < RIVER_LINE[0][0]) return false;
+  if (RIVER_LINE.length < 2 || x < RIVER_LINE[0][0]) return false;
   let i = 0;
   while (i < RIVER_LINE.length - 2 && x > RIVER_LINE[i + 1][0]) i++;
   const a = RIVER_LINE[i], b = RIVER_LINE[i + 1];

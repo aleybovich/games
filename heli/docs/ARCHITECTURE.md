@@ -16,7 +16,7 @@ heli/
   css/                     base.css (tokens, buttons, panels) flight.css (touch controls) menu.css map.css
   data/                    the baked map: height.png cover1.png cover2.png aux.png lines.json towns.bin
   js/boot.js               page entry, chooses the region before importing main
-  js/regions/south/        the southern front's map, places, first base, guards and supply roads
+  js/regions/south/        the southern front's map, places, first base, guards, supply roads and local details
   js/main.js               loads the map, builds everything, wires the screens, starts the loop
   js/pwa.js                install prompt and service worker registration (skipped when framed)
   js/model/                pure rules: no DOM, no three.js. Unit-tested in Node
@@ -206,6 +206,12 @@ Each `regions/<id>/index.js` gathers plain data from its own directory. Outside 
 `model/region.js` and boot import region data. Models and screens call `current()` before
 deriving constants. Its first call seals the choice even in Node where imports default to
 south. A second choice needs a fresh page or Node process.
+
+The region may give a ruined bridge (`ruin`), a pine boundary (`pines`), old town centres
+(`oldTowns`, with radii in metres) and a title flight (`title`, with endpoints, hour, speed
+and height). The pine line uses longitude then latitude. The points use latitude then
+longitude. Each model projects its points once. Without a ruin no crossing is reserved
+for it. Without a track the title circles `firstBase`.
 
 Dependencies point one way. Apart from region data, `model` imports only other models; `engine` imports three.js and
 models; `game` imports all three; `ui` imports `game/bus.js`, `game/state.js` and models;
@@ -513,7 +519,13 @@ come without a show. In the designer's `crew-moves.js` `travel` is metres a seco
   mends it. It is never lost. 'guard' takes a forward base too.
 - *The day* (`front-day.js`): `front.day` is counted up, at midnight it becomes `front.word`; both are a handful of numbers.
 
-**Keeping it** (`model/front-save.js`, key `shahedhunter.world.v1`): the whole state, and beside it what lasts (`kept`:
+**Keeping it** (`model/front-save.js`). South uses `shahedhunter.world.v1`. Other fronts append
+`.<id>`. Read and resume check the outer `region` before using either part of a save.
+Only an absent field means south. Career totals, settings and picture are shared.
+`bookFront` counts from `career.front` for south and `career["front.<id>"]` elsewhere.
+Restart clears only that front's count.
+
+The save holds the whole state, and beside it what lasts (`kept`:
 ledger, places, store, hour, base). Continue flies on from the state when this version of the game can: same
 `STATE_VERSION`, every field of `newState` and `newHeli` there, bases, landmarks and sites the same. (`crew` came later than the
 rest and is null in a save without it.) Otherwise a new state is
@@ -1134,7 +1146,7 @@ crossings, and `scenery-sites.js: planCrossings` plans a plain low bridge on eac
 with track for a railway); `scenery.js` builds one, a frame, when the eye first comes within sight of it, so the
 eighty-odd of them cost nothing at the start. Two lines do end at a bank, because the baked map has water where
 the real line has land: the road along the spit at Zatoka (9 km) and the railway across the bay beside Odesa
-port (7 km). The two named bridges stand on the road's own crossing: the
+port (7 km). In the south the two named bridges stand on the road's own crossing: the
 Varvarivskyi bridge (its place in `places.js` is that crossing) and the ruin at Antonivka. The planter keeps
 every tree off the lines (`keptOut` asks `roads.clear`), the town model every building (`roadClear`, the same table), and stands a line of trees beside most
 stretches of road and railway (`roadsideStands`: stretches of 260 m, each side its own, each stretch one kind of

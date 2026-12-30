@@ -1,4 +1,7 @@
 // What survives closing the game: missions flown, kills painted on the fuselage, the settings. Pure (storage is passed in).
+import { current } from './region.js';
+const { id } = current();
+export const FRONT_KEY = id === 'south' ? 'front' : 'front.' + id;
 export const SAVE_VERSION = 1;
 export const SAVE_KEY = 'shahedhunter.save.v1';
 export const SETTINGS_KEY = 'shahedhunter.settings.v1';
@@ -10,7 +13,7 @@ export function newCareer() {
     kills: {},           // entity kind -> how many, over all sorties (the kill marks on the nose)
     sorties: 0,
     tips: 0,
-    front: {},           // of those kills, the ones in the endless world as it stands (bookFront)
+    [FRONT_KEY]: {},           // of those kills, the ones in the endless world as it stands (bookFront)
   };
 }
 export function reviveCareer(text) {
@@ -37,10 +40,10 @@ export function recordSortie(career, missionId, won, score, kills) {
 /** The endless world has no end to book at: what is new since the last time is counted in. */
 export function bookFront(career, kills) {
   for (const kind of Object.keys(kills)) {
-    const more = kills[kind] - (career.front[kind] || 0);
+    const more = kills[kind] - (career[FRONT_KEY][kind] || 0);
     if (more <= 0) continue;
     career.kills[kind] = (career.kills[kind] || 0) + more;
-    career.front[kind] = kills[kind];
+    career[FRONT_KEY][kind] = kills[kind];
   }
 }
 export const totalKills = career => Object.values(career.kills).reduce((sum, n) => sum + n, 0);

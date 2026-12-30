@@ -14,7 +14,7 @@ import { flyThere } from '../model/autopilot.js';
 import { newCampaign, nightOf, applyNight, saveCampaign } from '../model/campaign.js';
 import { newHelicopter } from '../model/front.js';
 import { readWorld, resumeWorld, saveWorld, forgetWorld } from '../model/front-save.js';
-import { recordSortie, bookFront, saveCareer, saveSettings } from '../model/career.js';
+import { FRONT_KEY, recordSortie, bookFront, saveCareer, saveSettings } from '../model/career.js';
 import { liftWords } from '../model/tanker.js';
 import { AIR, GROUND, WORLD } from '../model/config.js';
 import { game } from './state.js';
@@ -86,7 +86,7 @@ function keepWorld() {
 function newWorld() {
   forgetWorld(storage);
   game.world = false;
-  game.career.front = {};
+  game.career[FRONT_KEY] = {};
   start('world');
   keepWorld();
 }

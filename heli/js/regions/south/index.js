@@ -7,6 +7,14 @@ export const south = {
   id: 'south',
   label: 'South',
   firstBase: 'farp-chornobaivka',
+  ruin: [46.672, 32.720],      // the Antonivka bridge
+  // South of the Dnipro lie the pine plantations on the left-bank sands (lon, lat).
+  pines: [[31.40, 46.59], [32.30, 46.56], [32.62, 46.60], [33.37, 46.75], [33.60, 46.80]],
+  oldTowns: [[46.4800, 30.7340, 2300], [46.9700, 31.9950, 1500], [46.6330, 32.6150, 1300], [46.1950, 30.3480, 600]],
+  title: {
+    from: [46.655, 31.935], to: [46.815, 31.925],    // up the Bug estuary
+    hour: 19.55, speedMs: 45, heightM: 75,
+  },
   places,
   guards: GUARDS,
   supplyRoads: SUPPLY_ROADS,
