@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,9 @@ import { realMap } from './real-map.mjs';
 import { checkRegion } from './region-checks.mjs';
 import { supplySize } from '../../js/model/front.js';
 import { test as madeUp } from '../../js/regions/test/index.js';
+import { kharkiv } from '../../js/regions/kharkiv/index.js';
+import { FRONTS } from '../../js/regions/list.js';
+import { farpItems } from '../../js/model/farps.js';
 
 function digest(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -110,8 +113,19 @@ test('missiles come through ports or works, and a region with neither gets what 
   assert.equal(size(['power', 1]), 1);
 });
 
+test('the fronts to choose from are there with all their files, and no two bases of one are laid out alike', () => {
+  const heli = new URL('../../', import.meta.url);
+  assert.deepEqual(FRONTS.map(front => front.id), ['south', 'kharkiv']);
+  const [, there] = FRONTS, files = [...Object.values(kharkiv.pictures), kharkiv.lines, kharkiv.towns];
+  assert.deepEqual([...there.files].sort(), files.sort());
+  const megabytes = there.files.reduce((sum, file) => sum + statSync(new URL(file, heli)).size, 0) / 1e6;
+  assert.ok(Math.abs(megabytes - there.megabytes) < 1, `${there.id}: ${megabytes.toFixed(1)} MB`);
+  const farps = kharkiv.places.BASES.filter(base => base.kind === 'farp');
+  assert.equal(new Set(farps.map(base => JSON.stringify(farpItems(base.id)))).size, farps.length);
+});
+
 test('the data of every region holds together, and what does not is named', () => {
-  for (const one of [region, madeUp]) checkRegion(one);
+  for (const one of [region, madeUp, kharkiv]) checkRegion(one);
   const { places } = madeUp, first = (list, change) => ({ places: { ...places, [list]: [{ ...places[list][0], ...change }, ...places[list].slice(1)] } });
   checkRegion({ ...madeUp, ...first('ASSETS', { kind: 'works' }) });
   for (const [broken, fault] of [

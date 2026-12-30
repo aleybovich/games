@@ -780,8 +780,12 @@ export function initScenery(mapData, quality, detailedBuildings = true, plants =
  */
 export function updateScenery(eyeX, eyeY, eyeZ) {
   if (raising && !readyOne()) { raising = false; changeBuildings(true); }
-  const high = Math.min(1, Math.max(0, (eyeY - map.heightAt(eyeX, eyeZ) - LIFT_FROM_M) / (LIFT_TO_M - LIFT_FROM_M))), left = 1 - (1 - LIFT_LEAST) * high;
-  if (Math.abs(left - lift) >= LIFT_STEP || (left !== lift && (left === 1 || left === LIFT_LEAST))) { lift = left; setModelsReach(); }
+  const high = Math.min(1, Math.max(0, (eyeY - map.heightAt(eyeX, eyeZ) - LIFT_FROM_M) / (LIFT_TO_M - LIFT_FROM_M))), left = high === 1 ? LIFT_LEAST : 1 - (1 - LIFT_LEAST) * high;
+  if (Math.abs(left - lift) >= LIFT_STEP || (left !== lift && (left === 1 || left === LIFT_LEAST))) {
+    const reachM = modelsReach();
+    lift = left;
+    if (modelsReach() !== reachM) setModelsReach();
+  }
   const rescan = Math.abs(eyeX - lastX) > RESCAN_M || Math.abs(eyeZ - lastZ) > RESCAN_M;
   if (rescan) {
     lastX = eyeX; lastZ = eyeZ;

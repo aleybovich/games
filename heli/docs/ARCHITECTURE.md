@@ -16,6 +16,7 @@ heli/
   css/                     base.css (tokens, buttons, panels) flight.css (touch controls) menu.css map.css
   data/                    the baked map: height.png cover1.png cover2.png aux.png lines.json towns.bin
   js/boot.js               page entry, chooses the region before importing main
+  js/regions/list.js       the fronts to choose from on the title screen; js/game/fronts.js opens and keeps them
   js/regions/south/        the southern front's map, places, first base, guards, supply roads and local details
   js/main.js               loads the map, builds everything, wires the screens, starts the loop
   js/pwa.js                install prompt and service worker registration (skipped when framed)

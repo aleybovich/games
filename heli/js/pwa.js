@@ -13,15 +13,18 @@ export function initPwa(showSteps) {
   let canWork = false;
   try { canWork = 'serviceWorker' in navigator && !!navigator.serviceWorker && location.protocol !== 'file:' && window.top === window.self; } catch (error) { canWork = false; }
   if (canWork) {
+    const sw = navigator.serviceWorker;
+    // served by the games page's worker the whole game is saved already: a second copy would only take room
+    const hubWorkerUrl = new URL('../sw.js', location.href).href;
     const register = () => {
-      try { navigator.serviceWorker.register('sw.js').catch(error => console.warn('Service worker not registered:', error.message)); } catch (error) { /* refused outright */ }
+      if (sw.controller && sw.controller.scriptURL === hubWorkerUrl) return;
+      try { sw.register('sw.js').catch(error => console.warn('Service worker not registered:', error.message)); } catch (error) { /* refused outright */ }
     };
     // boot.js brings the game in late: the page's own load event is mostly over by now
     if (document.readyState === 'complete') register();
     else addEventListener('load', register);
     // A new version took over while this page was open: load it, unless a flight is under way.
     // Not on a first visit, and not when the games hub's worker served the page.
-    const sw = navigator.serviceWorker;
     const ownWorkerUrl = new URL('sw.js', location.href).href;
     const servedByOwnWorker = !!sw.controller && sw.controller.scriptURL === ownWorkerUrl;
     let reloading = false;

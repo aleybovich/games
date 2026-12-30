@@ -1,4 +1,4 @@
-// Two fronts on one phone, in a real browser (browser.mjs says how): the south, the made-up region, the south again.
+// Two fronts on one phone, in a real browser (browser.mjs says how): the south, the made-up region, the south again, Kharkiv.
 // Each keeps its own world, says its own names, and loads its own map and not the other's.
 //   node tests/harness/regions-walk.mjs <out folder>
 import assert from 'node:assert/strict';
@@ -74,8 +74,23 @@ try {
   const back = await play('south-again', 5);
   assert.deepEqual(back.before.bases, south.before.bases);
   assert.ok(Math.abs(back.before.t - south.after.t) < 3, `the south goes on where it was: ${back.before.t} after ${south.after.t}`);
+
+  // Kharkiv, chosen on the title screen, and kept: the next start opens it too
+  asked = [];
+  await page.locator('#tFronts .seg', { hasText: 'Kharkiv' }).tap();
+  await page.waitForFunction(() => /Chuhuiv/i.test(document.querySelector('#title .eyebrow').textContent) && document.documentElement.dataset.ready === '1', null, { timeout: SHOT_TIMEOUT_MS });
+  assert.ok(asked.some(url => url.includes('/data/kharkiv/')));
+  await shot('kharkiv-title');
+  const third = await play('kharkiv', 90);
+  assert.equal(third.before.bases.length, 14);
+  assert.doesNotMatch(third.words, /Odesa|Kherson|Dnipro|coast/i);
+  await open('test=1');
+  assert.match(await page.locator('#title .eyebrow').innerText(), /Kharkiv/i);
+  await page.locator('#tFronts .seg', { hasText: 'south' }).tap();
+  await page.waitForFunction(() => /Odesa/i.test(document.querySelector('#title .eyebrow').textContent) && document.documentElement.dataset.ready === '1', null, { timeout: SHOT_TIMEOUT_MS });
+  assert.match(await says(), /Continue/i);
 } finally {
   await game.close();
 }
 assert.deepEqual(game.problems, [], 'the page logged no error and no warning');
-console.log('walked both regions, no error');
+console.log('walked every region, no error');

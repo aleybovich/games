@@ -231,7 +231,7 @@ a dry path of at least two distinct points, built arrays and valid units. Add
 one artillery battery aimed at the FARP. Use world only. Validate unique ids
 within lists, links, first base, reachable goals, nonempty sites and entries.
 Skip optional ruin in both crossing passes, empty pine line and empty city
-reduction. Divide by total power plants, keeping the 0.2 floor if none. Keep raid gaps positive
+reduction. Divide by total power plants, and count the radar as whole where a region has none. Keep raid gaps positive
 (config:545), print numbers beyond COUNT, omit absent mission references and
 hide empty Missions. Test no batteries, no guards and no city separately.
 
