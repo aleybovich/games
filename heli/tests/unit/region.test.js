@@ -113,6 +113,7 @@ test('missiles come through ports or works, and a region with neither gets what 
 test('the data of every region holds together, and what does not is named', () => {
   for (const one of [region, madeUp]) checkRegion(one);
   const { places } = madeUp, first = (list, change) => ({ places: { ...places, [list]: [{ ...places[list][0], ...change }, ...places[list].slice(1)] } });
+  checkRegion({ ...madeUp, ...first('ASSETS', { kind: 'works' }) });
   for (const [broken, fault] of [
     [{ label: undefined }, /region test, index\.js: 'label' is missing/],
     [{ firstBase: 'farp-hill' }, /firstBase 'farp-hill' is no base/],
@@ -124,7 +125,7 @@ test('the data of every region holds together, and what does not is named', () =
     [{ supplyRoads: { ...madeUp.supplyRoads, 'south-ridge': [[23800, 500]] } }, /region test, South ridge: it has no supply road/],
     [{ guards: [{ ...madeUp.guards[0], kind: 'patriot' }] }, /Gate gunners: the game has no guard of the kind 'patriot'/],
     [{ guards: [{ ...madeUp.guards[0], x: 33000 }] }, /Gate gunners: 33000, -1500 \(metres\) is not inside/],
-    [first('ASSETS', { kind: 'works' }), /region test, Westburg port: the game has no asset of the kind 'works'/],
+    [first('ASSETS', { kind: 'quarry' }), /region test, Westburg port: the game has no asset of the kind 'quarry'/],
     [first('ASSETS', { id: 'west-bridge' }), /Westburg bridge: another place has the id 'west-bridge'/],
     [first('TOWNS', { at: [10, 10] }), /Westburg: \[10,10\] .* is not inside the box/],
     [first('LAUNCH_SITES', { units: [['buk', 0, 0]] }), /North ridge: the game has no unit of the kind 'buk'/],

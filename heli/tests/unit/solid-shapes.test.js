@@ -189,3 +189,44 @@ test('every base, landmark and bridge of the real map: the drawn site and its so
   }
   for (const kind of ['airbase', 'farp', 'port', 'power', 'substation', 'bridge']) assert.ok(kinds.has(kind), `a ${kind} was looked at`);
 });
+
+test('rail yards and factories on level land, standing and ruined', async () => {
+  const map = await realMap();
+  for (const { x, z } of BASES.slice(0, 3)) {
+    for (const id of ['rail-yard', 'tractor-works']) for (const ruined of [false, true]) {
+      const site = layoutAsset(map, { id, kind: 'works', x, z }, ruined);
+      assert.ok(site && site.solids.length);
+      assert.equal(site.ruined, ruined);
+      for (const s of site.solids) {
+        assert.ok(s.y1 > s.y0 && Number.isFinite(s.y1 - s.y0));
+        assert.ok(site.keepOut.some(k => Math.hypot(k.x - s.x, k.z - s.z) + s.r <= k.r));
+        assert.ok(!map.isWater(s.x, s.z));
+      }
+      const geometry = siteShape(site).build();
+      const { p, index } = cornersOf(geometry);
+      assert.ok(index.length > 0 && index.length / 3 <= 6000, id + ' triangles ' + index.length / 3);
+      for (const attribute of Object.values(geometry.attributes)) assert.ok(attribute.array.every(Number.isFinite));
+      const place = (u, y, v) => [u + site.x, y + site.y, v + site.z];
+      const floor = (px, pz) => map.heightAt(px, pz) + NOT_SOLID_BELOW_M;
+      const out = cornersOutside(p, site.solids, TOL, floor, place);
+      assert.equal(out.length, 0, id + ': ' + brief(out));
+      const air = topsInAir(p, index, site.solids, () => TOL, floor, place);
+      assert.equal(air.length, 0, id + ': ' + brief(air));
+    }
+  }
+});
+
+test('a yard runs beside the railway and follows the contour beyond its reach', () => {
+  const roads = {
+    piecesIn: () => [0], rail: [1], x0: [0], z0: [-1000], x1: [0], z1: [1000],
+    clear: (x, z, roadM, railM) => Math.abs(x) >= railM,
+  };
+  const map = { roads, heightAt: (x, z) => 20 + z / 100, isWater: (x, z) => x < -10 };
+  const yard = x => layoutAsset(map, { kind: 'works', id: 'test-yard', x, z: 0 });
+  const beside = yard(0);
+  assert.ok(beside.x > 45);
+  assert.ok(Number.isFinite(beside.items[0].y));
+  assert.equal(beside.yaw, Math.PI / 2);
+  assert.equal(yard(400).yaw, Math.PI / 2);
+  assert.equal(yard(401).yaw, 0);
+});

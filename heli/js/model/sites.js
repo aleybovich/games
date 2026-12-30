@@ -4,6 +4,7 @@
 // cannot be hit and nothing can be hit that is not drawn. Also here: the circles of ground a site keeps clear of
 // trees and houses, and what is left of a place the war has destroyed. Pure: no drawing.
 import { current } from './region.js';
+import { works } from './works-sites.js';
 import { place } from './geo.js';
 import { findCrossings } from './roads.js';
 import { boxSolid, roundSolid } from './solids.js';
@@ -122,6 +123,7 @@ export const GANTRY_POSTS = [-40, -20, 0, 20, 40];
 
 const OPEN = 'open';                  // a part that is the outline of open framework (a jib and its stays, a pylon): see solids.js
 const HULL = {
+  railYard: item => item.hull, factory: item => item.hull,
   hangar: hangarHull,
   hut: () => [['box', -6, -1, -5, 6, 6.8, 5], ['box', -3, 6.8, -3, 3, 9.9, 3]],
   revetment: revetmentHull,
@@ -145,6 +147,7 @@ const HULL = {
   ...KIT_HULL,                        // (a forward base's: farps.js)
 };
 const WHAT = {
+  railYard: 'a rail yard', factory: 'a factory',
   hangar: 'a hangar', hut: 'the control hut', revetment: 'a revetment', lorry: 'a lorry', windsock: 'a windsock', mast: 'a radio mast',
   crane: 'a harbour crane', silos: 'the grain silos', shed: 'a quayside shed', hall: 'the power plant',
   duct: 'the power plant', chimney: 'a chimney', cooling: 'a cooling tower', tank: 'a fuel tank', gantry: 'the switchyard',
@@ -446,13 +449,17 @@ const assetCrossing = (map, asset) => roadCrossingNear(map, asset.x, asset.z, AS
 
 /**
  * One landmark as it stands, or (ruined) as it is left when the drones have destroyed it:
- * { id, kind: 'port' | 'bridge' | 'power', x, z }. Null when there is nothing to build.
+ * { id, kind: 'port' | 'bridge' | 'power' | 'works', x, z }. Null when there is nothing to build.
  */
 export function layoutAsset(map, asset, ruined = false) {
   const own = { asset: asset.id };
   let site = null;
   if (asset.kind === 'port') site = finish(port(map, asset, ruined), own);
   else if (asset.kind === 'power') site = finish(/substation/.test(asset.id) ? substation(map, asset, ruined) : powerPlant(map, asset, ruined), own);
+  else if (asset.kind === 'works') {
+    site = works(map, asset, ruined, makeSite);
+    if (site) finish(site, own);
+  }
   else if (asset.kind === 'bridge') {
     const crossing = assetCrossing(map, asset);
     site = crossing ? layoutBridge(map, crossing, { deckM: DECK_ABOVE_WATER_M, broken: ruined, own }) : null;

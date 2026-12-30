@@ -4,6 +4,7 @@
 // its lamps), built once on the ground as it is there. Nothing here moves; the parked helicopter and the vehicles
 // that fight are someone else's.
 import { THREE } from './three.js';
+import { drawWorks } from './scenery-works.js';
 import { makeShape, lin, PLAIN } from './scenery-geo.js';
 import { makeSceneryMaterial, makeLampMaterial, lampGeometry } from './scenery-shader.js';
 import { facesOf } from './actor.js';
@@ -291,6 +292,7 @@ const HALL_LOOK = {
 // ---- one drawing for each kind of item of a layout (model/sites.js), in the item's own frame
 
 const DRAW = {
+  railYard: drawWorks, factory: drawWorks,
   hangar: (shape, item) => hangar(shape, item.halfWidth, item.height, item.length),
   hut(shape) {
     // the control hut between the hangars: two storeys and a glazed cab

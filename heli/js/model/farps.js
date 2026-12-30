@@ -64,11 +64,17 @@ const BASES = {
     ['bladder', -21.5, 3, QUARTER], ['sandbags', -27.6, 3, QUARTER], ['floodlight', 18.8, -13, -0.95], ['sock', -26, -25, 0],
     ['bigTent', -32, -9, 0.6], ['bigTent', 33, 14, -0.4], ['cabin', -28, 16, 2.1], ['dugout', 32, -6, -QUARTER], ['dugout', 31, -17, -1.2]] },
 };
-const ANY = BASES['farp-chornobaivka'];
+// (the bases of another front are laid out as these are, each as another one)
+const LIKE = {
+  'farp-bohodukhiv': 'farp-koblevo', 'farp-zolochiv': 'farp-ochakiv', 'farp-tsyrkuny': 'farp-stanislav', 'farp-pechenihy': 'farp-snihurivka',
+  'farp-burluk': 'farp-tiahynka', 'farp-shevchenkove': 'farp-beryslav',
+  'point-pysarivka': 'point-solonchaky', 'point-slatyne': 'point-kizomys', 'point-saltiv': 'point-sadove', 'point-kolodiaz': 'point-lvove', 'point-kindrashivka': 'point-zmiivka',
+};
+const planOf = id => BASES[id] || BASES[LIKE[id]] || BASES['farp-chornobaivka'];
 
 /** The things of one base: [name, right, ahead, turn], the pad first. */
 export function farpItems(id) {
-  const { side, rest } = BASES[id] || ANY;
+  const { side, rest } = planOf(id);
   return [['pad', 0, 0, 0], ...STORES, ['sandbags', ...SHELTER], ...rest].map(([name, right, ahead, turn]) => [name, right * side, ahead, turn * side]);
 }
 
@@ -85,7 +91,7 @@ export const PUSHER_M = 1.77;
  * site: { x, z, yaw }, the pad.
  */
 export function crewPlaces(id, site) {
-  const { side } = BASES[id] || ANY, sin = Math.sin(site.yaw), cos = Math.cos(site.yaw);
+  const { side } = planOf(id), sin = Math.sin(site.yaw), cos = Math.cos(site.yaw);
   const at = (right, ahead, look) => ({ x: site.x + cos * right + sin * ahead, z: site.z + sin * right - cos * ahead, turn: Math.PI - (site.yaw + look) });
   // the shelter's own frame: `out` away from the pad, from the wall's middle; `along` toward its open end
   const [sr, sa] = SHELTER, open = side;

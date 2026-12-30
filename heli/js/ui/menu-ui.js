@@ -2,6 +2,9 @@
 // debrief, the replay bar, loading and "cannot run here" (the pages of "how to fly" are ui/help-ui.js). A screen never changes the game: it emits a `cmd:...` on
 // the bus and game/flow.js does it. Which screen is up is worked out from the game's own state (`game.mode`,
 // `game.paused`, whether the map is open), so no order of events can leave two of them up, or none.
+import { FRONTS } from '../regions/list.js';
+import { keepFronts, openFront } from '../game/fronts.js';
+import { current } from '../model/region.js';
 import { WORDS } from '../model/words.js';
 import { IS_TOUCH } from '../engine/gfx.js';
 import { AIR, GROUND, HELI, LOAD, REWIND } from '../model/config.js';
@@ -76,6 +79,23 @@ function refreshTitle() {
   $('#tWorld').textContent = game.world ? 'Continue' : 'The front';
   $('#tWorldNew').hidden = !game.world;
   if (kills) line.textContent = `${fmt(kills)} ${kills === 1 ? 'kill' : 'kills'} painted on the nose · ${fmt(career.sorties)} ${career.sorties === 1 ? 'sortie' : 'sorties'}`;
+}
+
+/** The fronts to choose from, and what of them is on the device (states: game/fronts.js; null: not known yet). */
+function renderFronts(states) {
+  const here = current().id;
+  fill($('#tFronts'), FRONTS.map(front => {
+    const seg = el('button', 'seg' + (front.id === here ? ' on' : ''), front.label, { 'aria-pressed': String(front.id === here) });
+    if (front.id !== here) seg.addEventListener('click', async () => {
+      $('#tKept').textContent = states?.[front.id] === 'here' ? `Opening ${front.label}…` : `Downloading ${front.label} (${front.megabytes} MB)…`;
+      if (!await openFront(front.id)) $('#tKept').textContent = `${front.label} is not on this device yet, and there is no connection to download it.`;
+    });
+    return seg;
+  }));
+  if (!states) return;
+  const saving = FRONTS.find(front => states[front.id] === 'saving'), away = FRONTS.filter(front => states[front.id] === 'away');
+  $('#tKept').textContent = saving ? `Saving ${saving.label} for offline play (${saving.megabytes} MB)…`
+    : away.length ? away.map(front => `${front.label}: ${front.megabytes} MB, downloaded when you open it`).join(' · ') : 'Every front is on this device';
 }
 
 /* ---------- mission list ---------- */
@@ -564,6 +584,8 @@ export function showFatal(text) {
 
 export function initMenu() {
   mode = game.mode;
+  renderFronts(null);
+  keepFronts(renderFronts);
   $('#tFly').hidden = !sorties.length;
   $('#title .eyebrow').textContent = 'Mi-24V · ' + WORDS.cities;
   $('#title .lede').textContent = WORDS.lede;

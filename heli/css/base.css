@@ -60,6 +60,7 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--hud);outline-offset
 .title-card h1{font-size:clamp(46px,12.5vw,118px);line-height:.86;margin:0;font-weight:700;letter-spacing:.05em;background:linear-gradient(180deg,#f6fff7 25%,#8dff9a 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 28px rgba(141,255,154,.22))}
 .title-card .lede{font-size:clamp(14px,2.2vw,17px);color:#c8dacb;max-width:40ch;margin:0;line-height:1.5;text-shadow:0 1px 12px rgba(0,0,0,.8)}
 .title-actions{display:flex;flex-wrap:wrap;gap:10px}
+.title-fronts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .title-card .fine{font-family:var(--f-mono);font-size:11px;color:var(--muted);letter-spacing:.06em;margin:0}
 .title-card .back{text-decoration:none;margin-top:-6px;padding:4px 0}
 .title-card .back:hover{color:var(--hud)}

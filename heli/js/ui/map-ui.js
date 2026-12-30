@@ -1785,7 +1785,7 @@ function put(key, text) {
 function flag(bad) {
   if (fields.eyebrow) fields.eyebrow.classList.toggle('bad', bad);
 }
-const KIND_WORDS = { airbase: 'Airbase', farp: 'Forward arming point', port: 'Port', bridge: 'Bridge', power: 'Power' };
+const KIND_WORDS = { airbase: 'Airbase', farp: 'Forward arming point', port: 'Port', bridge: 'Bridge', power: 'Power', works: 'Factory' };
 /** Fills the panel's numbers from the simulation as it is this moment. */
 function refreshInfo() {
   const sel = ui.sel;
@@ -1835,7 +1835,7 @@ function refreshInfo() {
     if (spec.sam === 'ir') noteText = 'Heat-seeking missiles: flares decoy them.';
   } else if (sel.type === 'asset') {
     const maxHp = thing.maxHp || thing.hp;
-    put('eyebrow', `Defend · ${KIND_WORDS[thing.kind] || thing.kind || 'site'}`);
+    put('eyebrow', `Defend · ${thing.kind === 'works' && thing.id.endsWith('-yard') ? 'Rail yard' : KIND_WORDS[thing.kind] || thing.kind || 'site'}`);
     put('hp', thing.hp <= 0 ? 'Destroyed' : `${thing.hp} of ${maxHp} hits left`);
   } else if (sel.type === 'site') {
     const facts = siteFacts(world.front, LAUNCH_SITES.indexOf(thing));
