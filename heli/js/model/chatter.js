@@ -3,6 +3,7 @@
 //
 // It never talks over a call that matters: a line waits until the radio has been quiet a moment, and one that has
 // waited too long is not said at all. Its random numbers are its own (state.talk.seed).
+import { WORDS } from './words.js';
 import { AIR, CONTROL, HELI, TALK } from './config.js';
 import { nextRandom } from './rng.js';
 
@@ -17,7 +18,7 @@ const LINES = {
   hunt: ['Two: understood, going hunting.', 'Two: I will find my own. Good luck.'],
   stay: ['Two: understood, staying close to you.', 'Two: I am on your wing and I stay there.'],
   along: ['Two: understood, I come with you. Find them, I start with the guards.', 'Two: on your wing. I take what shoots at you, wherever you attack.'],
-  coast: ['Two: understood, back to the coast. I stop what I can.', 'Two: I will look after the coast. Good luck over there.'],
+  coast: [`Two: understood, back to ${WORDS.home}. I stop what I can.`, `Two: I will look after ${WORDS.home}. Good luck over there.`],
   ground: ['Two: I will take the {kind}.', 'Two: going for the {kind}.', 'Two: the {kind} is mine. You take the others.'],
   groundkill: ['Two: got it. No more {kind}.', 'Two: hit, the {kind} is burning.', 'Two: that {kind} is finished. Next.'],
   wounded: ['Two: I am hit, too much of it. Going home to be patched up.', 'Two: she is full of holes. I have to land, I will be back.'],
@@ -48,8 +49,8 @@ const LINES = {
   filled: ['Gunner: fuel in the tanks. Let us never do that again.', 'Two: welcome back up. Watch that needle this time.', 'Gunner: wave to the driver, we owe a crate of something.'],
   hurt: ['Gunner: we are hit! Still flying.', 'Gunner: that hurt. Watch the hull.', 'Two: you are trailing smoke. Careful.'],
   clear: ['Control: sky is clear for now. More are expected, so stay up if you can.', 'Control: nothing on the screen. Rearm if you need to, the next ones will not be long.', 'Two: quiet. I never like it quiet.'],
-  idle: ['Gunner: waiting is the worst part.', 'Two: engines steady, all good here.', 'Gunner: my mother thinks I work in an office.', 'Two: when this is over I am sleeping for a week.', 'Gunner: listen for it. They sound like a moped.', 'Control: people down there are in the shelters. Keep it off their roofs.', 'Two: tea when we land. You are buying.', 'Gunner: eyes open. They like to come in low.', 'Control: we are listening to all of the coast tonight.', 'Two: somebody down there just switched off the last light.'],
-  idleday: ['Gunner: waiting is the worst part.', 'Two: engines steady, all good here.', 'Gunner: my mother thinks I work in an office.', 'Gunner: eyes open. They like to come in low.', 'Two: tea when we land. You are buying.', 'Control: we are listening to all of the coast today.'],
+  idle: ['Gunner: waiting is the worst part.', 'Two: engines steady, all good here.', 'Gunner: my mother thinks I work in an office.', 'Two: when this is over I am sleeping for a week.', 'Gunner: listen for it. They sound like a moped.', 'Control: people down there are in the shelters. Keep it off their roofs.', 'Two: tea when we land. You are buying.', 'Gunner: eyes open. They like to come in low.', `Control: we are listening to all of ${WORDS.home} tonight.`, 'Two: somebody down there just switched off the last light.'],
+  idleday: ['Gunner: waiting is the worst part.', 'Two: engines steady, all good here.', 'Gunner: my mother thinks I work in an office.', 'Gunner: eyes open. They like to come in low.', 'Two: tea when we land. You are buying.', `Control: we are listening to all of ${WORDS.home} today.`],
 };
 export function newTalk(seed) {
   return { seed: (seed * 17 + 5) | 0, quietT: 0, idleT: 0, waiting: null, last: { idleWait: 0 }, told: [], sight: [], hp: 100, leaks: 0, clear: true, hello: false };

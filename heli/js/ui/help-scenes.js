@@ -5,6 +5,7 @@
 // stays composed when the framing of the flight screen changes; the distances that make a point (inside the gun's
 // reach, where a rocket salvo is led) are taken from the rules, so a picture cannot go on showing what a changed
 // constant no longer allows (tests/unit/help.test.js steps the weapons through every scene). Pure: no DOM.
+import { WORDS } from '../model/words.js';
 import { AAM, AIR, GROUND, GUN, HELI, LOAD, AUTOLAND, MISSILE } from '../model/config.js';
 import { newState, newEntity, newShot } from '../model/state.js';
 import { CHASE, restFovDeg, chaseLookDown, isUpright } from '../model/framing.js';
@@ -36,7 +37,7 @@ export const SCENES = {
   screen: {
     heli: { kmh: 180, aglM: 150, fuel: 0.72, hull: 0.86, lock: 0.8 },
     things: [{ id: 'drone', kind: DRONE, rangeM: lockReachM * 0.8, across: -70, above: -24, marked: true, clear: true }],
-    bases: [{ id: 'base', name: 'Kulbakino', rangeM: AUTOLAND.RANGE_M * 0.8, across: 84 }],
+    bases: [{ id: 'base', name: WORDS.sceneBases[1], rangeM: AUTOLAND.RANGE_M * 0.8, across: 84 }],
     nav: 'base',
     warn: { radar: 1, bearingDeg: -70 },
     objective: 'Shoot down every Geran before it reaches the port',
@@ -52,8 +53,8 @@ export const SCENES = {
   places: {
     heli: { kmh: 170, aglM: 120 },
     bases: [
-      { id: 'pad', name: 'FARP Koblevo', rangeM: 3400, across: 84 },
-      { id: 'field', name: 'Kulbakino', rangeM: 7600, across: -150 },
+      { id: 'pad', name: WORDS.sceneBases[0], rangeM: 3400, across: 84 },
+      { id: 'field', name: WORDS.sceneBases[1], rangeM: 7600, across: -150 },
     ],
     nav: 'pad',
   },
@@ -70,7 +71,7 @@ export const SCENES = {
   arrows: {
     heli: { kmh: 150, aglM: 140 },
     things: [{ id: 'drone', kind: DRONE, rangeM: 900, bearingDeg: -128, upM: 30, marked: true }],
-    bases: [{ id: 'base', name: 'Kulbakino', rangeM: 6200, bearingDeg: 62 }],
+    bases: [{ id: 'base', name: WORDS.sceneBases[1], rangeM: 6200, bearingDeg: 62 }],
     nav: 'base',
   },
   // dead astern of a drone, inside the missile's reach and beyond the gun's: the lock closes, and has closed
@@ -106,7 +107,7 @@ export const SCENES = {
   // a thumb (or the mouse) on the stick, pushed forward and a little right
   stick: {
     heli: { kmh: 140, aglM: 90 },
-    bases: [{ id: 'base', name: 'Kulbakino', rangeM: AUTOLAND.RANGE_M * 0.7, bearingDeg: 100 }],
+    bases: [{ id: 'base', name: WORDS.sceneBases[1], rangeM: AUTOLAND.RANGE_M * 0.7, bearingDeg: 100 }],
     context: 'land',
     stick: { x: 0.45, y: 0.7 },
   },

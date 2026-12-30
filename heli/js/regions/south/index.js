@@ -1,6 +1,7 @@
 // The southern front. Keep the box and grid in step with tools/bake-map.py.
 import * as places from './places.js';
 import { GUARDS } from './guards.js';
+import { words } from './words.js';
 import { SUPPLY_ROADS } from './supply-roads.js';
 
 export const south = {
@@ -16,6 +17,7 @@ export const south = {
     from: [46.655, 31.935], to: [46.815, 31.925],    // up the Bug estuary
     hour: 19.55, speedMs: 45, heightM: 75,
   },
+  words,
   places,
   guards: GUARDS,
   supplyRoads: SUPPLY_ROADS,

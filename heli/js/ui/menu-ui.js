@@ -2,6 +2,7 @@
 // debrief, the replay bar, loading and "cannot run here" (the pages of "how to fly" are ui/help-ui.js). A screen never changes the game: it emits a `cmd:...` on
 // the bus and game/flow.js does it. Which screen is up is worked out from the game's own state (`game.mode`,
 // `game.paused`, whether the map is open), so no order of events can leave two of them up, or none.
+import { WORDS } from '../model/words.js';
 import { IS_TOUCH } from '../engine/gfx.js';
 import { AIR, GROUND, HELI, LOAD, REWIND } from '../model/config.js';
 import { totalKills, DEFAULT_SETTINGS } from '../model/career.js';
@@ -183,8 +184,8 @@ function versionRow() {
 /* ---------- how to fly: ui/help-ui.js builds it ---------- */
 // the licences of the map data ask for these words
 const CREDITS = 'Real map: elevation from Mapzen / Tilezen terrain tiles (SRTM, GMTED2010, ETOPO1). Land cover © ESA WorldCover project 2021, '
-  + 'contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium, CC BY 4.0. Front line of 24 December 2026 '
-  + 'from DeepStateMap. Buildings, streets, roads and railways © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright); more building outlines from Microsoft Global ML Building Footprints, ODbL. Where air defence stands is invented for the game.';
+  + 'contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium, CC BY 4.0. '
+  + (WORDS.frontLine ? WORDS.frontLine + ' ' : '') + 'Buildings, streets, roads and railways © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright); more building outlines from Microsoft Global ML Building Footprints, ODbL. Where air defence stands is invented for the game.';
 
 /* ---------- the #menu panel: pause, and the sheets over it ---------- */
 function setMenu(eyebrow, title, body, foot, wide, help) {
@@ -564,6 +565,8 @@ export function showFatal(text) {
 export function initMenu() {
   mode = game.mode;
   $('#tFly').hidden = !sorties.length;
+  $('#title .eyebrow').textContent = 'Mi-24V · ' + WORDS.cities;
+  $('#title .lede').textContent = WORDS.lede;
   $('#tFly').addEventListener('click', () => emit('cmd:missions'));
   $('#tHow').addEventListener('click', () => openSheet('howto'));
   $('#tSettings').addEventListener('click', () => openSheet('settings'));

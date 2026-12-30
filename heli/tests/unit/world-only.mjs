@@ -15,7 +15,7 @@ const places = {
   ENTRIES: { ridge: [47, 31], lake: [46.2, 32] },
   ASSETS: [], LANDMARKS: [], ENEMY_SITES: [], LAUNCH_SITES: [], RADARS: [], DUMPS: [], BATTERIES: [],
 };
-chooseOnce({ ...region, id: 'hills', campaign: false, firstBase: 'oak', places, guards: [], supplyRoads: {} });
+chooseOnce({ ...region, id: 'hills', label: 'Hills', words: null, campaign: false, firstBase: 'oak', places, guards: [], supplyRoads: {} });
 
 const model = new URL('../../js/model/', import.meta.url);
 for (const file of readdirSync(model, { recursive: true })) {
@@ -55,3 +55,19 @@ const { createSim } = await import('../../js/model/sim.js');
 const state = createSim(fakeMap(), 'world');
 assert.equal(state.mission.id, 'world');
 assert.ok(state.front);
+
+// nothing that is said here names the south
+const { south } = await import('../../js/regions/south/index.js');
+const { helpPages } = await import('../../js/ui/help-pages.js');
+const { SCENES } = await import('../../js/ui/help-scenes.js');
+const { WORDS } = await import('../../js/model/words.js');
+const { readFileSync } = await import('node:fs');
+const names = ['TOWNS', 'ENEMY_SITES', 'LAUNCH_SITES'].flatMap(list => south.places[list].map(one => one.name));
+names.push('Dnipro', 'coast', 'Black Sea', 'estuary', 'Chornobaivka', 'Tiahynka', 'Kulbakino');
+const said = JSON.stringify([[true, false].map(helpPages), SCENES, WORLD_MISSION, WORDS]);
+for (const name of names) assert.ok(!said.includes(name), name + ' is said in another region');
+// (and none is written into what speaks in the endless front)
+for (const file of ['front', 'front-words', 'front-advice', 'front-supply', 'front-strikes', 'front-day', 'front-patrol', 'chatter', 'guard', 'guard-hunt', 'fighter', 'fpv', 'wingman']) {
+  const code = readFileSync(new URL(file + '.js', model), 'utf8').split('\n').map(line => line.replace(/(^|\s)\/\/.*|^\s*\/?\*.*/, '')).join('\n');
+  for (const name of names) assert.ok(!new RegExp("['`][^'`\n]*" + name + " ?[^'`\n]*['`]").test(code.replace(/'coast'/g, '')), `${name} in ${file}.js`);
+}

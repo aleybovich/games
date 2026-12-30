@@ -1,5 +1,6 @@
 // What the screens say about the endless world: the line of what goes on now, a site in a few words, and where things
 // stand. Pure: it reads the state and changes nothing.
+import { WORDS } from './words.js';
 import { isHunted } from './fpv.js';
 import { GUARDS } from './guard-posts.js';
 import { AIR, WORLD } from './config.js';
@@ -131,7 +132,7 @@ function raidLine(state) {
   }
   if (!way.length) return '';
   way.sort((a, b) => a.time - b.time);
-  const nameOf = id => ([...ASSETS, ...BASES, ...GUARDS].find(one => one.id === id || 'base:' + one.id === id || 'guard:' + one.id === id) || { name: 'the coast' }).name;
+  const nameOf = id => ([...ASSETS, ...BASES, ...GUARDS].find(one => one.id === id || 'base:' + one.id === id || 'guard:' + one.id === id) || { name: WORDS.home }).name;
   return `${count(way[0].n, 'drone')} on the way to ${nameOf(way[0].id)}` + (way[1] ? `, ${way[1].n} to ${nameOf(way[1].id)}` : '');
 }
 /** What goes on now, or with nothing going on where there is something to do: what Control suggests (front-advice.js), or the nearest launch site. */

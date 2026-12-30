@@ -45,7 +45,7 @@ function ofDump({ front }, i) {
   const place = DUMPS[i], blind = !hasRadar(front, place.id), big = bigOne(place, front.dumps[i]) >= 0;
   if (!stacksUp(front, i)) return null;
   const thing = { type: 'dump', id: place.id, name: place.name, x: place.x, z: place.z };
-  if (blind && big) return { ...thing, key: 'blind', cost: DUMP_BLIND, why: `The radar of its area is down, so its Tor sees you late. It feeds ${sitesOf(place)}.` };
+  if (blind && big) return { ...thing, key: 'blind', cost: DUMP_BLIND, why: `The radar of its area is down, so its ${place.units.some(([kind]) => kind === 'tor') ? 'Tor' : 'big air defence'} sees you late. It feeds ${sitesOf(place)}.` };
   return { ...thing, key: 'dump', cost: big ? 52 : 28, why: `It feeds ${sitesOf(place)}: without it they run dry.` };
 }
 function ofBattery({ front }, b) {

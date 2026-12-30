@@ -82,3 +82,10 @@ test('a region with only the endless front', () => {
   const child = fileURLToPath(new URL('./world-only.mjs', import.meta.url));
   execFileSync(process.execPath, [child]);
 });
+
+test('the south says what it always said: help, briefing and help pictures', async () => {
+  const { helpFacts, helpPages } = await import('../../js/ui/help-pages.js');
+  const { SCENES } = await import('../../js/ui/help-scenes.js');
+  const { WORLD_MISSION } = await import('../../js/model/missions.js');
+  assert.equal(digest([[true, false].map(helpPages), helpFacts(), WORLD_MISSION, SCENES]), '84b0f0a7ad6a8bb1ba044fce434670b479523d79bd703285d46799ccd69e48d0');
+});

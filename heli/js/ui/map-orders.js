@@ -1,6 +1,7 @@
 // On the tactical map: the one thing Control suggests, marked and with its line of why along the bottom; and Two, who can
 // be tapped and told what to do. map-ui.js calls it and lends it its tools (`kit`); the rules are the model's
 // (model/front-advice.js, model/wingman.js).
+import { WORDS } from '../model/words.js';
 import { AIR, WING } from '../model/config.js';
 import { GUARDS } from '../model/guard-posts.js';
 import { canTake } from '../model/wingman.js';
@@ -83,7 +84,7 @@ export function describeTwo(state, put) {
   const { wing } = state;
   put('eyebrow', 'Your wingman');
   const prey = wing.prey ? state.ents.find(ent => ent.id === wing.prey) : null;
-  put('doing', wing.mode === 'pad' ? 'Rearms on the pad' : wing.mode === 'home' ? 'Flies to a base to rearm' : prey ? 'Goes for the ' + AIR[prey.kind].name : wing.order === 'guard' ? 'Guards ' + wing.post.name : wing.order === 'stay' ? 'Comes along with you' : 'Defends the coast');
+  put('doing', wing.mode === 'pad' ? 'Rearms on the pad' : wing.mode === 'home' ? 'Flies to a base to rearm' : prey ? 'Goes for the ' + AIR[prey.kind].name : wing.order === 'guard' ? 'Guards ' + wing.post.name : wing.order === 'stay' ? 'Comes along with you' : 'Defends ' + WORDS.home);
   put('hull', share(wing.hp, 100));
   put('rounds', share(wing.gun, WING.ROUNDS));
   return wing.order === 'stay' ? 'It takes the guards, then the launchers, where you attack. It keeps out of the reach of the big radar missiles, and flies home when it is hurt or empty.'
@@ -92,7 +93,7 @@ export function describeTwo(state, put) {
 const PLACES = new Set(['site', 'radar', 'dump', 'guns', 'convoy', 'two']);
 /** What Two can be told with this picked, in the endless world: [[words, order, goal]]. goal: what of it Two can guard, or ''. id: the contact's. */
 export function ordersFor(state, type, goal, id = 0) {
-  const { wing } = state, list = [], along = ['Two: come along', 'stay', ''], coast = ['Two: defend the coast', 'hunt', ''];
+  const { wing } = state, list = [], along = ['Two: come along', 'stay', ''], coast = ['Two: defend ' + WORDS.home, 'hunt', ''];
   if (type === 'air') {
     if (wing.prey === id) list.push(['Call Two off it', 'take', 0]);
     else if (canTake(state.ents.find(ent => ent.id === id))) list.push(['Send Two after it', 'take', id]);

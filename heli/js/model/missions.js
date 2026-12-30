@@ -6,6 +6,7 @@
 //   state.mission = { id, t, phase 'fly' | 'home' | 'over', objectives: [{ text, done, failed }], result '' | 'won' | 'lost',
 //                     reason, spawnIndex, defended: [asset ids], flags: {}, pace (every wave's time is multiplied by it) }
 // A sortie is won when every objective is done, and the last of them is always "land at an open base".
+import { WORDS } from './words.js';
 import { current } from './region.js';
 import { AIR, SPAWN, VARY, FLIGHT, HURRY, WORLD } from './config.js';
 import { outOfReach } from './tanker.js';
@@ -106,9 +107,9 @@ export const CAMPAIGN_MISSION = hasCampaign ? {
 export const WORLD_MISSION = {
   id: 'world', title: 'The front', hour: WORLD.FIRST_HOUR, sky: 'fair', baseId: WORLD.FIRST_BASE, threatsNeeded: true,
   summary: 'One mission that never ends: stop the drones, and go where they come from.', briefing: [
-    'The drones take off at launch sites behind the front, the red line on the map, and fly to our ports, our power plants and the bridge. Stay on our side and let them come to you: hardly any of them can shoot, and what does shoot stands on the ground behind the line. You need not stop them all, the guns round each place stop some too.',
-    'Want fewer of them? Go in low, with flares ready, and hit the launchers of a site: nothing takes off there for hours. Everything they need comes by lorry from three ammunition dumps, and three radars watch over it all. Tap any of them on the map to see what hangs on it.',
-    'When it is quiet, Control suggests what to go for: it is marked on the map. The bases along the Dnipro rearm, refuel and repair you, but do enough damage and they hit back, at a base or at you. Two defends the coast, or comes along when you tell it to. The game saves itself as you fly.',
+    `The drones take off at launch sites behind the front, the red line on the map, and fly to ${WORDS.goals}. Stay on our side and let them come to you: hardly any of them can shoot, and what does shoot stands on the ground behind the line. You need not stop them all, the guns round each place stop some too.`,
+    `Want fewer of them? Go in low, with flares ready, and hit the launchers of a site: nothing takes off there for hours. Everything they need comes by lorry from ${WORDS.behind} over it all. Tap any of them on the map to see what hangs on it.`,
+    `When it is quiet, Control suggests what to go for: it is marked on the map. ${WORDS.bases} rearm, refuel and repair you, but do enough damage and they hit back, at a base or at you. Two defends ${WORDS.home}, or comes along when you tell it to. The game saves itself as you fly.`,
   ],
 };
 if (!hasCampaign) MISSIONS.push(WORLD_MISSION);

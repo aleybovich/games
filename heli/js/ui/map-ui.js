@@ -2,6 +2,7 @@
 // contacts with their tracks, the helicopter with its fuel range and steering line) and the small heading-up
 // radar scope of the flight HUD. Everything is painted on a 2D canvas; the rules of projection, picking and
 // label fitting are in model/map-model.js. A pick on the map asks for steering with emit('cmd:nav', point).
+import { WORDS } from '../model/words.js';
 import { current } from '../model/region.js';
 import * as sim from '../model/sim.js';
 import { game } from '../game/state.js';
@@ -1585,8 +1586,8 @@ export function openMap() {
   ui.pointers.clear();
   ui.pinch = 0;
   const mission = game.sim && game.sim.mission ? missionById(game.sim.mission.id) : null;
-  el('mapEyebrow').textContent = mission ? 'Tactical map · Odesa to Kherson' : 'Tactical map';
-  el('mapTitle').textContent = mission ? mission.title : 'Odesa · Mykolaiv · Kherson';
+  el('mapEyebrow').textContent = mission ? 'Tactical map · ' + WORDS.span : 'Tactical map';
+  el('mapTitle').textContent = mission ? mission.title : WORDS.cities;
   renderInfo();
   ui.paintedAt = ui.infoAt = -1e9;
   drawMap();
