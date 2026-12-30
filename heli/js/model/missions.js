@@ -51,10 +51,10 @@ export const MISSIONS = [
   },
   {
     id: 'jets', title: 'Jets at dawn', hour: 5.9, sky: 'mist', baseId: 'mykolaiv-airport', threatsNeeded: false,
-    summary: 'Jet-powered Geran-3s at 3,000 m, faster than you. Get in front of them.',
+    summary: 'Jet-powered Geran-4s at 3,000 m, faster than you. Get in front of them.',
     briefing: [
-      'Dawn. Four Geran-3 jet drones are inbound in two pairs at 2,500 to 3,500 metres for the Varvarivskyi bridge and the heat and power plant, with three ordinary Gerans coming up the river underneath them.',
-      'A Geran-3 flies at 450 km/h: you cannot catch one. You are on patrol at 2,500 metres when they are seen: climb, get between it and the city and take it head-on or as it passes. Their jet engines are bright: the R-60 locks from 7 km.',
+      'Dawn. Four Geran-4 jet drones are inbound in two pairs at 2,500 to 3,500 metres for the Varvarivskyi bridge and the heat and power plant, with three ordinary Gerans coming up the river underneath them.',
+      'A Geran-4 flies at 450 km/h: you cannot catch one. You are on patrol at 2,500 metres when they are seen: climb, get between it and the city and take it head-on or as it passes. Their jet engines are bright: the R-60 locks from 7 km.',
       'You have four missiles and there are four jets. Land and rearm between the pairs if you have spent any on the slow ones.',
     ],
   },
@@ -241,7 +241,7 @@ const jets = {
   wing: true,
   startsUp: 2500,                      // on patrol already: from the pad it is four minutes of climbing to meet them
   defended: ['varvarivskyi-bridge', 'mykolaiv-power', 'mykolaiv-port'],
-  objectives: ['Shoot down the Geran-3 jets and the drones under them'],
+  objectives: ['Shoot down the Geran-4 jets and the drones under them'],
   waves: [
     { at: 2, run: state => radio(state, 'Control: two fast contacts from the south-east at 3,000 metres, and slow ones on the river. Get up to them now.') },
     { at: 0, run: (state, map) => spawnWave(state, map, { kinds: ['geran3', 'geran3'], from: ENTRIES.seaSouthEast, goal: 'varvarivskyi-bridge', alt: 3000, altM: JETS_ALT_M, startKm: 25 }) },

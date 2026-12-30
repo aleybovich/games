@@ -35,8 +35,8 @@ export function radarFacts(front, i) {
   const place = RADARS[i], holder = front.radars[i], up = standing(place, holder, 'radar') > 0, back = up ? 0 : backIn(front, place, holder, 'radar');
   return {
     up, guards: guardsOf(place, holder), back,
-    note: up ? `Without it the air defence of its area sees you late, and drones from ${sitesOf(place)} have to fly high.`
-      : `The air defence of its area sees you late now, and drones from ${sitesOf(place)} fly high. A new radar comes in ${playTime(back)} of play.`,
+    note: up ? `Without it the air defence of its area sees you late, also round ${sitesOf(place)}.`
+      : `The air defence of its area sees you late now, also round ${sitesOf(place)}. A new radar comes in ${playTime(back)} of play.`,
   };
 }
 /** An ammunition dump: { stacks, stacksAll, out, guards, back, feeds, note }. */

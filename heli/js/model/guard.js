@@ -101,7 +101,7 @@ function shoot(state, unit, post, at, ent, dt) {
   unit.burst = 0;
   unit.fireT = state.t + spec.REST_S;
   const share = Math.min(1, apart(at, ent) / spec.REACH_M);
-  const slow = Math.min(1, AIR.geran2.speedMs / AIR[ent.kind].speedMs), odds = spec.HIT * (1 - share * share) * slow * (ent.ai.open ? GUARD.OPEN : 1) * (GUARD.SMALL[ent.kind] || 1);
+  const slow = Math.min(1, AIR.geran2.speedMs / AIR[ent.kind].speedMs), odds = spec.HIT * (1 - share * share) * slow * (GUARD.SMALL[ent.kind] || 1);
   if (nextRandom(state) < odds) won(state, unit, post, ent);
 }
 function won(state, unit, post, ent) {

@@ -6,7 +6,7 @@
 //                      out, so most of them get through it; a decoy is built cheaper
 //   Orlan, Lancet      small ones that somebody steers by radio. The Orlan turns for home by itself when it hears nothing
 //                      more; the Lancet loses its target, unless it has locked on to it, and falls short
-//   Geran-3, Kh-101    not at all here: a jet is through the station's reach before it has drifted far, and a cruise missile
+//   Geran-4, Kh-101    not at all here: a jet is through the station's reach before it has drifted far, and a cruise missile
 //                      finds its way by the ground under it
 //
 // The chance grows with the time spent in reach and with how near the station is; a hill or a wood between them hides a

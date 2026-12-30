@@ -88,7 +88,7 @@ export const AIR = {
   geran2: { name: 'Geran-2', speedMs: 50, diveMs: 72, altM: [120, 1400], hp: 24, heat: 'piston', warheadKg: 50, spanM: 2.5, lengthM: 3.5, score: 100 },
   geran2armed: { name: 'Geran-2 (R-60)', speedMs: 50, diveMs: 72, altM: [300, 1400], hp: 24, heat: 'piston', warheadKg: 50, spanM: 2.5, lengthM: 3.5, score: 180, rearMissile: true },
   gerbera: { name: 'Gerbera', speedMs: 44, diveMs: 50, altM: [150, 1800], hp: 8, heat: 'piston', warheadKg: 0, spanM: 2.5, lengthM: 2.0, score: 40, decoy: true },
-  geran3: { name: 'Geran-3', speedMs: 125, diveMs: 150, altM: [1800, 3800], hp: 28, heat: 'jet', warheadKg: 50, spanM: 2.5, lengthM: 3.5, score: 260 },
+  geran3: { name: 'Geran-4', speedMs: 125, diveMs: 150, altM: [1800, 3800], hp: 28, heat: 'jet', warheadKg: 50, spanM: 2.5, lengthM: 3.5, score: 260 },
   orlan: { name: 'Orlan-10', speedMs: 30, diveMs: 30, altM: [1400, 2400], hp: 10, heat: 'piston', warheadKg: 0, spanM: 3.1, lengthM: 2.0, score: 200, spotter: true },
   lancet: { name: 'Lancet', speedMs: 30, diveMs: 83, altM: [200, 600], hp: 6, heat: 'piston', warheadKg: 4, spanM: 1.0, lengthM: 1.65, score: 150 },
   kh101: { name: 'Kh-101', speedMs: 195, diveMs: 220, altM: [40, 80], hp: 30, heat: 'jet', warheadKg: 400, spanM: 3.0, lengthM: 7.45, score: 600 },
@@ -280,7 +280,7 @@ export const MISSILE = {
   //  - the target cannot have swerved far by the time they arrive. A drone weaves at about ROCKET_AIR_SWERVE_RAD_S
   //    (DRONE_FLIGHT.WEAVE_RAD x 2 pi x WEAVE_PER_S), so in t seconds it may be speed x that x t^2 / 2 off the
   //    lead: no more than ROCKET_AIR_SWERVE_M, or ROCKET_AIR_SWERVE_BOTH_M for a target that takes both rockets
-  //    of the pair. That is about 500 m for a Geran-3 and 700 m for a Ka-52; a Geran-2 is held by the scatter;
+  //    of the pair. That is about 500 m for a Geran-4 and 700 m for a Ka-52; a Geran-2 is held by the scatter;
   //  - the helicopter will be further from the burst than ROCKET_AIR_MIN_M and than the target's warhead reaches
   //    plus ROCKET_AIR_BLAST_MARGIN_M. An undamaged Kh-101 (two rockets, 360 m of warhead) is never on.
   ROCKET_AIR_MIN_M: 200, ROCKET_AIR_BLAST_MARGIN_M: 20, ROCKET_AIR_MAX_M: 1250,
@@ -472,7 +472,6 @@ export const SOLID = {
 export const GUARD = {
   LOOK_S: 0.5, AIM_S: 1.6, EYE_M: 4.5, AXLE_M: 2.4, FAST_MS: 100,
   SEEN_M: 9000, ROUND_MS: 900, OFF_M: 26,      // tracers are sent out for somebody this near; how far off a burst goes, for each kilometre
-  OPEN: 1.5,                        // what flies high and straight (their radar is gone) is hit so much oftener
   SMALL: { lancet: 0.35, orlan: 0.6 },          // small ones are harder to hit with a gun
   WORD_S: 75, WORD_M: 30000,
   jammer: { REACH_M: 15000, MAG: 1, STORE: 0, SHOT: 1, LOAD_N: 1, LOAD_S: 1, SUPPLY_H: 1 },          // (jam.js: it needs no ammunition)
@@ -514,7 +513,6 @@ export const WORLD = {
   RADAR_H: 24,                   // hours until one is replaced
   BLIND_SHARE: 0.38,             // with its radar gone a Tor or a Pantsir reaches this share as far ...
   BLIND_TRACK: 1.7, READY_TRACK: 0.8,    // ... and needs so much longer before it fires; with it, a little less than by itself
-  OPEN_ALT_M: [600, 950], OPEN_GUNS: 0.85,   // drones of an area without its radar fly this high, straight, and the guns of a base stop this share
   // the dumps and the lorries
   DUMP_H: 24,
   CONVOY_MS: 18, CONVOY_GAP_M: 55, LANE_M: 2.4, SWERVE_M: 6,
@@ -539,6 +537,8 @@ export const WORLD = {
   RACK_FAR_M: 2500,              // drones are moved from rack to rack only while the helicopter is farther off than this
   RACK_SLOW_MS: 6, RACK_ACCEL_MS2: 20, RACK_CLEAR_M: 16,   // off the rack: how fast at first, how much faster every second, straight on until this high over the ground
   LEAST_KM: 25, MOST_KM: 110, ASIDE_M: 9000, ALT_M: [90, 420],
+  HIGH_SHARE: 0.33, HIGH_ALT_M: [1900, 2400],    // so many raids come up here instead, over the reach of the gun trucks
+  NIGHT_H: [20, 6], NIGHT: { gap: 0.55, air: 1.35 }, DAY: { gap: 1.6, air: 0.8 },      // most come at night: the time between raids and how many may be in the air, times this
   BEYOND: 0.18,                  // share of the raids that come from beyond the map while every site stands
   BEYOND_KM: 48, BEYOND_CLEAR_M: 16000,
   ARMED_AFTER_H: 3, JETS_AFTER_H: 4, JETS_SHARE: 0.25,

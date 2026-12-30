@@ -322,7 +322,7 @@ velocity, the rockets' flight time and drop) while the shot is on (`airShot`), a
 where a pair will probably do its work (6 times in 10 or better, measured): the meeting point within
 8 degrees of the nose and 15 of level, in plain sight, and no more than 1,250 m away; the target
 crossing the line of sight at no more than 25 m/s, which is a Geran within 30 degrees of dead astern
-or head-on; the target not able to weave clear in the rockets' flight time, which holds a Geran-3
+or head-on; the target not able to weave clear in the rockets' flight time, which holds a Geran-4
 (fast, and it takes both rockets) to about 500 m and a Ka-52 to 700; and the helicopter at least
 200 m from the burst and outside the target's warhead, so an undamaged Kh-101 is never on. A rocket
 that passes within `MISSILE.ROCKET_AIR_FUZE_M` of an aircraft's wingtip goes off beside it.
@@ -424,7 +424,8 @@ come without a show. In the designer's `crew-moves.js` `travel` is metres a seco
 - *Radars* (`places.js: RADARS`). Each place is in the `covers` of one. `cueOf` says for a Tor or a Pantsir whether that
   radar stands; `note()` writes it on the unit (`ent.ai.cue`) each second, and `ground-ai.js` makes its reach and its time
   to fire from it (`BLIND_SHARE`, `BLIND_TRACK`, `READY_TRACK`). `threatRings` does the same, so the ring on the map
-  shrinks. Raids from an area without its radar are `open`: high, straight, and easier for the guns. In the missions
+  shrinks. It means nothing to the raids: a Geran flies the way
+  it was given. In the missions
   there is no cue and nothing is changed.
 - *Dumps and convoys* (`front-supply.js`). Nothing at a launch site comes back by the clock. `send()` loads what a site
   wants once it is due (`unit.back` is the hour it may be there again, `unit.sent` how far it has got) and when drones

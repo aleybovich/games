@@ -19,7 +19,7 @@ import { killEntity } from './weapons.js';
 import { nextRandom } from './rng.js';
 import { addGroup, between, goalPoint, headingTo, oneOf, radio, spawnAir, spawnWave } from './spawn.js';
 import { RACK_UP_RAD, RAILS, onRack, railOf } from './unit-rig.js';
-import { away, entOf, hasRadar, newUnit, note, replace, rile, standing, planned, unitAt, wakeOrSleep } from './front-units.js';
+import { away, entOf, newUnit, note, replace, rile, standing, planned, unitAt, wakeOrSleep } from './front-units.js';
 import { driveConvoys, newDump, newRadar, passConvoys, roomAt, tickConvoys, tickPosts } from './front-supply.js';
 import { mendBase, newStrikes, passStrikes, tickStrikes } from './front-strikes.js';
 import { newPatrol, passPatrol, tickPatrol } from './front-patrol.js';
@@ -216,6 +216,8 @@ function kindsOf(state, size) {
   if (kinds.every(kind => kind === 'gerbera')) kinds[0] = 'geran2';
   return kinds;
 }
+/** They come at night above all: { gap, air } for this hour. */
+export const paceAt = hour => (hour >= WORLD.NIGHT_H[0] || hour < WORLD.NIGHT_H[1] ? WORLD.NIGHT : WORLD.DAY);
 const paceOf = state => WORLD.PACE[state.options.raids] || WORLD.PACE.normal;
 function sizeOf(state, standing) {
   const ramp = Math.min(1, 0.55 + 0.45 * state.t / WORLD.RAMP_S);
@@ -225,21 +227,22 @@ function raidFromSite(state, map, i, standing) {
   const goal = pickGoal(state, LAUNCH_SITES[i]);
   return goal ? sendRaid(state, map, i, goal, goal.id, Math.min(state.front.sites[i].drones, sizeOf(state, standing))) : false;
 }
+/** How high a raid flies: low under the radar, or now and then over the reach of the gun trucks. */
+const heightOf = state => Math.round(between(state, ...(nextRandom(state) < WORLD.HIGH_SHARE ? WORLD.HIGH_ALT_M : WORLD.ALT_M)));
 /** Drones from a site to a place of ours, whose goal id is goalId. */
 function sendRaid(state, map, i, goal, goalId, size) {
   const front = state.front, place = LAUNCH_SITES[i], kinds = kindsOf(state, size);
   const group = addGroup(state, goal.name, kinds.length, false);
   // (Control has seen them take off and says so itself: raids in front.js, not the radar's first call)
   group.called = true;
-  // (without a radar of theirs to lead them they fly high and straight)
-  const open = !hasRadar(front, place.id), aside = open ? WORLD.ASIDE_M / 8 : WORLD.ASIDE_M;
-  const raid = { site: i, goal: goalId, kinds, nextT: state.t, alt: Math.round(between(state, ...(open ? WORLD.OPEN_ALT_M : WORLD.ALT_M))), aside: between(state, -aside, aside), group: group.id, up: 0, open };
+  const raid = { site: i, goal: goalId, kinds, nextT: state.t, alt: heightOf(state), aside: between(state, -WORLD.ASIDE_M, WORLD.ASIDE_M), group: group.id, up: 0 };
   front.raids.push(raid);
   const many = kinds.length === 2 ? 'two drones' : kinds.length === 1 ? 'one drone' : COUNT[kinds.length] + ' drones';
-  radio(state, 'Control: ' + many + ' taking off at ' + place.name + ', for ' + goal.name + (open ? '. They fly high.' : '.'));
+  radio(state, 'Control: ' + many + ' taking off at ' + place.name + ', for ' + goal.name + (raid.alt >= WORLD.HIGH_ALT_M[0] ? `. They climb high, to ${hundreds(raid.alt)} metres: start climbing now.` : '.'));
   launch(state, map, raid);
   return true;
 }
+const hundreds = metres => Math.round(metres / 100) * 100;
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
 /** From the sea or the east, as in the missions: launched somewhere this map does not reach. */
 function raidFromBeyond(state, map, standing) {
@@ -249,7 +252,12 @@ function raidFromBeyond(state, map, standing) {
   const kinds = jets ? ['geran3', 'geran3'] : kindsOf(state, sizeOf(state, standing));
   const whole = away(from, goal) / KM, near = Math.min(whole, WORLD.BEYOND_KM), share = near / whole;
   const start = { x: goal.x + (from.x - goal.x) * share, z: goal.z + (from.z - goal.z) * share };
-  spawnWave(state, map, { kinds, from, goal: goal.id, alt: jets ? 2600 : between(state, ...WORLD.ALT_M), startKm: away(start, state.heli) > WORLD.BEYOND_CLEAR_M ? near : whole });
+  const alt = jets ? 2600 : heightOf(state), high = !jets && alt >= WORLD.HIGH_ALT_M[0];
+  const group = spawnWave(state, map, { kinds, from, goal: goal.id, alt, altM: jets ? null : [alt, alt], startKm: away(start, state.heli) > WORLD.BEYOND_CLEAR_M ? near : whole });
+  if (high) {
+    group.called = true;
+    radio(state, `Control: drones are coming in high from outside your map, for ${goal.name}, at ${hundreds(alt)} metres: start climbing now.`);
+  }
   return true;
 }
 /** The next drone of a raid leaves the next launcher that stands. With none left the rest of the raid stays down. */
@@ -270,7 +278,6 @@ function launch(state, map, raid) {
   const ent = spawnAir(state, map, state.options.threats === 'off' && kind === 'geran2armed' ? 'geran2' : kind, spot.x, spot.z, WORLD.LAUNCH_UP_M, yaw, raid.goal);
   ent.group = raid.group;
   ent.ai.alt = raid.alt + (raid.up % 3) * 15;
-  if (raid.open) ent.ai.open = true;
   ent.speed = WORLD.LAUNCH_MS;
   if (from) {
     // straight off the rack, the topmost first (air-ai.js: offTheRack)
@@ -291,9 +298,9 @@ function tickRaids(state, map) {
   for (const raid of front.raids) if (raid.nextT <= state.t) launch(state, map, raid);
   front.raids = front.raids.filter(raid => raid.kinds.length > 0);
   const inAir = countRaiders(state);
-  const standing = sitesAtWork(front), all = front.sites.length, pace = paceOf(state), quiet = WORLD.QUIET_S * pace.gap + (all - standing) * WORLD.QUIET_MORE_S;
+  const standing = sitesAtWork(front), all = front.sites.length, pace = paceOf(state), now = paceAt(state.hour), slow = pace.gap * now.gap, quiet = WORLD.QUIET_S * slow + (all - standing) * WORLD.QUIET_MORE_S;
   if (!inAir && !front.raids.length && !heli.landed && !map.isOccupied(heli.x, heli.z)) front.raidT = Math.min(front.raidT, Math.max(state.t + quiet, front.calmT));
-  if (state.t < front.raidT || inAir >= WORLD.AIR_LEAST + standing * WORLD.AIR_MORE * pace.air) return;
+  if (state.t < front.raidT || inAir >= WORLD.AIR_LEAST + standing * WORLD.AIR_MORE * pace.air * now.air) return;
   const beyond = nextRandom(state) < 1 - (1 - WORLD.BEYOND) * standing / all && front.hours > 1;
   let gone = false;
   if (!beyond) {
@@ -304,7 +311,7 @@ function tickRaids(state, map) {
     });
     if (i !== null) gone = raidFromSite(state, map, i, standing);
   } else gone = raidFromBeyond(state, map, standing);
-  const gap = pace.gap * (WORLD.GAP_S - standing * WORLD.GAP_LESS_S) * between(state, 1 - WORLD.GAP_VARY, 1 + WORLD.GAP_VARY);
+  const gap = slow * (WORLD.GAP_S - standing * WORLD.GAP_LESS_S) * between(state, 1 - WORLD.GAP_VARY, 1 + WORLD.GAP_VARY);
   front.raidT = state.t + (gone ? gap : WORLD.QUIET_S / 2);
 }
 /** The guns round a base of ours that drones go for: every one that comes near meets them once, and some do not get past. (Round the places: guard.js.) */
@@ -315,7 +322,7 @@ function tickGuns(state) {
     const reach = WORLD.GUNS_M * Math.max(1, ent.speed / AIR.geran2.speedMs);
     if (Math.hypot(ent.x - ent.ai.gx, ent.z - ent.ai.gz) > reach) continue;
     ent.ai.guns = true;
-    if (nextRandom(state) < (ent.ai.open ? WORLD.OPEN_GUNS : WORLD.GUNS_SHARE)) killEntity(state, ent, 'guns');
+    if (nextRandom(state) < WORLD.GUNS_SHARE) killEntity(state, ent, 'guns');
   }
 }
 

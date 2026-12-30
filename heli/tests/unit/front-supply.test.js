@@ -7,7 +7,7 @@ import { notFinite, ofType, run } from './sim-helpers.mjs';
 import { createSim, threatRings } from '../../js/model/sim.js';
 import { GROUND, WORLD } from '../../js/model/config.js';
 import { DUMPS, LAUNCH_SITES, RADARS } from '../../js/model/places.js';
-import { launchersUp, sitesAtWork } from '../../js/model/front.js';
+import { launchersUp, paceAt, sitesAtWork } from '../../js/model/front.js';
 import { cargoOf, convoyAt, isOnRoad, launcherIn, meetConvoy, pointOn, roomAt, travelS, wayTo } from '../../js/model/front-supply.js';
 import { POSTS, holderAt } from '../../js/model/front-units.js';
 import { cargoWords, convoyFacts, dumpFacts, feederOf, nowLine, radarFacts, siteFacts, standLines } from '../../js/model/front-words.js';
@@ -92,12 +92,23 @@ test('without its radar a Tor sees late: its ring is small, and it lets a helico
   assert.ok(!lockedAt(9), 'and not without');
   assert.ok(lockedAt(3.5), 'but near it is as deadly as ever');
 });
-test('raids of an area without its radar fly high', () => {
-  const state = begin();
-  state.front.radars.forEach(radar => { radar.units[0].back = 1e6; });
-  const events = run(state, map, 40), up = state.ents.filter(ent => ent.cls === 'air');
-  assert.ok(said(events, /They fly high/));
-  assert.ok(up.length && up.every(ent => ent.ai.open && ent.ai.alt >= WORLD.OPEN_ALT_M[0]));
+test('most raids fly low; now and then one climbs over the reach of the gun trucks, and Control says so in time', () => {
+  let high = 0, low = 0;
+  for (let seed = 1; seed <= 24; seed++) {
+    const state = begin({ seed: seed * 7919 });
+    const events = run(state, map, 40), up = state.ents.filter(ent => ent.cls === 'air' && ent.goalAsset && ent.ai.alt);
+    if (!up.length) continue;
+    const isHigh = up.every(ent => ent.ai.alt >= WORLD.HIGH_ALT_M[0]);
+    assert.ok(isHigh || up.every(ent => ent.ai.alt <= WORLD.ALT_M[1] + 30));
+    assert.equal(said(events, /(climb|coming in) high.* \d+ metres/), isHigh);
+    if (isHigh) high += 1; else low += 1;
+  }
+  assert.ok(high >= 3 && low > high, `${high} high, ${low} low`);
+});
+test('raids follow each other faster at night than by day', () => {
+  for (const hour of [20, 23, 3]) assert.equal(paceAt(hour), WORLD.NIGHT);
+  for (const hour of [6, 12, 19.9]) assert.equal(paceAt(hour), WORLD.DAY);
+  assert.ok(WORLD.NIGHT.gap < WORLD.DAY.gap && WORLD.NIGHT.air > WORLD.DAY.air);
 });
 test('lorries bring the drones: what arrives is in the store, what is stopped on the road is not', () => {
   const state = begin(), i = site('hola-prystan'), ledger = state.front.sites[i];
@@ -219,7 +230,7 @@ test('with convoys about it is kept and taken up again to the same moment', () =
 });
 test('the words say what a radar, a dump and a convoy do, and what is changed without them', () => {
   const state = begin(), { front } = state, rows = () => Object.fromEntries(standLines(state));
-  assert.match(radarFacts(front, 0).note, /^Without it .* sees you late, and drones from Kinburn Spit, Hola Prystan and Oleshky have to fly high\.$/);
+  assert.match(radarFacts(front, 0).note, /^Without it .* sees you late, also round Kinburn Spit, Hola Prystan and Oleshky\.$/);
   assert.equal(dumpFacts(front, 0).feeds, 'Oleshky, Hola Prystan and Kinburn Spit');
   assert.equal(feederOf(front, site('oleshky')), 'West dump');
   assert.equal(rows()['Their radars standing'], '3 of 3');

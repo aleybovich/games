@@ -76,7 +76,7 @@ export function tickPosts(state, map) {
   RADARS.forEach((place, i) => tickPost(state, map, place, front.radars[i], kind => {
     if (kind !== 'radar') return;
     state.events.push({ type: 'post', id: place.id });
-    radio(state, `Control: the ${place.name} is down. The Tors and Pantsirs of its area see you late now, and drones from ${sitesOf(place)} have to fly high.`);
+    radio(state, `Control: the ${place.name} is down. The Tors and Pantsirs of its area see you late now, also round ${sitesOf(place)}.`);
   }, kind => {
     if (kind === 'radar') radio(state, `Control: they have a new radar at the ${place.name}. Its Tors and Pantsirs are awake again.`);
   }));

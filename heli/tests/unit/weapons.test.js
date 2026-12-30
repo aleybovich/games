@@ -231,7 +231,7 @@ test('the ring is on only where a pair will probably do its work: a jet drone mu
   };
   assert.ok(meetAt('geran2', 1300) > 1000, 'a Geran-2 that one rocket ends: out to ' + MISSILE.ROCKET_AIR_MAX_M + ' m');
   assert.equal(meetAt('geran2', 1700), 0);
-  assert.equal(meetAt('geran3', 1300), 0, 'a Geran-3 takes both rockets and swerves three times as far');
+  assert.equal(meetAt('geran3', 1300), 0, 'a Geran-4 takes both rockets and swerves three times as far');
   assert.equal(meetAt('geran3', 800), 0);
   const near = meetAt('geran3', 550);
   assert.ok(near > 350 && near < 520, 'it is on from about 500 m: ' + near);
