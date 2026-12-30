@@ -58,6 +58,14 @@ function missilesInFlight(state, ent) {
   for (let i = 0; i < shots.length; i++) if (shots[i].owner === ent.id && shots[i].alive) count += 1;
   return count;
 }
+let nearestRadarM = Infinity;        // scratch for one pass of stepGround
+/** The warning receiver hears the radar of a unit (level 1: it searches, 2: it tracks) and points at the worst, then the nearest; at a missile before any radar. */
+function heardRadar(warn, heli, ent, level, range) {
+  if (level < warn.radar || (level === warn.radar && range >= nearestRadarM)) return;
+  warn.radar = level;
+  nearestRadarM = range;
+  if (warn.missiles === 0) warn.bearing = headingOf(ent.x - heli.x, ent.z - heli.z);
+}
 /** The missile part of a unit: search, track, launch, reload. `sees` is its clear line to the helicopter. */
 function stepSam(state, map, ent, spec, range, sees, easy, dt) {
   const heli = state.heli;
@@ -70,7 +78,7 @@ function stepSam(state, map, ent, spec, range, sees, easy, dt) {
   const above = heli.agl >= spec.minAglM
     && !(radar && sees && range <= Math.max(spec.radarM * sharp, reach) && treeScreen(state, map, ent.x, ent.y + SAM.RADAR_MAST_M, ent.z, spec.minAglM));
   ent.reload = Math.max(0, ent.reload - dt);
-  if (radar && sees && above && range <= spec.radarM * sharp && heli.warn.radar < 1) heli.warn.radar = 1;
+  if (radar && sees && above && range <= spec.radarM * sharp) heardRadar(heli.warn, heli, ent, 1, range);
   const holds = sees && above && range <= reach && ent.missiles > 0;
   if (!holds) {
     ent.track = Math.max(0, ent.track - DEFENCE.TRACK_FALL_PER_S * dt);
@@ -78,7 +86,7 @@ function stepSam(state, map, ent, spec, range, sees, easy, dt) {
   }
   if (radar) {
     if (ent.track === 0) state.events.push({ type: 'warn', kind: 'radar' });
-    heli.warn.radar = 2;
+    heardRadar(heli.warn, heli, ent, 2, range);
   }
   ent.track += dt;
   if (ent.track < kind.TRACK_S * (easy ? DEFENCE.EASY_TRACK_FACTOR : 1) * (cue < 0 ? WORLD.BLIND_TRACK : cue > 0 ? WORLD.READY_TRACK : 1) || ent.reload > 0) return;
@@ -108,6 +116,7 @@ export function stepGround(state, map, dt) {
   const ents = state.ents;
   const threats = state.options.threats;
   state.heli.warn.radar = 0;
+  nearestRadarM = Infinity;
   for (let i = 0; i < ents.length; i++) {
     const ent = ents[i];
     if (!ent.alive || ent.cls === 'air') continue;
