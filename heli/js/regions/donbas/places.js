@@ -71,10 +71,10 @@ export const ASSETS = [
   { id: 'zaporizhzhia-bridge', name: 'Zaporizhzhia cable bridge', kind: 'bridge', hp: 4, at: [47.8426, 35.0857] },
   { id: 'zaporizhzhia-steel', name: 'Zaporizhzhia steelworks', kind: 'works', hp: 6, at: [47.8760, 35.1500] },
   { id: 'kramatorsk-works', name: 'Kramatorsk machine works', kind: 'works', hp: 5, at: [48.7499, 37.5679] },
-  { id: 'dnipro-yard', name: 'Dnipro rail yard', kind: 'works', hp: 5, at: [48.4820, 35.1170] },
-  { id: 'synelnykove-yard', name: 'Synelnykove rail yard', kind: 'works', hp: 5, at: [48.3157, 35.5267] },
-  { id: 'pavlohrad-yard', name: 'Pavlohrad rail yard', kind: 'works', hp: 4, at: [48.5505, 35.8551] },
-  { id: 'lozova-yard', name: 'Lozova rail yard', kind: 'works', hp: 5, at: [48.8911, 36.3190] },
+  { id: 'dnipro-yard', name: 'Dnipro rail yard', kind: 'works', hp: 5, at: [48.48147, 35.11718] },
+  { id: 'synelnykove-yard', name: 'Synelnykove rail yard', kind: 'works', hp: 5, at: [48.31650, 35.52610] },
+  { id: 'pavlohrad-yard', name: 'Pavlohrad rail yard', kind: 'works', hp: 4, at: [48.54980, 35.85594] },
+  { id: 'lozova-yard', name: 'Lozova rail yard', kind: 'works', hp: 5, at: [48.89191, 36.31959] },
 ];
 
 /**

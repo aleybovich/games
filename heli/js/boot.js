@@ -6,6 +6,7 @@ import { storage } from './game/storage.js';
 const regions = new Map([
   ['south', async () => (await import('./regions/south/index.js')).south],
   ['kharkiv', async () => (await import('./regions/kharkiv/index.js')).kharkiv],
+  ['donbas', async () => (await import('./regions/donbas/index.js')).donbas],
   ['test', async () => (await import('./regions/test/index.js')).test],
 ]);
 

@@ -68,6 +68,9 @@ const BASES = {
 const LIKE = {
   'farp-bohodukhiv': 'farp-koblevo', 'farp-zolochiv': 'farp-ochakiv', 'farp-tsyrkuny': 'farp-stanislav', 'farp-pechenihy': 'farp-snihurivka',
   'farp-burluk': 'farp-tiahynka', 'farp-shevchenkove': 'farp-beryslav',
+  'farp-komyshuvakha': 'farp-koblevo', 'farp-novomykolaivka': 'farp-tiahynka', 'farp-pokrovske': 'farp-beryslav', 'farp-mezhova': 'farp-stanislav',
+  'farp-novodonetske': 'farp-snihurivka', 'farp-cherkaske': 'farp-ochakiv',
+  'point-orikhiv': 'point-solonchaky', 'point-haichul': 'point-kizomys', 'point-novopavlivka': 'point-sadove', 'point-druzhkivka': 'point-lvove', 'point-mykolaivka': 'point-zmiivka',
   'point-pysarivka': 'point-solonchaky', 'point-slatyne': 'point-kizomys', 'point-saltiv': 'point-sadove', 'point-kolodiaz': 'point-lvove', 'point-kindrashivka': 'point-zmiivka',
 };
 const planOf = id => BASES[id] || BASES[LIKE[id]] || BASES['farp-chornobaivka'];
