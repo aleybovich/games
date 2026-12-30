@@ -188,7 +188,7 @@ function marksPage(touch) {
           focus: [{ thing: 'pad', words: true }, { thing: 'field', words: true }],
           callouts: [
             { at: { thing: 'pad' }, name: 'Nav point', text: 'A blue triangle with its name and distance, and under it the time to get there: where you are flying to. ' + (touch ? 'Tap' : 'Click') + ' a base or a contact on the map to set it.' },
-            { at: { thing: 'field' }, name: 'Base', text: 'A blue house with its name and distance. Land there to rearm, refuel and repair. Amber and CLOSED: it has been hit, go to another.' },
+            { at: { thing: 'field' }, name: 'Base', text: 'A blue house with its name and distance. Land there to rearm, refuel and repair; a rearm point does all but the repair. Amber and CLOSED: it has been hit, go to another.' },
           ],
         },
       },
@@ -429,7 +429,7 @@ function frontPage(touch) {
           ['Radars', 'Each of three radars warns the places around it: pick one on the map, and dotted lines run to them. While it stands, the big air defence there knows where you are from far away. Destroy it, and the rings on the map shrink: they see you late. The drones from there then fly high, where they are easier to stop.'],
           ['A good order', 'First the radar, which has only small guards. Then the dump behind it, or its big air defence. Then the launch sites, which get nothing new.'],
           ['Going there', `On the map pick the site and [Fly there]. The autopilot gives you the controls before the front, and before the reach of air defence it knows of. From there stay low: down at the treetops the big radars do not see you. Not every guard is on the map: a small one shows only when it is seen.`],
-          ['Bases', 'Three new ones stand along the Dnipro, minutes from the front: Chornobaivka, Tiahynka and Beryslav. Land on any base to rearm, refuel and repair.'],
+          ['Bases', 'Three new ones stand along the Dnipro, minutes from the front: Chornobaivka, Tiahynka and Beryslav. Land on any base to rearm, refuel and repair. Between them and closer still are five rearm points: ammunition, missiles and fuel, but no repairs.'],
           ['They hit back', 'The more you destroy, the harder they answer. Howitzers behind the front, or drones, go for one of the three bases on the Dnipro. Control warns you: if you stand there, lift off. A base that is hit is closed for {baseShut} of play, or {baseShutLong} when the bridge is gone. Only one is closed at a time, and the map names the nearest open one.'],
           ['Howitzers', `Once a battery has fired it is on the map, and a line runs to the base it shells. Destroy all its howitzers, and no shells fall there for {newBattery} of play.`],
           ['Gunships', 'After you have done damage, a pair of enemy gunships may come looking for you over their side. Control tells you before they can shoot. Fight them with missiles, or fly home: they turn back soon after the front.'],

@@ -6,7 +6,7 @@
 //   power     each one standing keeps its city lit, and Control's radar seeing far
 //   bridge    while it stands the repair crews can work: one place a day
 //   bases     one that is hit is closed the next night
-import { ASSETS, BASES, ENTRIES } from './places.js';
+import { ASSETS, BASES, ENTRIES, isPoint } from './places.js';
 import { AIR, LOAD } from './config.js';
 import { makeRandom } from './rng.js';
 
@@ -60,7 +60,7 @@ export const goalAt = goal => (goal.startsWith('base:') ? baseOf(goal.slice(5)) 
 const isUp = (campaign, id) => campaign.places[id] > 0;
 const upOf = (campaign, kind) => ASSETS.filter(asset => asset.kind === kind && isUp(campaign, asset.id));
 export const lostPlaces = campaign => ASSETS.filter(asset => !isUp(campaign, asset.id));
-export const openBases = campaign => BASES.filter(base => base.id !== campaign.closed);
+export const openBases = campaign => BASES.filter(base => base.id !== campaign.closed && !isPoint(base));
 const away = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // ---- the night to come ------------------------------------------------------------------------------------------

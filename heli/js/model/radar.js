@@ -6,6 +6,7 @@
 // only by the crew, unless a mission has marked them `known`; a unit that never moves stays plotted once seen.
 import { RADAR, CONTROL, GROUND, DEFENCE, WORLD } from './config.js';
 import { headingDeg } from './geo.js';
+import { isPoint } from './places.js';
 import { clearSight } from './obstacles.js';
 
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
@@ -34,7 +35,7 @@ function controlSees(state, map, ent) {
   let low = -1;
   for (let i = 0; i < bases.length; i++) {
     const base = bases[i];
-    if (base.closedUntil > state.t) continue;
+    if (base.closedUntil > state.t || isPoint(base)) continue;
     const range = Math.hypot(base.x - ent.x, base.z - ent.z);
     if (range > RADAR.GROUND_CONTROL_RANGE_M * state.radarShare) continue;
     if (range <= RADAR.HORIZON_M) return true;

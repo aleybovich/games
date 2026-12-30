@@ -45,13 +45,20 @@ export function readWorld(storage) {
 }
 
 /** A state from an earlier version gets what there is now and was not then, whole and as new, and flies on. */
-function upgrade(saved) {
+function upgrade(saved, map) {
   const front = saved.state && saved.state.front;
   if (!front || !Array.isArray(front.sites)) return;
   if (saved.v === 1) fromFirst(saved, front, newLedger());
   if (saved.v === 2) fromSecond(saved, front, newLedger());
   if (saved.v === 3 && !front.border) front.border = newBorder();
+  withNewBases(saved.state, map);
   if (saved.state.crew === undefined) saved.state.crew = null;       // (the crews of the bases came later, and need nothing of the past)
+}
+/** The bases there are now, each as it was where the state has it. */
+function withNewBases(state, map) {
+  if (!Array.isArray(state.bases) || state.bases.length >= BASES.length) return;
+  const was = new Map(state.bases.map(base => [base.id, base]));
+  state.bases = BASES.map(base => was.get(base.id) || { id: base.id, name: base.name, kind: base.kind, x: base.x, y: map.heightAt(base.x, base.z), z: base.z, headingDeg: base.headingDeg, closedUntil: 0 });
 }
 /** Version 1 had no radars, dumps and convoys. */
 function fromFirst(saved, front, fresh) {
@@ -102,7 +109,7 @@ function offWhatIsNew(state, map) {
 /** The state to go on with, from what readWorld gave. options: as createSim's. A helicopter that was lost is replaced. */
 export function resumeWorld(map, saved, options = {}) {
   let state = null;
-  try { upgrade(saved); state = flies(saved) && tried(map, saved.state) ? saved.state : null; } catch (error) { state = null; }
+  try { upgrade(saved, map); state = flies(saved) && tried(map, saved.state) ? saved.state : null; } catch (error) { state = null; }
   if (!state) {
     const kept = BASES.some(base => base.id === saved.kept.baseId) ? saved.kept : { ...saved.kept, baseId: WORLD.FIRST_BASE };
     state = createSim(map, 'world', { ...options, kept });

@@ -8,6 +8,7 @@
 import { HELI, LOAD, BASE, FLIGHT, AUTOLAND, SOLID } from './config.js';
 import { HALF_W_M, HALF_H_M } from './geo.js';
 import { clamp, lerp, angleDelta } from './rng.js';
+import { isPoint } from './places.js';
 import { hurtHeli, headingOf } from './weapons.js';
 import { worldOf } from './world.js';
 import { autoStick } from './autopilot.js';
@@ -31,13 +32,13 @@ export function baseById(state, id) {
 }
 export const baseIsOpen = (state, base) => base.closedUntil <= state.t;
 
-/** The nearest base to a point (only open ones when `openOnly`), or null. */
-export function nearestBase(state, x, z, openOnly = false) {
+/** The nearest base to a point (only open ones when `openOnly`, no rearm points when `whole`), or null. */
+export function nearestBase(state, x, z, openOnly = false, whole = false) {
   const bases = state.bases;
   let best = null, bestRange = Infinity;
   for (let i = 0; i < bases.length; i++) {
     const base = bases[i];
-    if (openOnly && !baseIsOpen(state, base)) continue;
+    if ((openOnly && !baseIsOpen(state, base)) || (whole && isPoint(base))) continue;
     const range = Math.hypot(base.x - x, base.z - z);
     if (range < bestRange) {
       bestRange = range;
@@ -245,7 +246,7 @@ function stepService(state, dt) {
   }
   heli.stillT += dt;
   if (heli.stillT < FLIGHT.STILL_BEFORE_SERVICE_S) return;
-  const fuelFull = heli.fuelL >= HELI.FUEL_L, whole = heli.hp >= HELI.HP, armed = loadIsFull(state);
+  const point = isPoint(base), fuelFull = heli.fuelL >= HELI.FUEL_L, whole = point || heli.hp >= HELI.HP, armed = loadIsFull(state);
   if (!heli.serviceOn) {
     if (fuelFull && whole && armed) return;
     heli.serviceOn = true;
@@ -253,7 +254,7 @@ function stepService(state, dt) {
     state.events.push({ type: 'service', base: base.id, done: false });
   }
   heli.fuelL = Math.min(HELI.FUEL_L, heli.fuelL + BASE.FUEL_L_PER_S * dt);
-  heli.hp = Math.min(HELI.HP, heli.hp + BASE.REPAIR_HP_PER_S * dt);
+  if (!point) heli.hp = Math.min(HELI.HP, heli.hp + BASE.REPAIR_HP_PER_S * dt);
   heli.engineOut = false;
   heli.fuelWarned = false;
   if (!armed) {
@@ -261,7 +262,7 @@ function stepService(state, dt) {
     if (heli.rearmT >= BASE.REARM_S) rearm(state);
   }
   const rearmShare = loadIsFull(state) ? 1 : heli.rearmT / BASE.REARM_S;
-  heli.service = Math.min(rearmShare, heli.fuelL / HELI.FUEL_L, heli.hp / HELI.HP);
+  heli.service = Math.min(rearmShare, heli.fuelL / HELI.FUEL_L, point ? 1 : heli.hp / HELI.HP);
   if (heli.service < 1) return;
   heli.serviceOn = false;
   heli.rearmT = 0;

@@ -1,5 +1,5 @@
-// The forward bases, dressed: what of the designer's kit (actors/base-kit.js) stands where on each of the seven, and
-// where its ground crew lives and keeps its trolley (crew.js, crew-act.js). A base is a pad with the helicopter in its
+// The forward bases, dressed: what of the designer's kit (actors/base-kit.js) stands where on each of the seven,
+// on each of the five rearm points too, and where its ground crew lives and keeps its trolley (crew.js, crew-act.js). A base is a pad with the helicopter in its
 // middle, stores on one side and fuel and tents on the other, so that the ways in and out over the nose and the tail
 // stay free. Pure numbers: sites.js makes a layout of them, engine/scenery-sites.js draws it.
 //
@@ -54,6 +54,12 @@ const BASES = {
   'farp-tiahynka': { side: -1, rest: [
     ['bladder', -22, -3, QUARTER], ['sandbags', -28.2, -3, QUARTER], ['floodlight', -17.8, 12, 2.2], ['sock', 26, 24.5, 0],
     ['bigTent', 32, -4, 0.2], ['cabin', -28.5, 15.5, 2.1], ['dugout', -31.5, -16, 1], ['dugout', 32, 10, -QUARTER]] },
+  // the rearm points: the stores, a bladder, a lamp and a windsock, and nothing to live in
+  'point-solonchaky': { side: 1, rest: [['bladder', -21.5, 2, QUARTER], ['sandbags', -27.6, 2, QUARTER], ['floodlight', -17.6, -12.5, 0.9], ['sock', -25, 24, 0]] },
+  'point-kizomys': { side: -1, rest: [['bladder', -21.5, -5, QUARTER], ['sandbags', -27.6, -5, QUARTER], ['floodlight', -17.6, 12.5, 2.2], ['sock', 26, 25, 0]] },
+  'point-sadove': { side: 1, rest: [['bladder', -22, 6, QUARTER], ['sandbags', -28.2, 6, QUARTER], ['floodlight', 18.6, -12.5, -0.95], ['sock', -26, -24, 0]] },
+  'point-lvove': { side: -1, rest: [['bladder', -21.5, 0, QUARTER], ['sandbags', -27.7, 0, QUARTER], ['floodlight', 18.6, -13, -0.95], ['sock', -25, 25, 0]] },
+  'point-zmiivka': { side: 1, rest: [['bladder', -21.5, -6, QUARTER], ['sandbags', -27.6, -6, QUARTER], ['floodlight', -17.8, 11.8, 2.2], ['sock', 26, 26, 0]] },
   'farp-beryslav': { side: 1, rest: [
     ['bladder', -21.5, 3, QUARTER], ['sandbags', -27.6, 3, QUARTER], ['floodlight', 18.8, -13, -0.95], ['sock', -26, -25, 0],
     ['bigTent', -32, -9, 0.6], ['bigTent', 33, 14, -0.4], ['cabin', -28, 16, 2.1], ['dugout', 32, -6, -QUARTER], ['dugout', 31, -17, -1.2]] },

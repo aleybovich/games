@@ -39,7 +39,7 @@ heli/
     canopy.js              the tall crops as closed surfaces with sides, as the air sees them, and the straw bales
     crops.js               what grows in each field, where its plants and the wild flowers stand; the shader's field colours
     sites.js               bases, landmarks, wrecks and bridges laid out as parts: each part a shape to draw and a solid
-    farps.js               the seven forward bases: what stands where on each, craters, the places of their crew
+    farps.js               the seven forward bases and five rearm points: what stands where on each, craters, the places of their crew
     solids.js              a solid thing (a box or a round, from a height to a height) and the questions asked of one
     world.js               what stands where: every solid near a point, on a line, the tallest in a circle (section 5)
     obstacles.js           what the solids do to the game: contact, the call ahead, walls in the way, what burns, a landmark hurt
@@ -377,6 +377,10 @@ says where everything is, so a replay only needs another `t`. `heli.held` keeps 
 puts the clock back to normal at the event `ready`. Events: `{ type: 'tanker', what }`: called, here, flow, ready, gone (the
 helicopter is up again). Angles called `turn` in these files are the models' own, which face +z: forward is
 (sin turn, cos turn), and a heading is pi - turn.
+
+**Rearm points** (`places.js: isPoint`, ids that begin with `point-`) are forward bases five to eight kilometres behind the front that
+rearm and refuel and mend nothing. No strike and no campaign night goes for one, Two does not land there, they are no radar post, and
+a campaign night cannot start from one.
 
 **The crew of a forward base** (`model/crew.js`) follows the rules of service and makes none: a base rearms, refuels
 and repairs as `flight.js` has it whether anybody is there or not, and lifting off is never held up. `state.crew` (null:

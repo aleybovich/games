@@ -6,7 +6,7 @@ import * as sim from '../model/sim.js';
 import { game } from '../game/state.js';
 import { on, emit } from '../game/bus.js';
 import { AIR, GROUND, HELI } from '../model/config.js';
-import { TOWNS, ASSETS, BASES, LAUNCH_SITES } from '../model/places.js';
+import { TOWNS, ASSETS, BASES, LAUNCH_SITES, isPoint } from '../model/places.js';
 import { feederOf, playTime, shutNote, siteFacts, whenLine } from '../model/front-words.js';
 import { TWO_ROWS, describeTwo, ordersFor, paintAdvice, showAdvice, suggested } from './map-orders.js';
 import { POST_ROWS, convoyPoint, describePost, paintPosts, paintSupply, postItems, postOf } from './map-front.js';
@@ -671,7 +671,7 @@ function paintBases(ctx, v, state, time) {
     worldToScreen(v, base.x, base.z, P);
     if (!onScreen(v, P, 40)) continue;
     const airbase = base.kind === 'airbase';
-    const r = (airbase ? 9.5 : 7) * (small ? 0.88 : 1);
+    const r = (airbase ? 9.5 : isPoint(base) ? 5.5 : 7) * (small ? 0.88 : 1);
     const closed = (base.closedUntil || 0) > t;
     const colour = closed ? C.muted : C.blue;
     if (base === nearest) {
@@ -1740,7 +1740,7 @@ function guardGoal() {
   const sel = ui.sel, thing = selected(), world = game.sim;
   if (!sel || !thing || !world || !world.wing || (world.mission && world.mission.result)) return '';
   if (sel.type === 'asset') return thing.hp > 0 ? thing.id : '';
-  if (sel.type === 'base' && world.front) return thing.kind === 'farp' && (thing.closedUntil || 0) <= world.t ? 'base:' + thing.id : '';
+  if (sel.type === 'base' && world.front) return thing.kind === 'farp' && !isPoint(thing) && (thing.closedUntil || 0) <= world.t ? 'base:' + thing.id : '';
   return sel.type === 'base' && world.mission && world.mission.night ? 'base:' + thing.id : '';        // only there do drones come for a base
 }
 const NAV_SAME_M = 80;
@@ -1782,9 +1782,9 @@ function refreshInfo() {
   let steerWord = 'Fly there';
   if (sel.type === 'base') {
     const left = world ? (thing.closedUntil || 0) - world.t : 0;
-    put('eyebrow', `${KIND_WORDS[thing.kind] || 'Base'} · ${left > 0 ? closedWords(left) : 'open'}`);
+    put('eyebrow', `${isPoint(thing) ? 'Rearm point' : KIND_WORDS[thing.kind] || 'Base'} · ${left > 0 ? closedWords(left) : 'open'}`);
     flag(left > 0);
-    noteText = left > 0 && world.front ? shutNote(world, thing) : left > ALL_NIGHT_S ? 'It was hit: no fuel or weapons here tonight.' : left > 0 ? 'Hit by a missile strike: no fuel or weapons here until it reopens.' : 'Land on the pad to rearm, refuel and repair.';
+    noteText = left > 0 && world.front ? shutNote(world, thing) : left > ALL_NIGHT_S ? 'It was hit: no fuel or weapons here tonight.' : left > 0 ? 'Hit by a missile strike: no fuel or weapons here until it reopens.' : isPoint(thing) ? 'Land on the pad to rearm and refuel. Nothing is mended here: that takes a base.' : 'Land on the pad to rearm, refuel and repair.';
   } else if (sel.type === 'air') {
     const goal = thing.goalAsset ? byId(assetsOf(world), thing.goalAsset) || basesOf(world).find(base => 'base:' + base.id === thing.goalAsset) : null;
     const meet = interceptNow(world, thing);

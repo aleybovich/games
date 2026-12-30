@@ -1,13 +1,15 @@
-// The seven forward bases as they are laid out (model/farps.js, sites.js): the ways in and out are free, nothing stands
+// The forward bases and rearm points as they are laid out (model/farps.js, sites.js): the ways in and out are free, nothing stands
 // close to the pad, everything is on fair ground and none of it in another thing, and every base can be landed on and left:
 // by the autopilot, by hand, and by Two.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { realMap } from './real-map.mjs';
 import { emptySim, airborne, run, ofType } from './sim-helpers.mjs';
-import { BASES } from '../../js/model/places.js';
+import { BASES, isPoint } from '../../js/model/places.js';
 import { CRATERS, FARP, KIT, crewPlaces, farpItems } from '../../js/model/farps.js';
 import { HELI, WING } from '../../js/model/config.js';
+import { createSim } from '../../js/model/sim.js';
+import { packWorld, resumeWorld } from '../../js/model/front-save.js';
 import { worldOf } from '../../js/model/world.js';
 import { shapeTouches } from '../../js/model/obstacles.js';
 import { newWing } from '../../js/model/wingman.js';
@@ -32,7 +34,7 @@ function corners(base) {
 }
 
 test('nothing taller than a crate is near the pad, and over the nose and the tail the way is free', () => {
-  assert.equal(farps.length, 7);
+  assert.equal(farps.length, 12);
   const plans = new Set();
   for (const base of farps) {
     plans.add(JSON.stringify(farpItems(base.id)));
@@ -44,7 +46,7 @@ test('nothing taller than a crate is near the pad, and over the nose and the tai
       assert.ok(Math.atan2(Math.abs(right), Math.abs(ahead)) > FARP.FREE_RAD, `${base.name}: ${type} at ${right.toFixed(0)}, ${ahead.toFixed(0)} is in the way in or out`);
     }
   }
-  assert.equal(plans.size, 7, 'no two are the same');
+  assert.equal(plans.size, 12, 'no two are the same');
 });
 
 test('things stand on land that is flat enough, none in another, and there is room for the crew', () => {
@@ -75,7 +77,7 @@ test('things stand on land that is flat enough, none in another, and there is ro
   }
 });
 
-test('the auto-land comes down on each of the seven, and off it goes again over the nose, low', () => {
+test('the auto-land comes down on each of them, and off it goes again over the nose, low', () => {
   for (const base of farps) {
     for (const bearing of [0.9, 4.0]) {
       const state = emptySim(map), x = base.x + Math.sin(bearing) * 1500, z = base.z - Math.cos(bearing) * 1500;
@@ -90,8 +92,8 @@ test('the auto-land comes down on each of the seven, and off it goes again over 
   }
 });
 
-test('Two lands on each of the seven and leaves it, and touches nothing', () => {
-  for (const base of farps) {
+test('Two lands on each base and leaves it, and touches nothing', () => {
+  for (const base of farps.filter(one => !isPoint(one))) {
     const state = emptySim(map), site = siteOf(base);
     airborne(state, map, { x: base.x + 9000, z: base.z, agl: 400, yaw: 0, speed: 0 });
     state.wing = newWing(state, map);
@@ -107,4 +109,23 @@ test('Two lands on each of the seven and leaves it, and touches nothing', () => 
     assert.ok(stood && left, `${base.name}: ${stood} ${left}`);
   }
   assert.ok(HELI.ROTOR_RADIUS_M < FARP.CLEAR_M && WING.PAD_M > 0);
+});
+
+test('a rearm point gives all weapons and fuel, and mends nothing; an older saved world gets them', () => {
+  for (const base of farps.filter(isPoint)) {
+    const state = emptySim(map, { fuel: 'real' }), { heli } = state;
+    Object.assign(heli, { x: base.x, z: base.z, y: map.heightAt(base.x, base.z) + HELI.GEAR_HEIGHT_M, landed: true, baseId: base.id, hp: 60, fuelL: 400, gun: 10, aam: 0, rockets: 0 });
+    const events = run(state, map, 90);
+    assert.ok(heli.hp === 60 && heli.fuelL === HELI.FUEL_L && heli.gun > 1000 && heli.aam > 0 && heli.rockets > 0 && !heli.serviceOn, base.name);
+    assert.ok(ofType(events, 'service').some(event => event.done), base.name);
+    // (short of the front by more than their shoulder-launched missiles reach)
+    for (let a = 0; a < 32; a++) assert.ok(!map.isOccupied(base.x + Math.sin(a * Math.PI / 16) * 4600, base.z + Math.cos(a * Math.PI / 16) * 4600), base.name);
+  }
+  const saved = JSON.parse(packWorld(createSim(map, 'world', { seed: 3, fuel: 'off' })));
+  saved.state.bases = saved.state.bases.filter(base => !isPoint(base));
+  Object.assign(saved.state.heli, { x: 0, z: -20000, y: map.heightAt(0, -20000) + 300, agl: 300, landed: false, baseId: null });
+  saved.state.bases[7].closedUntil = 77;
+  const again = resumeWorld(map, saved, {});
+  assert.ok(!again.heli.landed && again.bases.length === BASES.length && again.bases[7].closedUntil === 77);
+  assert.ok(again.bases.every((base, i) => base.id === BASES[i].id && Number.isFinite(base.y)));
 });

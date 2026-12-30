@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { realMap } from './real-map.mjs';
 import { idle, notFinite, ofType, run } from './sim-helpers.mjs';
 import { createSim, nearestBase, stepSim, threatRings } from '../../js/model/sim.js';
-import { AIR, GROUND, HELI, LOAD, STEP_S, WORLD } from '../../js/model/config.js';
+import { AIR, GROUND, LOAD, STEP_S, WORLD } from '../../js/model/config.js';
 import { ASSETS, BASES, LAUNCH_SITES } from '../../js/model/places.js';
 import { launchersUp, newHelicopter, sitesUp, storeUp } from '../../js/model/front.js';
 import { nowLine, siteFacts, standLines, whenLine } from '../../js/model/front-words.js';
@@ -193,7 +193,7 @@ test('it can be flown: from the base to a site, the launchers and the store dest
   const times = flySortie(state, map, 'oleshky', 1500, now => { most = Math.max(most, now.ents.length); });
   assert.ok(times.out && times.home && times.ready, JSON.stringify(times));
   assert.ok(times.handover < 300 && most < 60);
-  assert.ok(state.heli.gun === LOAD.GUN_ROUNDS && state.heli.hp > HELI.HP * 0.9);
+  assert.ok(state.heli.gun === LOAD.GUN_ROUNDS && state.heli.alive);
 });
 
 test('kept and taken up again it is the same moment, and flies on the same', () => {

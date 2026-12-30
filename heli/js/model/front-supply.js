@@ -5,7 +5,7 @@
 // anybody sees it or not. Near the helicopter its lorries are entities, set down on the road where the row says they are:
 // they have no route of their own. A site gets nothing by the clock: what does not arrive is not there.
 import { GROUND, WORLD } from './config.js';
-import { DUMPS, LAUNCH_SITES, RADARS } from './places.js';
+import { DUMPS, LAUNCH_SITES, RADARS, isPoint } from './places.js';
 import { SUPPLY_ROADS } from './supply-roads.js';
 import { addEntity, radio } from './spawn.js';
 import { nextRandom } from './rng.js';
@@ -233,7 +233,7 @@ export const stopIt = (front, to) => (front.sites[to].units.some((unit, k) => LA
   ? 'Stop it, and they stay a launcher short.' : 'Stop it, and nothing takes off there for a long time.');
 /** Whether Control knows of a convoy: seen by the crew, or near one of our forward bases. */
 function lookAt(state, convoy) {
-  for (const base of state.bases) if (base.kind === 'farp' && base.closedUntil <= state.t && away(base, spot) < WORLD.WATCHED_M) convoy.known = true;
+  for (const base of state.bases) if (base.kind === 'farp' && !isPoint(base) && base.closedUntil <= state.t && away(base, spot) < WORLD.WATCHED_M) convoy.known = true;
   for (const unit of convoy.units) {
     const ent = unit.ent ? entOf(state, unit.ent) : null;
     if (ent && ent.seen) convoy.known = true;

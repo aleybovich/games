@@ -11,7 +11,7 @@
 //   front.struck  the id of a base a drone has just got through to (air-ai.js), or ''
 //   front.shut    null, or { base, by: 'guns' | 'drones', left (hours of work, with the bridge), at (the hour that was worked out) }
 import { WORLD } from './config.js';
-import { BATTERIES, LAUNCH_SITES } from './places.js';
+import { BATTERIES, LAUNCH_SITES, isPoint } from './places.js';
 import { nextRandom } from './rng.js';
 import { between, oneOf, radio, threatsOff } from './spawn.js';
 import { hurtHeli } from './weapons.js';
@@ -82,7 +82,7 @@ function begin(state, raid) {
       : `Control: their howitzers are aiming at ${base.name}. Shells in about a minute, keep away from there.`, 'control', here);
     return true;
   }
-  const bases = state.bases.filter(base => base.kind === 'farp').map(base => ({ base, from: sitesFor(state, base) })).filter(one => one.from.length);
+  const bases = state.bases.filter(base => base.kind === 'farp' && !isPoint(base)).map(base => ({ base, from: sitesFor(state, base) })).filter(one => one.from.length);
   if (!bases.length) return false;
   const { base, from } = oneOf(state, bases);
   if (!raid(from[0].i, base, Math.min(WORLD.STRIKE_DRONES, front.sites[from[0].i].drones))) return false;

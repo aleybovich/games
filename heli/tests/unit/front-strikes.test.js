@@ -53,7 +53,7 @@ test('shells are announced a minute ahead, close the base, and it is mended slow
   assert.equal(base.closedUntil, 0, 'there is time');
   events = run(state, map, WORLD.SHELLS * WORLD.SHELL_EVERY_S + 6);
   assert.ok(isPlotted(state.front, 1) && said(events, /Krynky battery is on your map/));
-  assert.ok(said(events, /FARP Tiahynka is hit and closed for about 20 minutes\. Land at FARP/));
+  assert.ok(said(events, /FARP Tiahynka is hit and closed for about 20 minutes\. Land at (FARP|Rearm point)/));
   assert.ok(base.closedUntil > state.t + 1100 && base.closedUntil < state.t + 1300);
   assert.notEqual(nearestBase(state, base.x, base.z, true).id, base.id);
   assert.match(shutNote(state, base), /^Shelled by howitzers.*The nearest open one is /);

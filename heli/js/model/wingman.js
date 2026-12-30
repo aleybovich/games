@@ -7,6 +7,7 @@
 import { AIR, GROUND, GUN, GUNNERY, HELI, WING } from './config.js';
 import { nextRandom, clamp, angleDelta, approach } from './rng.js';
 import { worldOf } from './world.js';
+import { isPoint } from './places.js';
 import { nearestBase } from './flight.js';
 import { damageEntity, gunDamage, hitChance, warheadReachM } from './weapons.js';
 import { attackRun, chooseGround, comesAlong, isKeptOut, lookOut, roundAbout, shoots, takeFire } from './wing-ground.js';
@@ -142,7 +143,7 @@ function think(state, map, wing) {
 function nearestPad(state, wing) {
   let best = null, least = Infinity;
   for (const base of state.bases) {
-    if (base.closedUntil > state.t || Math.hypot(base.x - state.heli.x, base.z - state.heli.z) < WING.PAD_CLEAR_M) continue;
+    if (isPoint(base) || base.closedUntil > state.t || Math.hypot(base.x - state.heli.x, base.z - state.heli.z) < WING.PAD_CLEAR_M) continue;
     const away = Math.hypot(base.x - wing.x, base.z - wing.z);
     if (away < least) { least = away; best = base; }
   }
@@ -193,7 +194,7 @@ function circle(state, map, wing, x, z, dt) {
 function formation(state, map, wing, dt) {
   const heli = state.heli;
   if (wing.post) { circle(state, map, wing, wing.post.x, wing.post.z, dt); return; }
-  const home = defends(state, wing) ? nearestBase(state, wing.x, wing.z, true) : null;
+  const home = defends(state, wing) ? nearestBase(state, wing.x, wing.z, true, true) : null;
   if (home) { circle(state, map, wing, home.x, home.z, dt); return; }
   if (!heli.alive || heli.landed || Math.abs(heli.speed) < WING.SLOWEST_MS) { circle(state, map, wing, heli.x, heli.z, dt); return; }
   const sin = Math.sin(heli.yaw), cos = Math.cos(heli.yaw);

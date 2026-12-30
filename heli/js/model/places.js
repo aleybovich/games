@@ -83,7 +83,15 @@ export const BASES = [
   { id: 'farp-chornobaivka', name: 'FARP Chornobaivka', kind: 'farp', headingDeg: 130, ...at(46.7164, 32.5248) },
   { id: 'farp-tiahynka', name: 'FARP Tiahynka', kind: 'farp', headingDeg: 160, ...at(46.8072, 33.0138) },
   { id: 'farp-beryslav', name: 'FARP Beryslav', kind: 'farp', headingDeg: 190, ...at(46.8700, 33.4000) },
+  // the rearm points between them, five to eight kilometres behind the front: a pad, ammunition and fuel, no repairs
+  { id: 'point-solonchaky', name: 'Rearm point Solonchaky', kind: 'farp', headingDeg: 150, ...at(46.6141, 31.7930) },
+  { id: 'point-kizomys', name: 'Rearm point Kizomys', kind: 'farp', headingDeg: 160, ...at(46.5350, 32.3843) },
+  { id: 'point-sadove', name: 'Rearm point Sadove', kind: 'farp', headingDeg: 140, ...at(46.6862, 32.7714) },
+  { id: 'point-lvove', name: 'Rearm point Lvove', kind: 'farp', headingDeg: 170, ...at(46.8157, 33.2319) },
+  { id: 'point-zmiivka', name: 'Rearm point Zmiivka', kind: 'farp', headingDeg: 180, ...at(46.8733, 33.5458) },
 ];
+/** A small base near the front: it rearms and refuels, and mends nothing. The enemy does not go for it, and Two leaves it to the player. */
+export const isPoint = base => base.id.startsWith('point-');
 
 /** Russian-held places that missions build on. Positions of air defence are game design, not published fact. */
 export const ENEMY_SITES = [
