@@ -43,7 +43,9 @@ for (const id of ['prydniprovska-power', 'sloviansk-power', 'zaporizhzhia-steel'
     const held = (x, y, z) => site.solids.some(b => holds(b, site.worldX(x, -z), bed.y + y, site.worldZ(x, -z)));
     if (asset.kind === 'power') {
       assert.equal(held(-30, 249, -52), !ruined);
-      assert.equal(held(112, 80, 18), !ruined);
+      // the cooling tower is a wall with air inside it
+      for (let a = 0; a < 6.28; a += 0.3) assert.equal(held(112 + 22 * Math.sin(a), 80, 18 + 22 * Math.cos(a)), !ruined);
+      for (const y of [10, 35, 60, 80, 95]) assert.ok(!held(112, y, 18) && !held(125, y, 25));
       assert.equal(held(-45, 20, -14), !ruined);
       assert.ok(!held(65, 20, 18));
     } else {

@@ -4,9 +4,9 @@ export function build(add, { ruined = false, solid, burntHall } = {}) {
   const concrete = 0xb9b5a8, pale = 0xcfcbbd, inside = 0x7f7d75, dark = 0x343a3d, steel = 0x66747b, slate = 0x59636a, plaster = 0xc4b69c, glass = 0x46606e, white = 0xdcd8cd, red = 0xa84a35, coke = 0x2b2b2d, water = 0x5f7a80;
   const B = (x, y, z, w, h, d, c, t = 'body') => add.box(x, y, z, w, h, d, c, t);
   const TAU = Math.PI * 2;
-  /** A round thing of rings [height, radius], n sides; into: seen from within; lid: its colour, or nothing. */
-  function loft(x, z, rings, colour, n, { tag = 'body', lid = 0, into = false } = {}) {
-    if (solid) return solid.rings(x, z, rings);
+  /** A round thing of rings [height, radius], n sides; into: seen from within; hollow: open inside; lid: its colour, or nothing. */
+  function loft(x, z, rings, colour, n, { tag = 'body', lid = 0, into = false, hollow = false } = {}) {
+    if (solid) return hollow ? solid.shell(x, z, rings) : solid.rings(x, z, rings);
     const p = ([y, r], i) => { const a = (i % n) / n * TAU; return [x + r * Math.sin(a), y, z + r * Math.cos(a)]; };
     for (let j = 1; j < rings.length; j++) for (let i = 0; i < n; i++) { const q = [p(rings[j - 1], i), p(rings[j - 1], i + 1), p(rings[j], i + 1), p(rings[j], i)]; add.face(Array.isArray(colour) ? colour[(j - 1) % colour.length] : colour, tag, ...(into ? q.reverse() : q)); }
     if (lid) add.face(lid, tag, ...Array.from({ length: n }, (_, i) => p(rings[rings.length - 1], i)));
@@ -24,11 +24,11 @@ export function build(add, { ruined = false, solid, burntHall } = {}) {
   // ---- the cooling tower: a waisted shell of thin concrete, open at the top, on slanting legs over its basin
   const X = 112, Z = 18, N = 36, FOOT = 7, TOP = ruined ? 41 : 92, WAIST = 68, NARROW = 21.5;
   const radius = y => NARROW * Math.sqrt(1 + ((y - WAIST) / (y > WAIST ? 52 : 46)) ** 2), rings = Array.from({ length: 11 }, (_, j) => FOOT + (TOP - FOOT) * j / 10);
-  loft(X, Z, rings.map(y => [y, radius(y)]), concrete, N);
-  loft(X, Z, rings.map(y => [y, radius(y) - 0.7]), inside, N, { into: true });
+  loft(X, Z, rings.map(y => [y, radius(y)]), concrete, N, { hollow: true });
+  loft(X, Z, rings.map(y => [y, radius(y) - 0.7]), inside, N, { into: true, hollow: true });
   loft(X, Z, [[TOP, radius(TOP)], [TOP, radius(TOP) - 0.7]], pale, N, { tag: 'open' });
   loft(X, Z, [[FOOT, radius(FOOT) - 0.7], [FOOT, radius(FOOT)]], dark, N, { tag: 'open' });
-  for (const y of [TOP - 2.6, 30]) loft(X, Z, [[y - 0.9, radius(y - 0.9) + 0.05], [y, radius(y) + 0.9], [y + 0.9, radius(y + 0.9) + 0.05]], pale, N, { tag: 'fine' });
+  for (const y of [TOP - 2.6, 30]) loft(X, Z, [[y - 0.9, radius(y - 0.9) + 0.05], [y, radius(y) + 0.9], [y + 0.9, radius(y + 0.9) + 0.05]], pale, N, { tag: 'fine', hollow: true });
   for (let i = 0; i < N; i++) { const at = (k, y, r) => [X + r * Math.sin(k / N * TAU), y, Z + r * Math.cos(k / N * TAU)]; tube(at(i, 0.8, radius(0) + 0.4), at(i + (i % 2 ? 1 : -1) * 0.5, FOOT + 0.3, radius(FOOT) - 0.35), 0.4, pale); tube(at(i, 0.8, radius(0) + 0.4), at(i + (i % 2 ? -1 : 1) * 0.5, FOOT + 0.3, radius(FOOT) - 0.35), 0.4, pale); }
   loft(X, Z, [[0, radius(0) + 2.4], [1.3, radius(0) + 2.4], [1.3, radius(0) + 1.7]], pale, N, { tag: 'open' }); loft(X, Z, [[1.3, radius(0) + 1.7], [0.9, radius(0) + 1.7]], pale, N, { tag: 'open', lid: water });
   // the ladder up its side in its cage

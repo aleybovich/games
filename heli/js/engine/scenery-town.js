@@ -8,11 +8,17 @@
 import { makeShape, lin, scaled, PLAIN, TINTED } from './scenery-geo.js';
 import { STYLE, farGrid } from './scenery-facade.js';
 import { meshOf } from '../model/parts.js';
-import { farOf, boundsOfShape, partsOfShape, shapeOf } from '../model/buildings.js';
+import { boundsOfShape, partsOfShape, shapeOf } from '../model/buildings.js';
 import { LANDMARKS } from '../model/places.js';
 import { KIND, KIND_COUNT, SPEC } from '../model/town.js';
 
 const FOOT_M = -3;
+/** The ruined flats as plain boxes: what still stands, the wall and the floors that hang over the gap, the heap in it. [x0, y0, z0, x1, y1, z1] */
+export const BROKEN_BLOCK = [
+  [-3, FOOT_M, -6.25, 33, 15.9, 6.25], [-33, FOOT_M, -6.25, -20.5, 15.9, 6.25], [-20.5, FOOT_M, -6.25, -18.5, 9.9, 6.25], [-18.5, FOOT_M, -6.25, -15.5, 3.9, 6.25],
+  [-5, FOOT_M, -4, -3, 15.9, 4], [-7, FOOT_M, -4, -5, 10.4, -3.1], [-17.3, 6.7, -4.8, -16.8, 9.9, 2.8], [-19.3, 12.7, -4.8, -18.5, 15.9, 2.8],
+  [-13, FOOT_M, -6, -5, 4.2, 7], [-14, FOOT_M, -9, -3, 2.6, 10.3],
+];
 const LANDMARK_KINDS = [KIND.derzhprom, KIND.kharkivCathedral, KIND.kharkivOpera, KIND.kharkivStation, KIND.kharkivTower];
 if (KIND.mineHeadframe !== undefined) LANDMARK_KINDS.push(KIND.mineHeadframe);
 // The mine fits the usual reach (58 m from the middle) and height.
@@ -637,7 +643,7 @@ export function buildingGeometries(localOnly = false) {
   }
   if (KIND.ruinedFlats !== undefined) {
     const block = makeShape();
-    for (const [x, z, hx, hz, top] of farOf('ruinedFlats')) block.box(x - hx, FOOT_M, z - hz, x + hx, top, z + hz, WHITE, { info: TINTED });
+    for (const [x0, y0, z0, x1, y1, z1] of BROKEN_BLOCK) block.box(x0, y0, z0, x1, y1, z1, WHITE, { info: TINTED });
     made[KIND.ruinedFlats] = block.build();
   }
   if (made.length !== KIND_COUNT) throw new Error('a kind of building has no shape');

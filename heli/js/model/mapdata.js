@@ -71,8 +71,9 @@ export function createMapData(pictures, lines = null, towns = null) {
 
   /** Ground (or water surface) height in metres at world x, z: the same surface the terrain mesh draws. */
   function heightAt(x, z) {
-    for (let i = 0; i < HELD_WATER.length; i++) if (HELD_WATER[i].covers(x, z)) return HELD_WATER[i].levelM;
-    return bilinear(h, x, z, 1);
+    const ground = bilinear(h, x, z, 1);
+    for (let i = 0; i < HELD_WATER.length; i++) if (HELD_WATER[i].levelM > ground && HELD_WATER[i].covers(x, z)) return HELD_WATER[i].levelM;
+    return ground;
   }
   /** Share 0..1 of a cover layer (COVER.water, COVER.trees, ...) at a point. */
   function coverAt(layer, x, z) {

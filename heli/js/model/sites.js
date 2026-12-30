@@ -185,6 +185,10 @@ function itemSolids(item, own, out) {
       const lx = part[1], lz = part[2];
       solid = roundSolid(item.x + lx * cos - lz * sin, item.z + lx * sin + lz * cos, part[3], item.y + part[4], item.y + part[5], what);
       solid.open = part[6] === OPEN;
+    } else if (part[0] === 'wall') {
+      // a piece of wall that stands turned: ['wall', x, z, turn, half its length, half its thickness, y0, y1]
+      const [, lx, lz, turn, hx, hz, y0, y1] = part;
+      solid = boxSolid(item.x + lx * cos - lz * sin, item.z + lx * sin + lz * cos, turn - item.heading, hx, hz, item.y + y0, item.y + y1, what);
     } else {
       const lx = (part[1] + part[4]) / 2, lz = (part[3] + part[6]) / 2;
       solid = boxSolid(item.x + lx * cos - lz * sin, item.z + lx * sin + lz * cos, -item.heading, (part[4] - part[1]) / 2, (part[6] - part[3]) / 2, item.y + part[2], item.y + part[5], what);

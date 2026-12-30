@@ -59,6 +59,8 @@ test('the dam holds its water: level to the wall, and the low river at the foot 
     const [x, z] = at(s, 1), ground = map.heightAt(x, z);
     if (ground < HIGH - 1) assert.ok(site.solids.some(b => holds(b, x, HIGH - 0.5, z)), `nothing holds the water at ${s}`);
   }
+  // a bank that rises over the water is the bank
+  assert.ok(map.heightAt(-107597.14, 48373.21) > 50);
   for (let s = -180; s <= 200; s += 20) for (const out of [-30, -90]) {
     assert.ok(map.heightAt(...at(s, out)) < LOW + 3, `the wall is buried at ${s}, ${out}`);
     if (s > -100) assert.ok(map.isWater(...at(s, out)));

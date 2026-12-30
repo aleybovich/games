@@ -18,10 +18,10 @@ const { drawnModel } = await import('./drawn-building.mjs');
 const { cornersOutside, topsInAir } = await import('./solid-check.mjs');
 const { HULL_TOLERANCE_M, NOT_SOLID_BELOW_M, hullSolids, RUIN_SHARE, standOfBuilding } = await import('../../js/model/town-hull.js');
 const { createPlanter, makeBatch, MODEL_FROM } = await import('../../js/engine/scenery-plant.js');
-const { buildingGeometries } = await import('../../js/engine/scenery-town.js');
+const { buildingGeometries, BROKEN_BLOCK } = await import('../../js/engine/scenery-town.js');
 const { shapeGeometry, shadeGeometry } = await import('../../js/engine/scenery-parts.js');
 const { SEEDS, SEED_STEP } = await import('../../js/engine/scenery-facade.js');
-const { shapeOf, standOf } = await import('../../js/model/buildings.js');
+const { hullOfShape, shapeOf, standOf } = await import('../../js/model/buildings.js');
 const map = await realMap(), world = createWorld(map), picture = createPlanter(map);
 
 test('the same houses start burnt out in the picture and the world', () => {
@@ -84,7 +84,13 @@ test('the rubble and the mine steelwork fit their solids both ways', () => {
 test('the broken blocks in Pokrovsk cost no more triangles at any distance', () => {
   const { x, z } = TOWNS.find(t => t.name === 'Pokrovsk'), plain = buildingGeometries(true);
   const broken = shapeOf('ruinedFlats', 0);
-  assert.ok(plain[KIND.ruinedFlats].index.count <= plain[KIND.khrush].index.count);
+  // the plain one is ten boxes, for it shows whatever can be flown into
+  assert.ok(plain[KIND.ruinedFlats].index.count / 3 <= 110);
+  const inBox = (x, y, z) => BROKEN_BLOCK.some(b => x > b[0] - 1.3 && x < b[3] + 1.3 && y < b[4] + 1.3 && y > b[1] - 1.3 && z > b[2] - 1.3 && z < b[5] + 1.3);
+  for (const [, x0, y0, z0, x1, y1, z1] of hullOfShape(broken)) {
+    if (y0 > 15) continue;                       // (three small things on the roof)
+    for (const x of [x0, x1]) for (const z of [z0, z1]) for (const y of [Math.max(y0, 0), y1]) assert.ok(inBox(x, y, z) || Math.abs(z) > 7, `nothing drawn at ${x}, ${y}, ${z}`);
+  }
   assert.ok(SPEC[KIND.ruinedFlats].far.length <= SPEC[KIND.khrush].far.length);
   let blocks = 0;
   world.town.buildingsIn(x - 1500, z - 1500, x + 1500, z + 1500, (r, i) => {

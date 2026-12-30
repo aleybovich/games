@@ -77,6 +77,18 @@ function measure(site, bed) {
         if (a !== b) hull.push(['round', x, z, Math.max(r, s), Math.min(a, b), Math.max(a, b)]);
       }
     },
+    // a round wall with air inside it, as straight pieces
+    shell(x, z, rings) {
+      const PIECES = 16, half = Math.PI / PIECES;
+      for (let i = 1; i < rings.length; i++) {
+        const [a, r] = rings[i - 1], [b, s] = rings[i], out = Math.max(r, s) + 0.1, into = Math.min(r, s) * Math.cos(half) - 0.8;
+        if (a === b) continue;
+        for (let k = 0; k < PIECES; k++) {
+          const turn = 2 * half * k, m = (out + into) / 2;
+          hull.push(['wall', x + Math.sin(turn) * m, z + Math.cos(turn) * m, turn, out * Math.tan(half), (out - into) / 2, a, b]);
+        }
+      }
+    },
     stack(x, z, h, r) {
       lamps.push([x, h + 1, z], [x - r, h * 0.55, z], [x + r, h * 0.55, z]);
     },
