@@ -32,21 +32,21 @@ export const KIT_WHAT = { bigTent: 'a tent', ammo: 'the ammunition', floodlight:
 /** The stores, which are the same everywhere (the crew's ways go through them): two stacks with the trolley between, a wall of sandbags behind each. */
 const STORES = [['ammo', 18.6, 3.2, -QUARTER], ['ammo', 18.6, -3.2, -QUARTER], ['sandbags', 22.6, 3.9, -QUARTER], ['sandbags', 22.6, -3.2, -QUARTER]];
 /** The crew's shelter: a wall of sandbags between it and the pad. */
-const SHELTER = [18.4, -13.5, QUARTER];
+const SHELTER = [18.4, 13.5, QUARTER];
 export const CART = [14.4, 0, -QUARTER];
 
 const BASES = {
   'farp-koblevo': { side: 1, rest: [
     ['bladder', -21.5, -5, QUARTER], ['sandbags', -27.6, -5, QUARTER], ['floodlight', -17.6, 12.5, 2.2], ['sock', -25, 24, 0],
-    ['bigTent', -31, 9, 0], ['bigTent', -39.5, 8, 0.05], ['cabin', 31, 11, -QUARTER], ['dugout', 31, -16, -1.2], ['floodlight', 18.6, 13, -2.2]] },
+    ['bigTent', -31, 9, 0], ['bigTent', -39.5, 8, 0.05], ['cabin', 31, 11, -QUARTER], ['dugout', 31, -16, -1.2], ['floodlight', 18.6, -12.5, -0.95]] },
   'farp-ochakiv': { side: -1, rest: [
     ['bladder', -22, 6, QUARTER], ['sandbags', -28.2, 6, QUARTER], ['floodlight', -18, -13, 0.9], ['sock', 27, 25, 0],
     ['bigTent', -33, -7, 0.35], ['bigTent', -30, -19, 0.35], ['cabin', -32, 17, 1.9], ['dugout', 32, 8, -QUARTER]] },
   'farp-stanislav': { side: 1, rest: [
     ['bladder', -20.8, 0, QUARTER], ['sandbags', -27, 0, QUARTER], ['floodlight', -17.5, 11.5, 2.2], ['sock', 27, 26, 0],
-    ['bigTent', 32, 9, -QUARTER], ['bigTent', 32, 17.5, -QUARTER], ['cabin', -30, 15, 2], ['dugout', -31, -14, 1.2], ['floodlight', 18.6, 14, -2.3]] },
+    ['bigTent', 32, 9, -QUARTER], ['bigTent', 32, 17.5, -QUARTER], ['cabin', -30, 15, 2], ['dugout', -31, -14, 1.2], ['floodlight', 18.6, -13.5, -0.95]] },
   'farp-snihurivka': { side: -1, rest: [
-    ['bladder', -21.5, -8, QUARTER + 0.2], ['bladder', -21.5, 4, QUARTER - 0.2], ['sandbags', -28, -2, QUARTER], ['floodlight', 18.6, 13.5, -2.2], ['sock', -26, 26, 0],
+    ['bladder', -21.5, -8, QUARTER + 0.2], ['bladder', -21.5, 4, QUARTER - 0.2], ['sandbags', -28, -2, QUARTER], ['floodlight', 18.6, -14, -0.95], ['sock', -26, 26, 0],
     ['bigTent', 33, 6, 0.1], ['bigTent', -36, 9, 0], ['cabin', -30, 16, 2.2], ['dugout', 32, -9, -QUARTER]] },
   'farp-chornobaivka': { side: 1, rest: [
     ['bladder', -21.5, -6, QUARTER], ['sandbags', -27.6, -6, QUARTER], ['floodlight', -17.4, 11.5, 2.2], ['sock', -24.5, 23, 0],
@@ -55,7 +55,7 @@ const BASES = {
     ['bladder', -22, -3, QUARTER], ['sandbags', -28.2, -3, QUARTER], ['floodlight', -17.8, 12, 2.2], ['sock', 26, 24.5, 0],
     ['bigTent', 32, -4, 0.2], ['cabin', -28.5, 15.5, 2.1], ['dugout', -31.5, -16, 1], ['dugout', 32, 10, -QUARTER]] },
   'farp-beryslav': { side: 1, rest: [
-    ['bladder', -21.5, 3, QUARTER], ['sandbags', -27.6, 3, QUARTER], ['floodlight', 18.8, 13.5, -2.2], ['sock', -26, -25, 0],
+    ['bladder', -21.5, 3, QUARTER], ['sandbags', -27.6, 3, QUARTER], ['floodlight', 18.8, -13, -0.95], ['sock', -26, -25, 0],
     ['bigTent', -32, -9, 0.6], ['bigTent', 33, 14, -0.4], ['cabin', -28, 16, 2.1], ['dugout', 32, -6, -QUARTER], ['dugout', 31, -17, -1.2]] },
 };
 const ANY = BASES['farp-chornobaivka'];
@@ -74,8 +74,8 @@ export const CRATERS = [[4.6, 5.2, 0.4, 1], [-6.8, -7.4, 2, 0.85], [-9.5, 21, 3.
 /** How far behind the trolley's middle whoever pushes it stands (its handle, and the arms: crew-moves.js). */
 export const PUSHER_M = 1.77;
 /**
- * Where the crew of a base lives, in the world: { side, cart: the trolley at home, home: a place behind the sandbags for each of three, exit: the
- * way round the end of that wall }. Each is { x, z, turn }, `turn` as the actors have it (they look along (sin turn, cos turn)).
+ * Where the crew of a base lives, in the world: { side, cart: the trolley at home, home: a place behind the sandbags for each of three, lane: how each
+ * comes to it behind the others' backs, exit and corner: the way round the end of that wall }. Each is { x, z, turn }, `turn` as the actors have it (they look along (sin turn, cos turn)).
  * site: { x, z, yaw }, the pad.
  */
 export function crewPlaces(id, site) {
@@ -85,9 +85,9 @@ export function crewPlaces(id, site) {
   const [sr, sa] = SHELTER, open = side;
   const behind = (out, along, look) => at((sr + out) * side, sa + along * open, look);
   const toWall = -QUARTER * side;
+  const lanes = [2.3, 0.75, -0.8];
   return {
     side, cart: at(CART[0] * side, CART[1], CART[2] * side),
-    home: [behind(0.95, 2.3, toWall), behind(0.95, 0.75, toWall), behind(0.95, -0.8, toWall)],
-    exit: behind(0.6, 4.6, toWall),
+    home: lanes.map(along => behind(0.95, along, toWall)), lane: lanes.map(along => behind(2.4, along, toWall)), exit: behind(1.6, 4.6, toWall), corner: behind(-2.6, 4.4, toWall),
   };
 }

@@ -399,6 +399,7 @@ export function newHelicopter(state, map) {
   state.events.length = 0;
   state.shots = state.shots.filter(shot => shot.target !== -1);
   state.tanker = null;
+  state.crew = null;
   front.down = '';
   const heli = state.heli = newHeli();
   Object.assign(heli, { x: base.x, z: base.z, y: base.y + HELI.GEAR_HEIGHT_M, yaw: base.headingDeg * Math.PI / 180, rotor: 1, baseId: base.id, autoTarget: was.autoTarget });
