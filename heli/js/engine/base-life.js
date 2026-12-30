@@ -3,18 +3,22 @@
 import { THREE } from './three.js';
 import { gfx } from './gfx.js';
 import { env } from './env.js';
-import { makeActor } from './actor.js';
+import { makeActor, facesOf } from './actor.js';
+import { smoulderAt } from './fx.js';
 import * as BASE_KIT from '../model/actors/base-kit.js';
-import { KIT } from '../model/farps.js';
+import { CRATERS, KIT } from '../model/farps.js';
+import { WORLD } from '../model/config.js';
 import { worldOf } from '../model/world.js';
 
 const SOCK_SEEN_M = 1400;
 const FULL_WIND_MS = 8, HANGS_RAD = 1.36, FLIES_RAD = 0.06;    // the sleeve stands out straight in this much wind; in a calm it hangs
 const SOCK_UP_M = 6;
 
-let sock = null, all = [];
+const CRATER_LIFT_M = 0.11;           // they lie on the pad's plates
+const SMOKE_SEEN_M = 9000, SMOKE_M = 5, SHUT_S = WORLD.SHUT_H * 3600 / WORLD.CLOCK, FLAMES_SHARE = 0.9;    // the first tenth of the time a base is closed something still burns
+let sock = null, craters = null, all = [];
 let warming = false;
-const p = new THREE.Vector3();
+const p = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), turned = new THREE.Quaternion();
 
 /** One of the kit's things as an actor. joint: only what hangs on that joint of it (the rest stands in the site's own mesh). */
 function kitActor(name, joint, reachM) {
@@ -26,9 +30,24 @@ function kitActor(name, joint, reachM) {
   };
   return makeActor({ JOINTS: BASE_KIT.JOINTS, POINTS: BASE_KIT.POINTS, build }, { variant: KIT[name] }, { reachM });
 }
+/** What shells leave of a pad, one mesh: the kit's crater at each of the places. */
+function craterField() {
+  const hole = facesOf(BASE_KIT, { variant: KIT.crater });
+  const build = add => {
+    for (const [right, ahead, by, size] of CRATERS) {
+      const sin = Math.sin(by) * size, cos = Math.cos(by) * size;
+      for (const { colour, tag, points } of hole) add.face(colour, tag, ...points.map(([x, y, z]) => [x * cos + z * sin - right, y * size, z * cos - x * sin + ahead]));
+    }
+  };
+  const field = makeActor({ JOINTS: {}, POINTS: {}, build }, {}, { reachM: 38 });
+  field.mesh.castShadow = false;
+  field.mesh.renderOrder = 3;                          // over the pad, which leaves no mark in the depth buffer
+  return field;
+}
 export function initBaseLife() {
   sock = kitActor('sock', 'sock', 7.5);
-  all = [sock];
+  craters = craterField();
+  all = [sock, craters];
   for (const one of all) gfx.scene.add(one.mesh);
 }
 /** While the game loads: the frames drawn now have everything of it before the eye, so that its shaders are ready when it comes. */
@@ -59,8 +78,29 @@ function drawSock(site, time) {
   sock.settle();
 }
 
-/** Every frame. eye: the camera's place; time: the clock the wind blows by. */
-export function drawBaseLife(map, eye, time) {
+/** Lays a mesh on the ground of a base as it leans there, looking ahead as the pad does. */
+function lieOn(mesh, site, map) {
+  const reach = 20, { x, z } = site;
+  p.set(map.heightAt(x - reach, z) - map.heightAt(x + reach, z), 2 * reach, map.heightAt(x, z - reach) - map.heightAt(x, z + reach)).normalize();
+  mesh.position.set(x, site.y + CRATER_LIFT_M, z);
+  mesh.quaternion.setFromUnitVectors(UP, p).multiply(turned.setFromAxisAngle(UP, Math.PI - site.yaw));
+}
+/** A closed base smokes until it is mended, less and less. */
+function smokeClosed(sites, bases, t, eye, dt) {
+  for (const base of bases) {
+    const left = base.closedUntil - t;
+    if (base.kind !== 'farp' || left <= 0 || Math.hypot(base.x - eye.x, base.z - eye.z) > SMOKE_SEEN_M) continue;
+    const site = sites.find(one => one.x === base.x && one.z === base.z), share = Math.min(1, left / SHUT_S);
+    if (!site) continue;
+    for (const k of [0, 2, 3]) {
+      const [right, ahead] = CRATERS[k];
+      smoulderAt(site.worldX(right, ahead), site.y + 0.4, site.worldZ(right, ahead), SMOKE_M * (k ? 0.7 : 1), 0.25 + 0.6 * share, k === 0 && share > FLAMES_SHARE && left < 2 * SHUT_S, dt);
+    }
+  }
+}
+
+/** Every frame. bases, t: the state's (or a replay's); eye: the camera's place; dt: simulated time that passed (0: nothing smokes); time: the clock the wind blows by. */
+export function drawBaseLife(bases, t, map, eye, dt, time) {
   if (!sock) return;
   if (warming) {
     p.set(0, 0, -14).applyQuaternion(gfx.camera.quaternion).add(gfx.camera.position);
@@ -69,6 +109,10 @@ export function drawBaseLife(map, eye, time) {
   }
   baseNear(map, eye);
   sock.mesh.visible = nearest !== null;
+  if (dt > 0) smokeClosed(worldOf(map).sites.bases, bases, t, eye, dt);
+  const here = nearest && bases.find(base => base.x === nearest.x && base.z === nearest.z);
+  craters.mesh.visible = Boolean(here && here.closedUntil > t);
   if (!nearest) return;
   drawSock(nearest, time);
+  if (craters.mesh.visible) lieOn(craters.mesh, nearest, map);
 }

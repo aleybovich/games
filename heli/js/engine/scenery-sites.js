@@ -192,10 +192,10 @@ function padMesh(map, site, item, detail) {
   for (const { points, colour, info } of facesOfKit('pad', detail)) {
     const ys = points.map(p => p[1]), top = Math.max(...ys);
     if (Math.min(...ys) < top - 1e-6 || points.length !== 4) continue;                       // (its edges are lower than a boot's sole)
-    const [a, b, c, d] = points, n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / PAD_STEP_M)), m = Math.max(1, Math.ceil(Math.hypot(d[0] - a[0], d[2] - a[2]) / PAD_STEP_M));
+    const [a, b, , d] = seamOf(points), n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / PAD_STEP_M)), m = Math.max(1, Math.ceil(Math.hypot(d[0] - a[0], d[2] - a[2]) / PAD_STEP_M));
     if ((b[2] - a[2]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[2] - a[2]) <= 0) continue;         // the undersides
     const at = (u, v) => corner(a[0] + (b[0] - a[0]) * u + (d[0] - a[0]) * v, top, a[2] + (b[2] - a[2]) * u + (d[2] - a[2]) * v);
-    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) shape.face([at(i / n, j / m), at((i + 1) / n, j / m), at((i + 1) / n, (j + 1) / m), at(i / n, (j + 1) / m)], colour, info);
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) shape.face([at(i / n, j / m), at((i + 1) / n, j / m), at((i + 1) / n, (j + 1) / m), at(i / n, (j + 1) / m)], points[0] === a ? colour : SEAM, info);
   }
   const mesh = new THREE.Mesh(shape.build(), padMaterial);
   mesh.position.set(site.x, site.y, site.z);
@@ -204,7 +204,14 @@ function padMesh(map, site, item, detail) {
   mesh.renderOrder = 2;                                                                       // after the ground, whichever is nearer
   return mesh;
 }
-const PAD_STEP_M = 6;
+const PAD_STEP_M = 6, SEAM_LEAST_M = 0.03, SEAM_M = 0.09, SEAM = lin(0.36, 0.38, 0.33);
+/** The seams between the plates are thinner than a pixel from any distance and would break into dots: wider, and paler for it. */
+function seamOf(points) {
+  const xs = points.map(p => p[0]), zs = points.map(p => p[2]), wide = Math.max(...xs) - Math.min(...xs), long = Math.max(...zs) - Math.min(...zs);
+  if (Math.min(wide, long) > SEAM_LEAST_M) return points;
+  const k = wide < long ? 0 : 2, middle = (Math.max(...points.map(p => p[k])) + Math.min(...points.map(p => p[k]))) / 2;
+  return points.map(p => p.map((v, i) => (i === k ? middle + Math.sign(v - middle) * SEAM_M / 2 : v)));
+}
 
 // ---- landmarks' own things
 

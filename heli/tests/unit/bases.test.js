@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { realMap } from './real-map.mjs';
 import { emptySim, airborne, run, ofType } from './sim-helpers.mjs';
 import { BASES } from '../../js/model/places.js';
-import { FARP, KIT, crewPlaces, farpItems } from '../../js/model/farps.js';
+import { CRATERS, FARP, KIT, crewPlaces, farpItems } from '../../js/model/farps.js';
 import { HELI, WING } from '../../js/model/config.js';
 import { worldOf } from '../../js/model/world.js';
 import { shapeTouches } from '../../js/model/obstacles.js';
@@ -71,6 +71,7 @@ test('things stand on land that is flat enough, none in another, and there is ro
     const walls = boxes.flatMap(box => (box.item.type === 'sandbags' ? [{ ...box, z0: 1.2 }, { ...box, x0: 2.25 }] : [box]));
     for (const place of [...home, exit]) for (const box of walls) assert.ok(!inside(box, place.x, place.z, 0.3), `${base.name}: the crew stands in a ${box.item.type}`);
     for (const box of boxes) assert.ok(!inside(box, cart.x, cart.z, 0.9), `${base.name}: the trolley stands in a ${box.item.type}`);
+    for (const [right, ahead, , size] of CRATERS) for (const box of boxes) assert.ok(!inside(box, site.worldX(right, ahead), site.worldZ(right, ahead), 3 * size), `${base.name}: a crater under a ${box.item.type}`);
   }
 });
 

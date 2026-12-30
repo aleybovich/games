@@ -171,6 +171,7 @@ function smokeRuins(pose, dt, eye) {
   }
 }
 
+const NO_BASES = [];                  // (the title's helicopter stands in no world)
 /** A landmark burns where it was hit, then smokes for a long while. */
 function smokeFires(pose, dt, eye) {
   const list = pose.fires;
@@ -194,7 +195,7 @@ export function updateViews(pose, dt, time) {
   for (const ent of pose.ents) drawEntity(ent, dt, eye, moving);
   if (pose.wing) drawWing(pose.wing, dt, eye);
   drawTanker(pose.heli, pose.tanker, game.map, eye, dt, time);
-  drawBaseLife(game.map, eye, time);
+  drawBaseLife(pose.bases || NO_BASES, pose.t || 0, game.map, eye, dt, time);
   for (const shot of pose.shots) drawShot(shot, dt);
   if (moving) trailShots(pose.shots, dt);
   for (const [id, view] of live) {

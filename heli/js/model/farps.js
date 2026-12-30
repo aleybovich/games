@@ -66,6 +66,9 @@ export function farpItems(id) {
   return [['pad', 0, 0, 0], ...STORES, ['sandbags', ...SHELTER], ...rest].map(([name, right, ahead, turn]) => [name, right * side, ahead, turn * side]);
 }
 
+/** Where the shells of a strike lie that has closed a base: [right, ahead, turned by, how big]. Two on the pad, and none on the crew's ways or under a tent. */
+export const CRATERS = [[4.6, 5.2, 0.4, 1], [-6.8, -7.4, 2, 0.85], [-9.5, 21, 3.3, 1.1], [7, -25.5, 1.2, 1], [9.5, 30, 5, 0.75]];
+
 // ---- the crew's places
 
 /** How far behind the trolley's middle whoever pushes it stands (its handle, and the arms: crew-moves.js). */

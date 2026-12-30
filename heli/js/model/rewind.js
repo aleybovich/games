@@ -97,7 +97,7 @@ function tankerPose(a, b, ahead) {
   return { ...a, t: a.t + ahead, doneAt: b && b.hx === a.hx && b.t >= a.t ? b.doneAt : a.doneAt };
 }
 /**
- * What to draw at simulation time t: { t, heli, ents, shots, flares, wing, tanker, ruins, felled, fires, assets }, interpolated between the two snapshots
+ * What to draw at simulation time t: { t, heli, ents, shots, flares, wing, tanker, ruins, felled, fires, assets, bases }, interpolated between the two snapshots
  * round t (angles the short way round). Only what drawing needs; it is not a state to fly on from.
  */
 export function poseAt(history, t) {
@@ -122,6 +122,7 @@ export function poseAt(history, t) {
   pose.felled = from.state.felled;
   pose.fires = from.state.fires;
   pose.assets = from.state.assets;
+  pose.bases = from.state.bases;
   for (const ent of from.state.ents) {
     const later = to.byId.get(ent.id);
     if (later || share < 0.5) pose.ents.push(entPose(ent, later || ent, share));
