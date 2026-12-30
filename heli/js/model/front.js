@@ -26,6 +26,7 @@ import { newPatrol, passPatrol, tickPatrol } from './front-patrol.js';
 import { adviceNow, newAdvice, tickAdvice } from './front-advice.js';
 import { newDay, tickDay } from './front-day.js';
 import { newBorder, tickBorder } from './front-border.js';
+import { endFpv, newFpv, tickFpv } from './fpv.js';
 import { mendPosts, passHunt } from './guard-hunt.js';
 import { mendGuard, newGuard, passGuard, restGuard, stepGuard } from './guard.js';
 import { nowLine } from './front-words.js';
@@ -33,7 +34,7 @@ import { nowLine } from './front-words.js';
 const KM = 1000;
 export const LEDGER_VERSION = 3;
 const REPLACED_H = { launcher: WORLD.LAUNCHER_H, depot: WORLD.STORE_H, tor: WORLD.RADAR_GUARD_H, pantsir: WORLD.RADAR_GUARD_H };
-const isRaider = ent => ent.cls === 'air' && !AIR[ent.kind].gunship;
+const isRaider = ent => ent.cls === 'air' && !AIR[ent.kind].gunship && !AIR[ent.kind].fpv;
 
 // ---- the ledger -------------------------------------------------------------------------------------------------
 
@@ -59,7 +60,7 @@ export function newLedger() {
     radars: RADARS.map(place => newRadar(place, newUnit)), dumps: DUMPS.map(place => newDump(place, newUnit)), convoys: [], convoysMade: 0,
     raidT: WORLD.FIRST_RAID_S, calmT: 0, raids: [],
     spares: WORLD.SPARES, spareAt: 0, supplyAt: WORLD.SUPPLY_H, repairAt: 0, sky: { from: 'fair', to: 'fair', at: 0, until: WORLD.SKY_H[0] },
-    ...newStrikes(), patrol: newPatrol(), advice: newAdvice(), border: newBorder(), guard: newGuard(), day: newDay(), word: null, lost: 0, outs: 0, down: '',
+    ...newStrikes(), patrol: newPatrol(), advice: newAdvice(), border: newBorder(), fpv: newFpv(), guard: newGuard(), day: newDay(), word: null, lost: 0, outs: 0, down: '',
   };
 }
 const placeOf = site => LAUNCH_SITES.find(place => place.id === site.id);
@@ -419,6 +420,7 @@ function passHours(state, map, hours) {
   passPatrol(front);
   passGuard(front);
   passHunt(state);
+  endFpv(state);
   for (const group of state.groups) group.more = false;
   for (let i = 0; i < steps; i++) {
     front.hours += hours / steps;
@@ -445,6 +447,7 @@ export function newHelicopter(state, map) {
   state.shots = state.shots.filter(shot => shot.target !== -1);
   state.tanker = null;
   state.crew = null;
+  endFpv(state);
   front.down = '';
   const heli = state.heli = newHeli();
   Object.assign(heli, { x: base.x, z: base.z, y: base.y + HELI.GEAR_HEIGHT_M, yaw: base.headingDeg * Math.PI / 180, rotor: 1, baseId: base.id, autoTarget: was.autoTarget });
@@ -486,6 +489,7 @@ export function stepFront(state, map, dt) {
   tickRaids(state, map);
   tickPatrol(state, map);
   tickBorder(state, map);
+  tickFpv(state, map, WORLD.TICK_S);
   tickGuns(state);
   tickAdvice(state, map);
   repair(state);

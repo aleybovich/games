@@ -51,7 +51,7 @@ function change(wing, mode, what, ent) {
 // ---- which drone ------------------------------------------------------------------------------------------------
 
 /** Slow enough for a helicopter to catch, and flown for something on the ground. */
-const huntable = ent => ent.alive && ent.seen && ent.cls === 'air' && ent.side === 'ru' && !AIR[ent.kind].gunship
+const huntable = ent => ent.alive && ent.seen && ent.cls === 'air' && ent.side === 'ru' && !AIR[ent.kind].gunship && !AIR[ent.kind].fpv
   && AIR[ent.kind].speedMs <= WING.FASTEST_PREY_MS && ent.y < WING.HIGHEST_PREY_M;
 /** What it can be told to shoot down: any drone on the radar that it can catch, also a spotter high up. */
 export const canTake = ent => Boolean(ent) && ent.alive && ent.seen && ent.cls === 'air' && ent.side === 'ru' && !AIR[ent.kind].gunship

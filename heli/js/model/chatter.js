@@ -151,7 +151,7 @@ function lookRound(state) {
   const talk = state.talk, heli = state.heli;
   let raiders = 0, near = false;
   for (const ent of state.ents) {
-    if (!ent.alive || ent.cls !== 'air' || ent.side !== 'ru') continue;
+    if (!ent.alive || ent.cls !== 'air' || ent.side !== 'ru' || AIR[ent.kind].fpv) continue;
     raiders += 1;
     if (!ent.seen || heli.landed) continue;
     const range = Math.hypot(ent.x - heli.x, ent.y - heli.y, ent.z - heli.z);

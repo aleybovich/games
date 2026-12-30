@@ -1,5 +1,6 @@
 // What the screens say about the endless world: the line of what goes on now, a site in a few words, and where things
 // stand. Pure: it reads the state and changes nothing.
+import { isHunted } from './fpv.js';
 import { GUARDS } from './guard-posts.js';
 import { AIR, WORLD } from './config.js';
 import { nearestBase } from './flight.js';
@@ -136,6 +137,7 @@ function raidLine(state) {
 /** What goes on now, or with nothing going on where there is something to do: what Control suggests (front-advice.js), or the nearest launch site. */
 export function nowLine(state, advice = null) {
   const { front, heli } = state, hunters = gunshipsNear(state);
+  if (isHunted(state)) return 'Small drones are hunting here: lift off!';
   if (hunters && hunters.km < 14) return `${hunters.n === 1 ? 'A Ka-52 gunship' : 'Two Ka-52 gunships'}, ${hunters.km} km from you`;
   let near = -1, least = Infinity, standing = -1, leastStanding = Infinity;
   for (let i = 0; i < LAUNCH_SITES.length; i++) {

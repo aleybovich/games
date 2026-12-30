@@ -116,7 +116,7 @@ export function killEntity(state, ent, by) {
   ent.burning = true;
   ent.deadT = 0;
   ent.ai.mode = 'wreck';
-  if (state.front && ent.cls === 'air' && !spec.gunship && by !== 'wall' && !ent.ai.lost && !ent.goalAsset.startsWith('guard:') && ent.kind !== 'orlan') state.front.day.stopped += 1;          // (the day's count: front-day.js)
+  if (state.front && ent.cls === 'air' && !spec.gunship && by !== 'wall' && !ent.ai.lost && !ent.goalAsset.startsWith('guard:') && ent.kind !== 'orlan' && !spec.fpv) state.front.day.stopped += 1;          // (the day's count: front-day.js)
   // (one that flew into a wall by itself is nobody's kill: no mark, no score, no word of one. air-ai.js says
   // what it flew into with its own event)
   if (by === 'wing') {

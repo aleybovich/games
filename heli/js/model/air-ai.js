@@ -1,5 +1,6 @@
 // Enemy aircraft: strike drones and cruise missiles flying their routes and diving on what they came for, the
 // armed Geran's rear-facing missile, Lancets hunting a base, the Orlan that calls a missile strike, and the Ka-52. Pure.
+import { burst, stepFpv } from './fpv.js';
 import { AIR, DRONE, DRONE_FLIGHT, KA52, BASE, DEFENCE, SOLID, WORLD } from './config.js';
 import { clamp, angleDelta, approach } from './rng.js';
 import { hurtHeli, launchAtHeli, enemyGun, headingOf } from './weapons.js';
@@ -407,6 +408,7 @@ export function stepAir(state, map, dt) {
     const fromX = ent.x, fromY = ent.y, fromZ = ent.z;
     if (spec.gunship) stepGunship(state, map, ent, spec, dt);
     else if (spec.spotter) stepSpotter(state, map, ent, spec, dt);
+    else if (spec.fpv) stepFpv(state, map, ent, dt);
     else stepStrikeDrone(state, map, ent, spec, dt);
     if (ent.alive) meetWall(state, map, ent, spec, fromX, fromY, fromZ);
   }
@@ -424,6 +426,7 @@ function meetWall(state, map, ent, spec, fromX, fromY, fromZ) {
   ent.y = fromY + (ent.y - fromY) * hit.t;
   ent.z = fromZ + (ent.z - fromZ) * hit.t;
   state.events.push({ type: 'airdown', id: ent.id, kind: ent.kind, what: solid.what, x: ent.x, y: ent.y, z: ent.z });
+  if (spec.fpv) { burst(state, ent); return; }
   if (spec.gunship || spec.spotter) {
     wreck(state, solid);
     killEntity(state, ent, 'wall');

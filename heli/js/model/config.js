@@ -60,7 +60,7 @@ export const AAM = {                 // R-60M heat seeker
   TURN_G: 30,
   PROX_FUZE_M: 9, DAMAGE: 80,
   // how far the seeker sees each kind of heat (m): a piston Geran is a faint target, a jet a bright one
-  LOCK_RANGE_M: { piston: 2600, jet: 7000, heli: 6000, missile: 4500 },
+  LOCK_RANGE_M: { battery: 500, piston: 2600, jet: 7000, heli: 6000, missile: 4500 },
   COOLDOWN_S: 1.0,
 };
 export const ATGM = {                // 9M114 Shturm, radio command: the target must stay in front until it hits
@@ -90,6 +90,8 @@ export const AIR = {
   gerbera: { name: 'Gerbera', speedMs: 44, diveMs: 50, altM: [150, 1800], hp: 8, heat: 'piston', warheadKg: 0, spanM: 2.5, lengthM: 2.0, score: 40, decoy: true },
   geran3: { name: 'Geran-4', speedMs: 125, diveMs: 150, altM: [1800, 3800], hp: 28, heat: 'jet', warheadKg: 50, spanM: 2.5, lengthM: 3.5, score: 260 },
   orlan: { name: 'Orlan-10', speedMs: 30, diveMs: 30, altM: [1400, 2400], hp: 10, heat: 'piston', warheadKg: 0, spanM: 3.1, lengthM: 2.0, score: 200, spotter: true },
+  // (the small ones of the front, on a glass fibre: fpv.js)
+  fpv: { name: 'FPV drone', speedMs: 33, diveMs: 33, altM: [60, 60], hp: 2, heat: 'battery', warheadKg: 0, spanM: 0.5, lengthM: 0.75, score: 100, fpv: true },
   lancet: { name: 'Lancet', speedMs: 30, diveMs: 83, altM: [200, 600], hp: 6, heat: 'piston', warheadKg: 4, spanM: 1.0, lengthM: 1.65, score: 150 },
   kh101: { name: 'Kh-101', speedMs: 195, diveMs: 220, altM: [40, 80], hp: 30, heat: 'jet', warheadKg: 400, spanM: 3.0, lengthM: 7.45, score: 600 },
   ka52: { name: 'Ka-52', speedMs: 70, diveMs: 80, altM: [40, 250], hp: 110, heat: 'heli', warheadKg: 0, spanM: 14.5, lengthM: 14, score: 800, gunship: true },
@@ -472,7 +474,7 @@ export const SOLID = {
 export const GUARD = {
   LOOK_S: 0.5, AIM_S: 1.6, EYE_M: 4.5, AXLE_M: 2.4, FAST_MS: 100,
   SEEN_M: 9000, ROUND_MS: 900, OFF_M: 26,      // tracers are sent out for somebody this near; how far off a burst goes, for each kilometre
-  SMALL: { lancet: 0.35, orlan: 0.6 },          // small ones are harder to hit with a gun
+  SMALL: { fpv: 0.25, lancet: 0.35, orlan: 0.6 },          // small ones are harder to hit with a gun
   WORD_S: 75, WORD_M: 30000,
   jammer: { REACH_M: 15000, MAG: 1, STORE: 0, SHOT: 1, LOAD_N: 1, LOAD_S: 1, SUPPLY_H: 1 },          // (jam.js: it needs no ammunition)
   truck: { REACH_M: 1800, MAG: 200, STORE: 800, SHOT: 24, BURST_S: 1.3, REST_S: 1.6, EVERY_S: 0.14, HIT: 0.07, LOAD_N: 200, LOAD_S: 30, SUPPLY_H: 3 },
@@ -498,6 +500,14 @@ export const JAM = {
   DRIFT: [0.05, 0.15], DRIFT_LEAST_M: 300, DRIFT_MOST_M: 5000,
 };
 /** The enemy's hunt for our air defence (model/guard-hunt.js). Hours are the clock's. LANCET, MISSILE: of those that get there, how many destroy the post, and how many damage it. Estimates. */
+/**
+ * The small drones of the front (fpv.js): after what stands within REACH_M of the ground they hold. TIMES by the setting for
+ * threats: seconds on the ground until the warning (loading and fuel take less). COMES_S later it leaves, FROM_M away.
+ */
+export const FPV = {
+  REACH_M: 9000, LOOK_M: 500, TIMES: { off: null, easy: { WARN_S: 75 }, real: { WARN_S: 45 } }, COMES_S: 6, FROM_M: 800,
+  ALT_M: 45, UP_M: 40, SPOT_M: 300, SLOW_MS: 12, DIVE_M: 110, TURN_RAD_S: 1.6, CLIMB_MS: 9, NEAR_M: 3, BLAST_M: 9, DAMAGE: 45, LIFE_S: 90,
+};
 export const HUNT = {
   FIRST_H: 8, EVERY_H: [6, 14], WORTH: { battery: 4, gepard: 2, jammer: 2, team: 0.6, truck: 0.4 },
   LANCET_M: 40000,                 // so far from a launch site a Lancet reaches

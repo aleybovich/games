@@ -17,7 +17,7 @@
 //   { press: true }             the button (or key) the picture says to press
 //   { stick: true }             the stick under the thumb
 // A callout with `only: 'touch'` or `only: 'keys'` is for those players alone.
-import { AAM, AIR, ATGM, AUTOLAND, BASE, DRONE as DRONES, FLARE, FLARES, GUN, HELI, HUNT, JAM, LOAD, MISSILE, REWIND, ROCKET, SAM, SOLID, TANKER, WORLD } from '../model/config.js';
+import { AAM, AIR, ATGM, AUTOLAND, BASE, DRONE as DRONES, FLARE, FLARES, GUN, HELI, FPV, HUNT, JAM, LOAD, MISSILE, REWIND, ROCKET, SAM, SOLID, TANKER, WORLD } from '../model/config.js';
 import {
   gunKillSeconds, gunBurstSeconds, gunCoolSeconds, gunRangeForKill, weaveRangeM, rocketWindow, rocketSpan, blastReachM, radarDuckM,
 } from '../model/weapon-facts.js';
@@ -81,7 +81,7 @@ export function helpFacts() {
     truckWait: refuelWait(),
     landReach: metres(AUTOLAND.RANGE_M), rearm: nearest(BASE.REARM_S, 5) + ' seconds',
     newLauncher: playTime(WORLD.LAUNCHER_H), newDump: playTime(WORLD.DUMP_H), newHelicopter: playTime(WORLD.SPARE_H), repair: playTime(WORLD.REPAIR_H), slowRepair: playTime(WORLD.REPAIR_NO_BRIDGE_H),
-    baseShut: playTime(WORLD.SHUT_H), baseShutLong: playTime(WORLD.SHUT_H * WORLD.SHUT_NO_BRIDGE), newBattery: playTime(WORLD.BATTERY_H), newPost: playTime(HUNT.NEW_H), jamReach: `${JAM.REACH_M / 1000} km`,
+    baseShut: playTime(WORLD.SHUT_H), baseShutLong: playTime(WORLD.SHUT_H * WORLD.SHUT_NO_BRIDGE), newBattery: playTime(WORLD.BATTERY_H), newPost: playTime(HUNT.NEW_H), fpvHit: `${FPV.DAMAGE} percent`, jamReach: `${JAM.REACH_M / 1000} km`,
     spares: count(WORLD.SPARES), worldDay: count(Math.round(24 / WORLD.CLOCK)) + ' hours', supply: playTime(WORLD.SUPPLY_H),
     rewind: REWIND.SECONDS + ' seconds', rewindS: REWIND.SECONDS + ' s',
     crownCrash: nearest(SOLID.CROWN_CRASH_MS * 3.6, 5) + ' km/h',
@@ -428,6 +428,7 @@ function frontPage(touch) {
           ['A good order', 'First the radar, which has only small guards. Then the dump behind it, or its big air defence. Then the launch sites, which get nothing new.'],
           ['Going there', `On the map pick the site and [Fly there]. The autopilot gives you the controls before the front, and before the reach of air defence it knows of. From there stay low: down at the treetops the big radars do not see you. Not every guard is on the map: a small one shows only when it is seen.`],
           ['Bases', 'Three new ones stand along the Dnipro, minutes from the front: Chornobaivka, Tiahynka and Beryslav. Land on any base to rearm, refuel and repair. Between them and closer still are five rearm points: ammunition, missiles and fuel, but no repairs.'],
+          ['Quick stops', `Do not stay on the ground near the front, on a rearm point, at Tiahynka or Beryslav or in a field. Small drones on a glass fibre hunt there for what stands still, and no jammer stops them. Loading takes about {rearm}; a while later Control warns you, and then one comes. Up and away you are faster than it. A hit costs up to {fpvHit} of the hull. With [Threats] off there are none.`],
           ['Our air defence', 'You are not alone. Gun trucks and teams with small ramming drones wait on the ways the drones come in, a Gepard stands by each place they come for, and two missile batteries take what is fast. Each has only the ammunition a real one carries. It takes time to load, and more comes by lorry hours later, so in a big raid they run dry and drones get past. On the map they are small blue marks, grey while they have nothing to fire; closer up you see what each has left.'],
           ['Jets', 'Some raids are {jet} jet drones, two at a time and faster than you. Few of our posts can stop them: the missile batteries, sometimes a Gepard, now and then a ramming drone that meets one head-on. When Control sees jets, one of our F-16s may come for them; it is on the map as a blue arrowhead. You cannot catch one from behind. Get in front of it, high up, and use a missile. With [Drones at the front] set to few there are hardly any.'],
           ['Jamming', 'Stations with a mast, at Kherson, Mykolaiv, Odesa and Ochakiv, take the satellites or the radio from drones within {jamReach}: small blue circles on the map. A jammed drone loses its way and comes down beside its target. Decoys often go astray, a Geran now and then, and spotters and Lancets when their radio link breaks. Jamming does nothing to jets and cruise missiles.'],

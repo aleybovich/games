@@ -45,7 +45,7 @@ export function mendGuard(saved, hours = 0) {
   return guard;
 }
 
-const isRaider = ent => ent.alive && ent.cls === 'air' && !AIR[ent.kind].gunship;
+const isRaider = ent => ent.alive && ent.cls === 'air' && !AIR[ent.kind].gunship && !AIR[ent.kind].fpv;
 const byId = (state, id) => { for (const ent of state.ents) if (ent.id === id) return ent; return null; };
 const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const SLOW_LAST_M = 1e6;
