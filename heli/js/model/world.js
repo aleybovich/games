@@ -7,7 +7,7 @@
 import { TILE_M } from './pattern.js';
 import { createGround } from './ground.js';
 import { KIND } from './town.js';
-import { createOsmTown } from './osm-town.js';
+import { createOsmTown, burntAtStart } from './osm-town.js';
 import { hullSolids } from './town-hull.js';
 import { createPlants, makeBatch, TREE_REACH, TREE_TOP, TREE_CROWN_FOOT, TREE_STEM, TREE_SUNK_M } from './plants.js';
 import { layoutBase, layoutAsset, layoutRuins, layoutCrossings } from './sites.js';
@@ -125,6 +125,7 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
     const from = scratch.length = 0;
     hullSolids(rec, i, scratch, chunkRuins && ruined.has(key), null);
     const own = { lot: key, x: rec.x_[i], y: rec.y[i], z: rec.z_[i], kind: rec.kind[i] };
+    if (burntAtStart(rec, i)) own.burnt = true;
     for (let k = from; k < scratch.length; k++) { scratch[k].own = own; scratch[k].piece = piece; file(built, scratch[k]); }
   }
   const scratch = [];

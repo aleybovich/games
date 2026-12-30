@@ -1,6 +1,6 @@
 // The kinds of building the towns are built of: how much ground each takes, how many storeys it has and how high,
 // and what of it shows on the skyline. Which of them stands on which real outline is osm-town.js's. Pure.
-import { HOUSE_BACK_M, farOf, groundOf } from './buildings.js';
+import { HOUSE_BACK_M, farOf, groundOf, shapeOf } from './buildings.js';
 
 export const KIND = {
   gable: 0, hip: 1, wing: 2, cottage: 3, oldRow: 4, oldCorner: 5, khrush: 6, slab: 7, tower: 8, school: 9,
@@ -9,7 +9,6 @@ export const KIND = {
   newbuild: 24,           // a new block of flats
   derzhprom: 25, kharkivCathedral: 26, kharkivOpera: 27, kharkivStation: 28, kharkivTower: 29,
 };
-export const KIND_COUNT = 30;
 
 const LOT_HALF_W = 11.5, LOT_HALF_D = 22;     // a house's lot: 23 m of street, 44 m deep, the house behind its fence (buildings.js HOUSE_BACK_M)
 export { HOUSE_BACK_M };
@@ -57,6 +56,16 @@ export const SPEC = [
   { name: 'kharkivStation', halfX: 90.65, halfZ: 26.6, storeys: 2, storeyM: 5.5, tall: true },
   { name: 'kharkivTower', halfX: 9.51, halfZ: 10.8, storeys: 1, storeyM: 3, tall: true },
 ];
+// Append only the models the region loads, keeping the other pages' shape numbers.
+if (shapeOf('ruinedFlats', 0) !== undefined) {
+  KIND.ruinedFlats = SPEC.length;
+  SPEC.push({ name: 'ruinedFlats', halfX: 33.25, halfZ: 13, storeys: 5, storeyM: 3, far: [[0, 0, 33, 6.25, 15.9, false]] });
+}
+if (shapeOf('mineHeadframe', 0) !== undefined) {
+  KIND.mineHeadframe = SPEC.length;
+  SPEC.push({ name: 'mineHeadframe', halfX: 45, halfZ: 55.5, storeys: 1, storeyM: 58, tall: true });
+}
+export const KIND_COUNT = SPEC.length;
 /** Gives an entry a value that is worked out the first time it is read. */
 function later(entry, name, make) {
   Object.defineProperty(entry, name, {

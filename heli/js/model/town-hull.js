@@ -8,7 +8,7 @@ import { KIND, SPEC, storeysOf } from './town.js';
 import { boxSolid, roundSolid } from './solids.js';
 import { standOf, ownNumber } from './buildings.js';
 import { HULL_TOLERANCE_M, NOT_SOLID_BELOW_M, FOOT_M as FOOT } from './parts-hull.js';
-import { BODY, LOOK } from './osm-town.js';
+import { BODY, LOOK, burntAtStart } from './osm-town.js';
 
 export { HULL_TOLERANCE_M, NOT_SOLID_BELOW_M };
 export const RUIN_SHARE = 0.5;        // a burnt-out building stands to this share of its height
@@ -22,6 +22,8 @@ NAME[KIND.khrush] = 'a five-storey block'; NAME[KIND.slab] = 'a nine-storey bloc
 NAME[KIND.derzhprom] = 'Derzhprom';
 NAME[KIND.kharkivCathedral] = 'Annunciation cathedral'; NAME[KIND.kharkivOpera] = 'Kharkiv opera';
 NAME[KIND.kharkivStation] = 'Kharkiv station'; NAME[KIND.kharkivTower] = 'Kharkiv television tower';
+if (KIND.ruinedFlats !== undefined) NAME[KIND.ruinedFlats] = 'a ruined block of flats';
+if (KIND.mineHeadframe !== undefined) NAME[KIND.mineHeadframe] = 'a coal mine';
 NAME[KIND.newbuild] = 'a new block of flats';
 NAME[KIND.school] = 'a school'; NAME[KIND.shop] = 'a shop'; NAME[KIND.market] = 'a market'; NAME[KIND.garages] = 'a row of garages';
 NAME[KIND.church] = 'a church'; NAME[KIND.culture] = 'a house of culture'; NAME[KIND.works] = 'a factory'; NAME[KIND.warehouse] = 'a warehouse';
@@ -70,7 +72,7 @@ function nameOf(kind, floors) {
 export function hullSolids(rec, i, out, ruined = false, own = null) {
   const kind = rec.kind[i], yaw = rec.yaw[i];
   const cos = Math.cos(yaw), sin = Math.sin(yaw);
-  const tall = ruined ? RUIN_SHARE : 1;
+  const tall = ruined || (burntAtStart(rec, i) && kind !== KIND.ruinedFlats) ? RUIN_SHARE : 1;
   const x = rec.x_[i], z = rec.z_[i];
   if (kind === BODY) return bodySolids(rec, i, out, tall, own);
   const stand = standOfBuilding(rec, i), parts = stand.hull;

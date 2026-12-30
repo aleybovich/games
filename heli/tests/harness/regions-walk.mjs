@@ -86,6 +86,17 @@ try {
   assert.doesNotMatch(third.words, /Odesa|Kherson|Dnipro|coast/i);
   await open('test=1');
   assert.match(await page.locator('#title .eyebrow').innerText(), /Kharkiv/i);
+
+  // the Donbas, from there
+  asked = [];
+  await page.locator('#tFronts .seg', { hasText: 'Donbas' }).tap();
+  await page.waitForFunction(() => /Kramatorsk/i.test(document.querySelector('#title .eyebrow').textContent) && document.documentElement.dataset.ready === '1', null, { timeout: SHOT_TIMEOUT_MS });
+  assert.ok(asked.some(url => url.includes('/data/donbas/')));
+  await shot('donbas-title');
+  const fourth = await play('donbas', 90);
+  assert.equal(fourth.before.bases.length, 14);
+  assert.doesNotMatch(fourth.words, /Odesa|Kherson|Kharkiv|coast/i);
+  await open('test=1');
   await page.locator('#tFronts .seg', { hasText: 'south' }).tap();
   await page.waitForFunction(() => /Odesa/i.test(document.querySelector('#title .eyebrow').textContent) && document.documentElement.dataset.ready === '1', null, { timeout: SHOT_TIMEOUT_MS });
   assert.match(await says(), /Continue/i);

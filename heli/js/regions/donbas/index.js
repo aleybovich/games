@@ -6,7 +6,7 @@ import { SUPPLY_ROADS } from './supply-roads.js';
 
 // The landmarks that js/model/town.js has a building for. An unknown kind stops the game when the towns are laid out: put
 // 'dam', 'menorah', 'towers' and 'square' here once it knows them.
-const DRAWN = ['cathedral', 'theatre', 'station', 'mast'];
+const DRAWN = ['cathedral', 'theatre', 'station', 'mast', 'mineHeadframe'];
 
 /** The middle of the arc a dam is built on, `aheadM` in front of it. */
 function arcMiddle(id, aheadM) {
@@ -21,6 +21,7 @@ export const donbas = {
   homeSide: 'west',            // our jets come from there: the whole west edge of the box is ours
   words,
   places: { ...places, LANDMARKS: places.LANDMARKS.filter(place => DRAWN.includes(place.kind)), ENEMY_SITES: [] },      // (the single missions' sites: the south alone has those)
+  ruinedTowns: places.RUINED_TOWNS,
   guards: GUARDS,
   supplyRoads: SUPPLY_ROADS,
   box: { lon0: 34.9, lon1: 38.2, lat0: 47.55, lat1: 49.05 },

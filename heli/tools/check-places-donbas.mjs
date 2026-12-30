@@ -68,7 +68,7 @@ export function loadLand() {
   // every piece of street, main road and railway, by squares of 500 m
   const S = 500, squares = new Map(), lines = JSON.parse(readFileSync(at('lines.json'), 'utf8'));
   const file2 = (a, b, main) => {
-    for (let i = Math.floor(Math.min(a.x, b.x) / S - 0.2); i <= Math.max(a.x, b.x) / S + 0.2; i++) for (let j = Math.floor(Math.min(a.z, b.z) / S - 0.2); j <= Math.max(a.z, b.z) / S + 0.2; j++) {
+    for (let i = Math.floor(Math.min(a.x, b.x) / S - 0.8); i <= Math.max(a.x, b.x) / S + 0.8; i++) for (let j = Math.floor(Math.min(a.z, b.z) / S - 0.8); j <= Math.max(a.z, b.z) / S + 0.8; j++) {
       const key = i * 4096 + j; if (!squares.has(key)) squares.set(key, []); squares.get(key).push([a.x, a.z, b.x, b.z, main]);
     }
   };
@@ -77,7 +77,7 @@ export function loadLand() {
     let last = null;
     for (let k = 0, m = towns.cornersOf(slot); k < m; k++) { const c = towns.corner(slot, k, {}); if (c.cls === 0 && last) file2(last, c, 0); last = c; }
   }
-  /** Metres to the middle line of the nearest [street, main road or railway]; Infinity when none is within 90 m or so. */
+  /** Metres to the middle line of the nearest [street, main road or railway]; Infinity when none is within 400 m. */
   function road(x, z) {
     const best = [Infinity, Infinity];
     for (const [ax, az, bx, bz, main] of squares.get(Math.floor(x / S) * 4096 + Math.floor(z / S)) || []) {
@@ -163,7 +163,7 @@ export async function check(land, say = () => {}) {
     if (![1, 2, 3].includes(t.size)) bad(t.name, 'size');
   }
   // (a dam and a square are no buildings)
-  for (const l of LANDMARKS) { const p = xz(l); if (!['dam', 'square'].includes(l.kind) && land.house(p.x, p.z, 90) > 90) bad(l.name, 'no building there'); }
+  for (const l of LANDMARKS) { const p = xz(l); if (!['dam', 'square', 'mineHeadframe'].includes(l.kind) && land.house(p.x, p.z, 90) > 90) bad(l.name, 'no building there'); }
 
   // what we defend
   for (const a of ASSETS) {
@@ -198,6 +198,27 @@ export async function check(land, say = () => {}) {
 
   // theirs: the middle of each place, and everything that stands there
   const theirs = [...LAUNCH_SITES, ...RADARS, ...DUMPS, ...BATTERIES];
+  const mines = LANDMARKS.filter(l => l.kind === 'mineHeadframe');
+  const heaps = JSON.parse(readFileSync(new URL('../data/donbas/heaps.json', import.meta.url)));
+  count('mines', mines, 6, 10);
+  let ours = 0;
+  for (const mine of mines) {
+    const p = xz(mine), { x, z } = p, ru = land.theirs(x, z);
+    if (!ru) ours++;
+    const why = land.ground(x, z, 100, ru ? 'ru' : 'ua');
+    if (why) bad(mine.name, why);
+    if (!(mine.headingDeg >= 0 && mine.headingDeg < 360)) bad(mine.name, 'heading');
+    const nearest = TOWNS.slice().sort((a, b) => km(p, xz(a)) - km(p, xz(b)))[0];
+    if (mine.name !== 'Mine ' + nearest.name) bad(mine.name, 'nearest town is ' + nearest.name);
+    if (!heaps.some(h => h.h >= 50 && km(p, xz(h)) * 1000 <= h.r + 900)) bad(mine.name, 'no large heap nearby');
+    if (Math.min(...land.road(x, z), land.house(x, z, RULE.APART_M)) < RULE.APART_M) bad(mine.name, 'near a road, railway or house');
+    for (const q of [...BASES.map(xz), ...GUARDS, ...theirs.map(xz)]) if (km(p, q) * 1000 < RULE.APART_M) bad(mine.name, 'near a post');
+    for (const s of theirs) for (const [kind, dx, dz] of [...s.units, ...(s.built || [])]) {
+      if (Math.hypot(x - xz(s).x - dx, z - xz(s).z - dz) < RULE.APART_M) bad(mine.name, 'near ' + kind);
+    }
+  }
+  if (ours < 3 || ours * 2 >= mines.length) bad('mines', ours + ' on our side');
+
   for (const s of theirs) {
     const p = xz(s), d = land.line(p.x, p.z) / 1000, why = land.ground(p.x, p.z, RULE.LEVEL_M, 'ru');
     if (why) bad(s.id, why);
@@ -248,7 +269,7 @@ export async function check(land, say = () => {}) {
     const nearest = ASSETS.map(a => [km(g, xz(a)), a.id]).sort((a, b) => a[0] - b[0])[0];
     say(g.id.padEnd(22), d.toFixed(1), 'km from the line;', nearest[0].toFixed(1), 'km from', nearest[1]);
   }
-  return { faults, counted: theirs.reduce((n, s) => n + 1 + s.units.length + (s.built || []).length, 0) + BASES.length + GUARDS.length };
+  return { faults, counted: theirs.reduce((n, s) => n + 1 + s.units.length + (s.built || []).length, 0) + BASES.length + GUARDS.length + mines.length };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

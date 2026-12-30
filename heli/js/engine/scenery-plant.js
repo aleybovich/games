@@ -12,11 +12,11 @@ import { KIND_COUNT } from '../model/town.js';
 import { RUIN_SHARE, standOfBuilding } from '../model/town-hull.js';
 import { ownNumber, washOf, farColourOf, WASHES, KITS } from '../model/buildings.js';
 import { makeBatch as makePlantBatch, TREE, TREE_REACH, TREE_TOP, TREE_HALF_WIDTH, CLUMP_APART, CLUMP_CLOSED } from '../model/plants.js';
-import { BODY, LOOK } from '../model/osm-town.js';
+import { BODY, LOOK, burntAtStart } from '../model/osm-town.js';
 import { bodyColour, bodyCode, profileOf } from './scenery-bodies.js';
 import { createWorld, lotKey } from '../model/world.js';
 import { buildingColor, farPartColor, farGridOf, PLAIN_SIZE, PLAIN_STOREY_M } from './scenery-town.js';
-import { SINK_STEP, SEED_STEP, GRID_STEP, FAR_FOOT_M, STOREY_STEP, BAY_STEP, BAYS_STEP, farGrid } from './scenery-facade.js';
+import { SEEDS, SINK_STEP, SEED_STEP, GRID_STEP, FAR_FOOT_M, STOREY_STEP, BAY_STEP, BAYS_STEP, farGrid } from './scenery-facade.js';
 import { PLAIN_TREE, PLAIN_TREE_REACH, PLAIN_TREE_TOP, TREE_HALF_WIDTH as PLAIN_HALF_WIDTH } from './scenery-geo.js';
 
 /**
@@ -40,6 +40,7 @@ const FAR_INSET_MOST = 0.2;           // but a slender one gives up no more than
 const FENCE_M = 1.35, FENCE_OFF_LANE_M = 1.1;
 const FENCE = [[0.22, 0.44, 0.28], [0.20, 0.38, 0.56], [0.55, 0.45, 0.31], [0.62, 0.60, 0.55], [0.38, 0.29, 0.20], [0.52, 0.24, 0.16]];      // linear: green, blue, bare boards, grey, dark boards, brick
 const SOOT = 0.16;                    // a burnt-out building's walls keep this share of their colour
+const SMOKED = 0.5;                   // and a block of flats that stands in ruins this much
 // the plain shape that stands in for each kind of tree when Plants is set to Plain (model/trees.js: TREE's order)
 const PLAIN_OF = [];
 PLAIN_OF[TREE.oak] = PLAIN_TREE.oak; PLAIN_OF[TREE.birch] = PLAIN_TREE.acacia; PLAIN_OF[TREE.spruce] = PLAIN_TREE.pine;
@@ -91,13 +92,21 @@ export function createPlanter(map) {
     const washes = washOf(own, 0) + WASHES * washOf(own, 1) + WASHES * WASHES * washOf(own, 2) + BAYS_STEP * stand.bays;
     for (let k = 0; k < stand.n; k++) {
       put(filling, MODEL_FROM + stand.shape[k], rec.x_[i], rec.y[i], rec.z_[i], burnt ? RUIN_SHARE : 1, stand.sx, rec.yaw[i],
-        (burnt ? SOOT : 1) + STOREY_STEP * stand.floor[k], SEED_STEP * own + SEED_STEP / 2, washes + BAY_STEP * stand.bay[k], stand.sz, stand.ox[k], stand.oy[k]);
+        toneOf(rec, i, burnt) + STOREY_STEP * stand.floor[k], SEED_STEP * own + SEED_STEP / 2, washes + BAY_STEP * stand.bay[k], stand.sz, stand.ox[k], stand.oy[k]);
     }
+  }
+  function burntOut(rec, i) {
+    return burntAtStart(rec, i) ? rec.kind[i] !== KIND.ruinedFlats : ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]));
+  }
+  const toneOf = (rec, i, burnt) => (burnt ? SOOT : rec.kind[i] === KIND.ruinedFlats ? SMOKED : 1);
+  // A number above the usual range gives the plain walls no windows.
+  function wallSeed(rec, i) {
+    return burntAtStart(rec, i) ? SEEDS : seedAt(rec.x_[i], rec.z_[i]);
   }
   function addBuilding(rec, i) {
     const kind = rec.kind[i];
     if (kind === BODY) return;
-    const burnt = ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]));
+    const burnt = burntOut(rec, i);
     if (detailed) { addModel(rec, i, burnt); return; }
     if (bodyInPlain(kind)) return;
     // the plain shape of its kind: for fewer storeys the same shape stood lower, and the shader told by how many
@@ -107,9 +116,9 @@ export function createPlanter(map) {
     const sunk = rec.sink[i] + (plain ? plain.sunk : 0), storeyM = plain ? plain.storeyM : PLAIN_STOREY_M[kind] || SPEC[kind].storeyM;
     const long = plain ? SPEC[kind].halfX * rec.long[i] / plain.halfX : rec.long[i];
     buildingColor(kind, rec.roll[i], colour);
-    const tone = burnt ? SOOT : 1;
+    const tone = toneOf(rec, i, burnt);
     put(filling, kind, rec.x_[i], rec.y[i] - sunk * storeyM * (burnt ? RUIN_SHARE : 1), rec.z_[i], burnt ? RUIN_SHARE : 1, long, rec.yaw[i],
-      colour[0] * tone + SINK_STEP * sunk, colour[1] * tone + SEED_STEP * seedAt(rec.x_[i], rec.z_[i]), colour[2] * tone, rec.deep[i]);
+      colour[0] * tone + SINK_STEP * sunk, colour[1] * tone + SEED_STEP * wallSeed(rec, i), colour[2] * tone, rec.deep[i]);
   }
   /** With Buildings: Plain the houses and the old rows are plain bodies from the eye out: their plain shapes carry a whole lot, or a whole block's end. */
   const bodyInPlain = kind => SPEC[kind].lot === true || kind === KIND.oldRow || kind === KIND.oldCorner;
@@ -139,8 +148,8 @@ export function createPlanter(map) {
    * model stands there before). A burnt-out one is as low and as black as its model would be.
    */
   function putBody(rec, i, waits, asModel, insetM) {
-    const own = seedAt(rec.x_[i], rec.z_[i]), burnt = ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]));
-    const roof = bodyColour(rec, i, own, asModel, colour), tone = burnt ? SOOT : 1, share = burnt ? RUIN_SHARE : 1;
+    const own = wallSeed(rec, i), burnt = burntOut(rec, i);
+    const roof = bodyColour(rec, i, own, asModel, colour), tone = toneOf(rec, i, burnt), share = burnt ? RUIN_SHARE : 1;
     let eave = rec.eave[i], rise = rec.rise[i];
     if (asModel && rec.kind[i] !== BODY) { profileOf(rec, i, profile); eave = profile.eave; rise = profile.rise; }
     // the ridge runs along the longer side, which is the shape's own length: turned a quarter if that is the depth
@@ -190,14 +199,15 @@ export function createPlanter(map) {
     }
     {
       // the building's own number, and for a block of flats its own windows: the box shows what the building shows
-      seed = seedAt(rec.x_[i], rec.z_[i]);
+      seed = wallSeed(rec, i);
       if (detailed) lightOf(farColourOf(SPEC[kind].name, part, seed, shown));
       else if (part === 0 || kind === KIND.elevator || kind === KIND.tower || kind === KIND.mast || kind === KIND.kharkivTower || kind === KIND.derzhprom) buildingColor(kind, rec.roll[i], colour);
       else farPartColor(kind, colour);
       y = rec.y[i];
       // a burnt-out building is on the skyline what it is close by: as low as the simulation has left it, black,
       // and no window lit
-      if (ruined.size > 0 && ruined.has(lotKey(rec.x_[i], rec.z_[i]))) { tone = SOOT; share = RUIN_SHARE; }
+      tone = toneOf(rec, i, burntOut(rec, i));
+      if (tone === SOOT) share = RUIN_SHARE;
       else if (part === 0) grid = detailed ? modelGrid(rec, i) : farGridOf(kind);
     }
     put(filling, 0, x, y - FAR_FOOT_M, z, (top - FAR_INSET_M) * share + FAR_FOOT_M, inset(halfX), yaw,

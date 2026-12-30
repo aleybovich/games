@@ -45,6 +45,10 @@ const SALT = 900;
 /** The old middles of the towns, where houses stand wall to wall along the street: [lat, lon, radius in metres]. */
 const OLD_TOWNS = (current().oldTowns || []).map(([lat, lon, r]) => ({ ...place(lat, lon), r }));
 
+const RUINED_TOWNS = (current().ruinedTowns || []).map(t => ({ ...place(...t.at), r: t.radiusM, share: t.share }));
+
+export const burntAtStart = RUINED_TOWNS.length ? (rec, i) => !!rec.burnt?.[i] : () => false;
+
 function makeRecord(most) {
   const f32 = () => new Float32Array(most);
   return {
@@ -404,9 +408,26 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
     stand(one, false);
     for (let i = first; i < rec.n; i++) rec.ruled[i] = 1;
   }
+  // The broken block keeps its standing floors. Other burnt houses stand half as high.
+  function ruin(col, row) {
+    for (const t of RUINED_TOWNS) {
+      if (Math.hypot((col + 0.5) * tileM - t.x, (row + 0.5) * tileM - t.z) > t.r + tileM) continue;
+      if (!rec.burnt) rec.burnt = new Uint8Array(rec.n);
+      for (let i = 0; i < rec.n; i++) {
+        const x = rec.x_[i], z = rec.z_[i], d = Math.hypot(x - t.x, z - t.z);
+        if (d >= t.r || cellHash(Math.round(x), Math.round(z), SALT + 2) >= t.share * Math.min(1, 5 * (1 - d / t.r))) continue;
+        rec.burnt[i] = 1;
+        const w = rec.w[i], depth = rec.d[i];
+        if (rec.kind[i] === KIND.khrush && rec.floors[i] === 5 && w >= 45 && w <= 90 && depth >= 9 && depth <= 18) {
+          model(i, KIND.ruinedFlats, w / 66, Math.min(KIT[KIND.khrush].most, depth / 13), 0);
+        }
+      }
+    }
+  }
   const taken = new Set();
   function fill(col, row) {
     rec.n = 0; rec.filed = 0; rec.col = col; rec.row = row;
+    if (RUINED_TOWNS.length) rec.burnt = null;
     rec.head.fill(-1);
     here = sites.get(tileKey(col, row)) || NONE;
     for (let k = 0; k < here.length; k++) {
@@ -436,6 +457,7 @@ export function createOsmTown({ map, data, streets, land, landmarks = [] }) {
       if (i < rec.n) for (const name of COLUMNS) rec[name][i] = rec[name][rec.n];
       i--;
     }
+    if (RUINED_TOWNS.length) ruin(col, row);
     for (let i = 0; i < rec.n; i++) file(i);
   }
   /** The record of tile (col, row), kept until KEPT others have been asked for. */

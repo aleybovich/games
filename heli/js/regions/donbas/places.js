@@ -1,5 +1,5 @@
 // The places of the Donbas region: towns, landmarks, what the drones come for, the bases, and the enemy's. Pure data.
-// at: [latitude, longitude]. Towns, landmarks, power stations, works, rail yards, bridges and the three airfields are real, from
+// at: [latitude, longitude]. Towns, landmarks except the mines, power stations, works, rail yards, bridges and the three airfields are real, from
 // OpenStreetMap, good to a kilometre or two. Who holds a town follows data/donbas/aux.png (DeepStateMap, 30 December 2026).
 //
 // THIS IS A GAME, NOT A MAP OF THE WAR. Every military place in this file is made up: the forward bases and rearm points on
@@ -49,11 +49,41 @@ export const TOWNS = [
   { name: 'Siversk', size: 1, held: 'ru', at: [48.8676, 38.0902] },
 ];
 
+export const RUINED_TOWNS = [
+  { name: 'Bakhmut', at: [48.5915, 37.9961], radiusM: 3400, share: 0.95 },
+  { name: 'Avdiivka', at: [48.1386, 37.752], radiusM: 3000, share: 0.95 },
+  { name: 'Marinka', at: [47.943, 37.508], radiusM: 2200, share: 1.0 },
+  { name: 'Toretsk', at: [48.397, 37.8625], radiusM: 4100, share: 0.85 },
+  { name: 'Niu-York', at: [48.3292, 37.8468], radiusM: 2700, share: 0.8 },
+  { name: 'Chasiv Yar', at: [48.5931, 37.8387], radiusM: 2300, share: 0.9 },
+  { name: 'Soledar', at: [48.6902, 38.0795], radiusM: 3600, share: 0.85 },
+  { name: 'Krasnohorivka', at: [48.0074, 37.5051], radiusM: 2300, share: 0.75 },
+  { name: 'Vuhledar', at: [47.7802, 37.2505], radiusM: 1100, share: 0.9 },
+  { name: 'Kurakhove', at: [47.986, 37.2855], radiusM: 2800, share: 0.85 },
+  { name: 'Pokrovsk', at: [48.281, 37.177], radiusM: 4000, share: 0.8 },
+  { name: 'Myrnohrad', at: [48.301, 37.264], radiusM: 3000, share: 0.9 },
+  { name: 'Kostiantynivka', at: [48.5201, 37.7058], radiusM: 4900, share: 0.8 },
+  { name: 'Siversk', at: [48.8666, 38.0974], radiusM: 1800, share: 0.85 },
+  { name: 'Lyman', at: [48.988, 37.8068], radiusM: 3700, share: 0.8 },
+  { name: 'Orikhiv', at: [47.5695, 35.7849], radiusM: 2500, share: 0.8 },
+  { name: 'Huliaipole', at: [47.6637, 36.2565], radiusM: 3200, share: 0.8 },
+  { name: 'Ocheretyne', at: [48.2463, 37.6129], radiusM: 1000, share: 0.8 },
+];
+
 /**
  * What the land is known by from the air. kind names a building of js/model/town.js where that has one ('cathedral' for the
  * monastery on its chalk cliff). 'dam', 'menorah', 'towers' and 'square' it has not: index.js keeps those from the game until it does.
  */
 export const LANDMARKS = [
+  // Invented mines beside real spoil heaps.
+  { name: 'Mine Dobropillia', kind: 'mineHeadframe', at: [48.466351, 37.114765], headingDeg: 110 },
+  { name: 'Mine Sloviansk', kind: 'mineHeadframe', at: [48.916923, 37.696401], headingDeg: 35 },
+  { name: 'Mine Lyman', kind: 'mineHeadframe', at: [48.929861, 37.712661], headingDeg: 230 },
+  { name: 'Mine Horlivka', kind: 'mineHeadframe', at: [48.356902, 38.080057], headingDeg: 80 },
+  { name: 'Mine Makiivka', kind: 'mineHeadframe', at: [48.078671, 37.868347], headingDeg: 165 },
+  { name: 'Mine Volnovakha', kind: 'mineHeadframe', at: [47.684504, 37.869006], headingDeg: 290 },
+  { name: 'Mine Donetsk', kind: 'mineHeadframe', at: [47.986985, 37.732004], headingDeg: 15 },
+  { name: 'Mine Toretsk', kind: 'mineHeadframe', at: [48.364199, 37.933751], headingDeg: 130 },
   { name: 'Zaporizhzhia dam', kind: 'dam', at: [47.8690, 35.0868] },
   { name: 'Menorah Center', kind: 'menorah', at: [48.46396, 35.05356] },
   { name: 'Dnipro embankment towers', kind: 'towers', at: [48.46284, 35.06465] },

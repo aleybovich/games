@@ -8,6 +8,7 @@ import { SHADOW_CASTER_M } from '../model/shadow-fit.js';
 import { textures } from './textures.js';
 import { SHADOW_GLSL, shadowUniforms } from './shadow.js';
 import { CELL_RAND_GLSL, SEEDS, SEED_STEP, STOREY_STEP, BAY_STEP, BAYS_STEP, NEAR_DRAWN_IN_M, TOWN_VERTEX_HEAD, TOWN_VERTEX_TINT, TOWN_VERTEX_BODY, TOWN_FRAGMENT_HEAD, TOWN_FRAGMENT_BODY, TOWN_FRAGMENT_GILT } from './scenery-facade.js';
+import { current } from '../model/region.js';
 import { BODY_PLACE, BODY_NORMAL, BODY_VERTEX } from './scenery-bodies.js';
 import { GROUP, NARROW_METRES } from '../model/parts.js';
 import { WASHES, PAINTS } from '../model/buildings.js';
@@ -83,6 +84,7 @@ ${TOWN_VERTEX_BODY}
 #ifdef BODIES
 ${BODY_VERTEX}
 #endif
+${current().ruinedTowns ? '  if(seed>1.0)vUv=vec2(-1.0);' : ''}
 #endif
   vNormal=normalize((modelMatrix*vec4(n,0.0)).xyz);
   vWorld=world.xyz;

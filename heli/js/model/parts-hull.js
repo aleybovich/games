@@ -157,8 +157,8 @@ function dropInner(solids) {
 }
 
 /** Points all over a part's top side, about half a column apart, each [x, y, z]: what a column under it must reach. */
-function samples(part, visit) {
-  const step = CELL_M / 2;
+function samples(part, cellM, visit) {
+  const step = cellM / 2;
   if (part.shape === 'cyl') {
     const a = part.from, b = part.to, r = part.radius;
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / step));
@@ -188,11 +188,11 @@ function samples(part, visit) {
 }
 
 /** A field of columns: for each square of ground the highest thing over it, the lowest underside, and how far its things reach. */
-function makeField(skip = null) {
+function makeField(skip = null, cellM = CELL_M) {
   const cells = new Map();
   const key = (i, j) => (i + 4096) * 8192 + (j + 4096);
   function raise(x, y, z, under, grounded) {
-    const i = Math.floor(x / CELL_M), j = Math.floor(z / CELL_M), k = key(i, j);
+    const i = Math.floor(x / cellM), j = Math.floor(z / cellM), k = key(i, j);
     let cell = cells.get(k);
     if (!cell) {
       cell = { i, j, top: -Infinity, under: Infinity, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, gx0: Infinity, gx1: -Infinity, gz0: Infinity, gz1: -Infinity, done: false, box: null };
@@ -217,7 +217,7 @@ function makeField(skip = null) {
     for (const p of corners) under = Math.min(under, p[1]);
     // (a leaning bar has air under it where it is high: a mast's legs do not fill the space below them)
     const leaning = part.shape === 'cyl' && !upright(part);
-    samples(part, (x, y, z) => {
+    samples(part, cellM, (x, y, z) => {
       if (skip && skip(x, y, z)) return;
       raise(x, y, z, leaning ? y - 2 * part.radius : under, under <= 0.5 && (!leaning || y <= 0.5));
     });
@@ -266,7 +266,7 @@ export function skirtsOf(list, angled = false) {
  * Every corner of every part higher than NOT_SOLID_BELOW_M is inside one of them or within
  * HULL_TOLERANCE_M of one, and no solid's top stands further than that over what is drawn.
  */
-export function hullOfParts(list, angled = false) {
+export function hullOfParts(list, angled = false, { cellM = CELL_M, bandM = BAND_M } = {}) {
   const solids = [], rest = [];
   for (let at = 0; at < list.length; at++) {
     const part = list[at];
@@ -308,7 +308,7 @@ export function hullOfParts(list, angled = false) {
     for (let k = 0; k < main; k++) if (outside(solids[k], x, y, z) <= HELD_M) return true;
     return false;
   };
-  const field = makeField(held), standing = [];
+  const field = makeField(held, cellM), standing = [];
   for (const part of rest) {
     let out = false;
     for (const p of cornersOfPart(part)) {
@@ -327,7 +327,7 @@ export function hullOfParts(list, angled = false) {
     const foot = footOf(first);
     let low = first.top, high = first.top;
     const fits = cell => cell && !cell.done && cell.top > NOT_SOLID_BELOW_M && Math.abs(footOf(cell) - foot) < 0.5
-      && Math.max(high, cell.top) - Math.min(low, cell.top) <= BAND_M;
+      && Math.max(high, cell.top) - Math.min(low, cell.top) <= bandM;
     const take = cell => {
       low = Math.min(low, cell.top);
       high = Math.max(high, cell.top);
@@ -393,7 +393,7 @@ export function hullOfParts(list, angled = false) {
   for (const part of standing) {
     for (const p of cornersOfPart(part)) {
       if (p[1] <= NOT_SOLID_BELOW_M || heldByAny(p[0], p[1], p[2])) continue;
-      const cell = field.cells.get(field.key(Math.floor(p[0] / CELL_M), Math.floor(p[2] / CELL_M)));
+      const cell = field.cells.get(field.key(Math.floor(p[0] / cellM), Math.floor(p[2] / cellM)));
       if (cell && cell.box && !cell.box.kept) keep(cell.box);
     }
   }

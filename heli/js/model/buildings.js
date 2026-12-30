@@ -8,6 +8,7 @@
 // as the building (or, the point tower, one storey high and as wide as the building), and a building of any
 // length and any number of storeys is so many of those strips side by side (standOf). The strips are shapes like
 // the others, made the first time a building needs them. Pure.
+import { current } from './region.js';
 import { partsOf, boundsOf, cornersOfPart, cutParts, OPEN } from './parts.js';
 import { hullOfParts, farBoxesOfParts, skirtsOf, fuseSolids } from './parts-hull.js';
 import * as villageHomes from './buildings/village-homes.js';
@@ -33,6 +34,8 @@ import { build as kharkivCathedral } from './buildings/kharkiv-cathedral.js';
 import { build as kharkivOpera } from './buildings/kharkiv-opera.js';
 import { build as kharkivStation } from './buildings/kharkiv-station.js';
 import { build as kharkivTower } from './buildings/kharkiv-tower.js';
+import { build as mineHeadframe } from './buildings/mine-headframe.js';
+import { build as ruinedFlats } from './buildings/ruined-flats.js';
 import { build as tvTower } from './buildings/tv-tower.js';
 
 export const HOUSE_BACK_M = -13;      // a lot's house: its middle from the lot's, toward the street
@@ -184,6 +187,12 @@ const ONE_OF_EACH = {
 for (const kind of Object.keys(ONE_OF_EACH)) shape(`${kind}/0`, { kind, build: ONE_OF_EACH[kind] });
 shape('derzhprom/0', { kind: 'derzhprom', build: derzhprom, angled: true });
 shape('kharkivTower/0', { kind: 'kharkivTower', build: kharkivTower, options: { broken: true } });
+if (current().ruinedTowns) {
+  shape('ruinedFlats/0', { kind: 'ruinedFlats', build: ruinedFlats, lights: 0, columns: { bandM: 0.6 } });
+}
+if (current().places.LANDMARKS.some(mark => mark.kind === 'mineHeadframe')) {
+  shape('mineHeadframe/0', { kind: 'mineHeadframe', build: mineHeadframe, columns: { cellM: 1.21, bandM: 0.9 } });
+}
 
 /**
  * Which shape a building of a kind that is one shape is: its place in SHAPES. kind: its kind's name; own: its own
@@ -223,7 +232,7 @@ function facts(at) {
   const entry = SHAPES[at], list = partsOfShape(at);
   const b = boundsOf(list);
   known = {
-    solids: hullOfParts(list, entry.angled),      // in the list's own frame
+    solids: hullOfParts(list, entry.angled, entry.columns),      // in the list's own frame
     bounds: [-b[3] + entry.at[0], b[1], -b[5] + entry.at[1], -b[0] + entry.at[0], b[4], -b[2] + entry.at[1]],
     hull: null,
   };
@@ -444,6 +453,8 @@ function kindFacts(kind) {
     entry = SHAPES[shapeAt];
     list = partsOfShape(shapeAt);
     far = farBoxesOfParts(list);
+    // The open steelwork has no mass for the skyline to find.
+    if (kind === 'mineHeadframe') far.push([0, 0, 4, 4.5, boundsOfShape(shapeAt)[4]]);
     at = entry.at;
   }
   known = {

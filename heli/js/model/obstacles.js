@@ -153,6 +153,7 @@ export function wreck(state, solid, strikeAsset = null) {
   const own = solid ? solid.own : null;
   if (!own) return '';
   if (own.lot) {
+    if (own.burnt) return '';
     // (h: how high what is left of it stands, where its fire is seen)
     const h = Math.max(3, (solid.y1 - own.y) * RUIN_SHARE);
     if (addTo(state, 'ruins', { lot: own.lot, x: own.x, y: own.y, z: own.z, h, t: state.t }, 'lot', SOLID.RUINS_KEPT)) {

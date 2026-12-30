@@ -8,13 +8,15 @@
 import { makeShape, lin, scaled, PLAIN, TINTED } from './scenery-geo.js';
 import { STYLE, farGrid } from './scenery-facade.js';
 import { meshOf } from '../model/parts.js';
-import { boundsOfShape, partsOfShape, shapeOf } from '../model/buildings.js';
+import { farOf, boundsOfShape, partsOfShape, shapeOf } from '../model/buildings.js';
 import { LANDMARKS } from '../model/places.js';
 import { KIND, KIND_COUNT, SPEC } from '../model/town.js';
 
 const FOOT_M = -3;
 const LANDMARK_KINDS = [KIND.derzhprom, KIND.kharkivCathedral, KIND.kharkivOpera, KIND.kharkivStation, KIND.kharkivTower];
-const fixed = LANDMARKS.filter(mark => mark.headingDeg !== undefined);
+if (KIND.mineHeadframe !== undefined) LANDMARK_KINDS.push(KIND.mineHeadframe);
+// The mine fits the usual reach (58 m from the middle) and height.
+const fixed = LANDMARKS.filter(mark => mark.headingDeg !== undefined && mark.kind !== 'mineHeadframe');
 export const LANDMARK_REACH_M = Math.max(0, ...fixed.map(mark => {
   const spec = SPEC[KIND[mark.kind]];
   return Math.hypot(spec.halfX, spec.halfZ);
@@ -633,6 +635,11 @@ export function buildingGeometries(localOnly = false) {
     if (localOnly && unusedShapes.has(shapeOf(SPEC[kind].name, 0))) made.length = kind + 1;
     else made[kind] = landmark(kind);
   }
+  if (KIND.ruinedFlats !== undefined) {
+    const block = makeShape();
+    for (const [x, z, hx, hz, top] of farOf('ruinedFlats')) block.box(x - hx, FOOT_M, z - hz, x + hx, top, z + hz, WHITE, { info: TINTED });
+    made[KIND.ruinedFlats] = block.build();
+  }
   if (made.length !== KIND_COUNT) throw new Error('a kind of building has no shape');
   return made;
 }
@@ -670,6 +677,8 @@ COLOURS[KIND.garages] = BRICKS; COLOURS[KIND.church] = CHURCHES; COLOURS[KIND.wo
 COLOURS[KIND.cathedral] = CHURCHES; COLOURS[KIND.theatre] = PUBLIC; COLOURS[KIND.station] = PUBLIC; COLOURS[KIND.mast] = [lin(0.84, 0.52, 0.47)];
 COLOURS[KIND.derzhprom] = PUBLIC; COLOURS[KIND.kharkivCathedral] = CHURCHES; COLOURS[KIND.kharkivOpera] = PUBLIC;
 COLOURS[KIND.kharkivStation] = PUBLIC; COLOURS[KIND.kharkivTower] = COLOURS[KIND.mast];
+if (KIND.ruinedFlats !== undefined) COLOURS[KIND.ruinedFlats] = FIVE;
+if (KIND.mineHeadframe !== undefined) COLOURS[KIND.mineHeadframe] = WORKS;
 COLOURS[KIND.boiler] = [lin(0.66, 0.42, 0.33)]; COLOURS[KIND.elevator] = SILO; COLOURS[KIND.waterTower] = TANKS;
 
 /** The colour of one building: `roll` (0..1) picks it from its kind's, a little lighter or darker each time. */
