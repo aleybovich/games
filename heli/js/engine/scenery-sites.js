@@ -6,8 +6,11 @@
 import { THREE } from './three.js';
 import { makeShape, lin, PLAIN } from './scenery-geo.js';
 import { makeSceneryMaterial, makeLampMaterial, lampGeometry } from './scenery-shader.js';
+import { facesOf } from './actor.js';
+import * as BASE_KIT from '../model/actors/base-kit.js';
+import { KIT } from '../model/farps.js';
 import { RAIL_GAUGE_HALF_M } from '../model/roads.js';
-import { COOLING_PROFILE, PYLON_ARMS, GANTRY_POSTS, NET_POLES } from '../model/sites.js';
+import { COOLING_PROFILE, PYLON_ARMS, GANTRY_POSTS } from '../model/sites.js';
 
 const OLIVE = lin(0.36, 0.39, 0.26), OLIVE_DARK = lin(0.27, 0.30, 0.21), CANVAS = lin(0.47, 0.46, 0.33);
 const CONCRETE = lin(0.66, 0.65, 0.61), CONCRETE_DARK = lin(0.50, 0.49, 0.47), ASPHALT = lin(0.27, 0.27, 0.28);
@@ -18,16 +21,19 @@ const TYRE = lin(0.12, 0.12, 0.12), DARK = lin(0.07, 0.07, 0.08), GLASS = lin(0.
 const WHITE = lin(0.86, 0.86, 0.83), RED = lin(0.78, 0.16, 0.12), ORANGE = lin(0.90, 0.42, 0.10);
 const CRANE = [lin(0.82, 0.64, 0.18), lin(0.56, 0.62, 0.64), lin(0.74, 0.30, 0.18)];
 const WINDOWS = [3.2, 3.4];
-const LAMP_PAD = [1.2, 1.7, 3.2], LAMP_EDGE = [0.25, 0.55, 2.6], LAMP_RED = [3.4, 0.22, 0.12], LAMP_DIM = [0.9, 1.0, 1.3];
+const LAMP_PAD = [1.2, 1.7, 3.2], LAMP_EDGE = [0.25, 0.55, 2.6], LAMP_RED = [3.4, 0.22, 0.12], LAMP_FLOOD = [7, 5.2, 2.9];
 const APRON_STEP_M = 10;
 const APRON_LIFT_M = 0.07;            // the apron lies this far above the ground; polygon offset does the rest far away
+const BARE_LIFT_M = 0.02;             // (a base's bare ground: under the pad's plates)
 const SOOT = 0.30;                    // what is left of a destroyed landmark keeps this share of its colour
 const scale = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 
-let solidMaterial = null, lampMaterial = null;
+let solidMaterial = null, padMaterial = null, lampMaterial = null;
 function materials() {
   if (!solidMaterial) {
     solidMaterial = makeSceneryMaterial({ facade: true, litShare: 0.10, litPower: 0.5 });
+    padMaterial = makeSceneryMaterial({ facade: true, polygonOffset: 40 });
+    padMaterial.depthWrite = false;
     lampMaterial = makeLampMaterial();
   }
 }
@@ -120,31 +126,6 @@ function mast(shape, height, stays) {
   if (stays) for (const [x, z] of [[9, 0], [-4.5, 7.8], [-4.5, -7.8]]) shape.drum([x, 0, z], [0, height * 0.7, 0], 0.04, 0.04, 3, STEEL);
 }
 
-function tent(shape, halfWidth, halfLength, ridge) {
-  const wall = 1.4;
-  shape.box(-halfWidth, 0, -halfLength, halfWidth, wall, halfLength, CANVAS, { noTop: true });
-  shape.face([[-halfWidth, wall, halfLength], [-halfWidth, wall, -halfLength], [0, ridge, -halfLength], [0, ridge, halfLength]].reverse(), scale(CANVAS, 1.08));
-  shape.face([[halfWidth, wall, -halfLength], [halfWidth, wall, halfLength], [0, ridge, halfLength], [0, ridge, -halfLength]].reverse(), scale(CANVAS, 0.95));
-  shape.face([[-halfWidth, wall, halfLength], [halfWidth, wall, halfLength], [0, ridge, halfLength]], CANVAS);
-  shape.face([[halfWidth, wall, -halfLength], [-halfWidth, wall, -halfLength], [0, ridge, -halfLength]], CANVAS);
-}
-
-/** Camouflage netting thrown over poles: a low uneven canopy, mottled, seen from both sides. */
-function net(shape, radius, height) {
-  const tones = [OLIVE, OLIVE_DARK, lin(0.45, 0.42, 0.28), lin(0.30, 0.36, 0.20)];
-  const SIDES = 9;
-  const rim = [];
-  for (let i = 0; i < SIDES; i++) {
-    const t = i / SIDES * Math.PI * 2;
-    const r = radius * (0.85 + 0.3 * ((i * 5) % 4) / 3);
-    rim.push([Math.cos(t) * r, i % 2 ? 0.2 : height * 0.55, Math.sin(t) * r]);
-  }
-  for (let i = 0; i < SIDES; i++) {
-    const a = rim[i], b = rim[(i + 1) % SIDES];
-    shape.face([[0, height, 0], b, a], [tones[i % 4], tones[(i + 1) % 4], tones[(i + 2) % 4]], PLAIN, null, true);
-  }
-}
-
 function crates(shape, count) {
   for (let i = 0; i < count; i++) {
     const x = (i % 3) * 1.5 - 1.5, z = Math.floor(i / 3) * 1.1;
@@ -154,14 +135,15 @@ function crates(shape, count) {
 
 // ---- the apron: a slab laid over the ground as it is, the pad's paint drawn by the shader
 
-function apronMesh(site, point, halfWidth, halfLength, steel, ringM) {
+const TRODDEN = lin(0.66, 0.555, 0.385);         // earth that lorries and boots have worn bare
+function apronMesh(site, point, halfWidth, halfLength, bare, ringM) {
   const shape = makeShape();
-  const colour = steel ? lin(0.58, 0.57, 0.54) : CONCRETE;
+  const colour = bare ? TRODDEN : CONCRETE;
   const nx = Math.round(halfWidth * 2 / APRON_STEP_M), nz = Math.round(halfLength * 2 / APRON_STEP_M);
   for (let j = 0; j <= nz; j++) {
     for (let i = 0; i <= nx; i++) {
       const right = -halfWidth + i * halfWidth * 2 / nx, ahead = -halfLength + j * halfLength * 2 / nz;
-      const p = point(right, ahead, APRON_LIFT_M);
+      const p = point(right, ahead, bare ? BARE_LIFT_M : APRON_LIFT_M);
       shape.vertex(p[0], p[1], p[2], 0, 1, 0, colour, PLAIN, right, ahead);
     }
   }
@@ -172,13 +154,57 @@ function apronMesh(site, point, halfWidth, halfLength, steel, ringM) {
       shape.tri(b, d, c);
     }
   }
-  const material = makeSceneryMaterial({ apron: true, polygonOffset: 16, apronBox: [halfWidth, halfLength, steel ? 1 : 0, ringM] });
+  const material = makeSceneryMaterial({ apron: true, polygonOffset: 16, apronBox: [halfWidth, halfLength, bare ? 1 : 0, ringM] });
   const mesh = new THREE.Mesh(shape.build(), material);
   mesh.position.set(site.x, site.y, site.z);
   mesh.updateMatrix();
   mesh.matrixAutoUpdate = false;
   return mesh;
 }
+
+// ---- a forward base: the designer's kit (model/actors/base-kit.js), its parts faces of the site's one mesh
+
+const kitFaces = new Map();
+/** The faces of one of the kit's things, turned to look along -z as an item does: [{ points, colour, info }]. What moves of it (the windsock's sleeve) is engine/base-crew.js's. */
+function facesOfKit(name, detail) {
+  const key = name + detail;
+  if (kitFaces.has(key)) return kitFaces.get(key);
+  const faces = facesOf(BASE_KIT, { variant: KIT[name], detail }).filter(face => face.joint === 0).map(({ colour, tag, points }) => ({
+    points: points.map(([x, y, z]) => [-x, y, -z]), colour: lin((colour >> 16 & 255) / 255, (colour >> 8 & 255) / 255, (colour & 255) / 255), info: tag === 'light' ? [0, 0, KIT_GLOW] : PLAIN,
+  }));
+  kitFaces.set(key, faces);
+  return faces;
+}
+const KIT_GLOW = 0.35;                // a lamp's glass shows this much of its own colour without any light on it
+function drawKit(shape, name, detail) {
+  for (const { points, colour, info } of facesOfKit(name, detail)) {
+    for (let i = 2; i < points.length; i += 2) shape.face(i + 1 < points.length ? [points[0], points[i - 1], points[i], points[i + 1]] : [points[0], points[i - 1], points[i]], colour, info);
+  }
+}
+/**
+ * The pad: steel plates on the ground as it lies there, each cut where the ground may bend. Its layers are a hand's
+ * breadth thick in all, too little for the depth buffer from afar: they are painted one over the other in the order
+ * they were built in, and leave no mark in it.
+ */
+function padMesh(map, site, item, detail) {
+  const shape = makeShape(), cos = Math.cos(item.heading), sin = Math.sin(item.heading);
+  const corner = (x, y, z) => { const wx = item.x + x * cos - z * sin, wz = item.z + x * sin + z * cos; return [wx - site.x, map.heightAt(wx, wz) - site.y + y + BARE_LIFT_M, wz - site.z]; };
+  for (const { points, colour, info } of facesOfKit('pad', detail)) {
+    const ys = points.map(p => p[1]), top = Math.max(...ys);
+    if (Math.min(...ys) < top - 1e-6 || points.length !== 4) continue;                       // (its edges are lower than a boot's sole)
+    const [a, b, c, d] = points, n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / PAD_STEP_M)), m = Math.max(1, Math.ceil(Math.hypot(d[0] - a[0], d[2] - a[2]) / PAD_STEP_M));
+    if ((b[2] - a[2]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[2] - a[2]) <= 0) continue;         // the undersides
+    const at = (u, v) => corner(a[0] + (b[0] - a[0]) * u + (d[0] - a[0]) * v, top, a[2] + (b[2] - a[2]) * u + (d[2] - a[2]) * v);
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) shape.face([at(i / n, j / m), at((i + 1) / n, j / m), at((i + 1) / n, (j + 1) / m), at(i / n, (j + 1) / m)], colour, info);
+  }
+  const mesh = new THREE.Mesh(shape.build(), padMaterial);
+  mesh.position.set(site.x, site.y, site.z);
+  mesh.updateMatrix();
+  mesh.matrixAutoUpdate = false;
+  mesh.renderOrder = 2;                                                                       // after the ground, whichever is nearer
+  return mesh;
+}
+const PAD_STEP_M = 6;
 
 // ---- landmarks' own things
 
@@ -268,19 +294,11 @@ const DRAW = {
   revetment: (shape, item) => revetment(shape, item.halfWidth, item.depth, item.height),
   lorry: (shape, item) => lorry(shape, item.load),
   crates: (shape, item) => crates(shape, item.count),
-  barrels(shape) {
-    for (const [x, z] of [[0, 0], [1.3, 0.3], [0.5, 1.4], [3.2, 0.8]]) shape.drum([x, 0, z], [x, 0.9, z], 0.3, 0.3, 7, x > 2 ? RUST : OLIVE_DARK, { capB: true });
-  },
   windsock: shape => windsock(shape),
   mast(shape, item, lampAt, wires) {
     mast(shape, item.height, wires);
     lampAt(0, item.height + 0.5, 0, LAMP_RED, 0.9, 0.5, 1);
   },
-  net(shape, item) {
-    net(shape, item.radius, item.height);
-    for (const [x, z] of NET_POLES) shape.drum([x, 0, z], [x, 3.0, z], 0.05, 0.05, 3, OLIVE_DARK);
-  },
-  tent: (shape, item) => tent(shape, item.halfWidth, item.halfLength, item.ridge),
   crane: (shape, item, lampAt) => portalCrane(shape, CRANE[item.n % CRANE.length], item.down, lampAt),
   silos: (shape, item) => silos(shape, item.count, item.radius, item.height),
   shed: (shape, item) => shedHall(shape, item.halfWidth, item.halfLength, item.eave, item.ridge, scale(SHEET, 0.9), RUST),
@@ -308,6 +326,12 @@ const DRAW = {
     shape.box(-5.5, 0.4, -2.2, -4, 3.8, 2.2, CONCRETE_DARK);
   },
   house: shape => shape.box(-9, -1, -6, 9, 4.2, 6, WHITE, { windows: WINDOWS, top: ASPHALT }),
+  // a forward base's things; the pad has a mesh of its own (padMesh)
+  ...Object.fromEntries(Object.keys(KIT).filter(name => name !== 'pad').map(name => [name, (shape, item, lampAt, wires, detail) => {
+    drawKit(shape, name, detail);
+    if (name === 'floodlight') for (const x of [-0.36, 0.36]) lampAt(x, 4.81, -0.3, LAMP_FLOOD, 0.9);
+    if (name === 'cabin') lampAt(-1.89, 6, 1, LAMP_RED, 0.5, 0.5);
+  }])),
   pylon(shape, item, lampAt) {
     const height = item.height;
     for (const [x, z] of [[-3, -3], [3, -3], [3, 3], [-3, 3]]) shape.drum([x, 0, z], [x * 0.2, height, z * 0.2], 0.18, 0.12, 3, STEEL);
@@ -350,15 +374,14 @@ function drawBridge(shape, layout) {
 
 /** A base's pad lights and its apron. */
 function drawApron(map, layout, shape, lamps, extra) {
-  const { halfWidth, halfLength, steel, ringM } = layout.apron;
+  const { halfWidth, halfLength, bare, ringM } = layout.apron;
   const point = (right, ahead, height = 0) => {
     const wx = layout.worldX(right, ahead), wz = layout.worldZ(right, ahead);
     return [wx - layout.x, map.heightAt(wx, wz) - layout.y + height, wz - layout.z];
   };
-  if (steel) {
-    for (const [right, ahead] of [[-halfWidth, -halfLength], [halfWidth, -halfLength], [halfWidth, halfLength], [-halfWidth, halfLength]]) {
-      lamp(lamps, point(right, ahead, 0.25), LAMP_DIM, 0.3);
-    }
+  if (bare) {
+    // (the pad's own four lamps, at its corners)
+    for (const [right, ahead] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) lamp(lamps, point(right * 11.34, ahead * 11.34, 0.12), LAMP_PAD, 0.35);
   } else {
     // the pad's lights: a ring round the H, then blue ones along the apron's edge
     for (let i = 0; i < 8; i++) {
@@ -376,33 +399,55 @@ function drawApron(map, layout, shape, lamps, extra) {
       lamp(lamps, point(halfWidth, ahead, 0.3), LAMP_EDGE, 0.35);
     }
   }
-  extra.push(apronMesh(layout, point, halfWidth, halfLength, steel, ringM));
+  extra.push(apronMesh(layout, point, halfWidth, halfLength, bare, ringM));
 }
 
 /**
  * The shape of a layout, about the layout's own middle: what drawSite makes a mesh of (and what the tests hold the
- * simulation's solids to). wires: with the guy wires, which are drawn and are not solid.
+ * simulation's solids to). wires: with the guy wires, which are drawn and are not solid. detail: false for what is seen of a forward base from afar.
  */
-export function siteShape(layout, lamps = [], wires = true) {
+export function siteShape(layout, lamps = [], wires = true, detail = true) {
   const shape = makeShape();
   const v = new THREE.Vector3();
   for (const item of layout.items) {
+    if (item.type === 'pad') continue;
     const m = new THREE.Matrix4().makeRotationY(-item.heading);
     m.setPosition(item.x - layout.x, item.y - layout.y, item.z - layout.z);
     shape.at(m);
     DRAW[item.type](shape, item, (x, y, z, colour, sizeM, flashes, byDay) => {
       v.set(x, y, z).applyMatrix4(m);
       lamp(lamps, [v.x, v.y, v.z], colour, sizeM, flashes, byDay);
-    }, wires);
+    }, wires, detail);
   }
   shape.at(null);
   if (layout.kind === 'bridge') drawBridge(shape, layout);
   return shape;
 }
 
+const KIT_NEAR_M = 700;               // a forward base has its small parts nearer than this
+function standing(layout, geometry) {
+  const mesh = new THREE.Mesh(geometry, solidMaterial);
+  mesh.position.set(layout.x, layout.y, layout.z);
+  mesh.updateMatrix();
+  mesh.matrixAutoUpdate = false;
+  mesh.customDepthMaterial = solidMaterial.userData.depth;
+  return mesh;
+}
+/** The same geometry in small numbers, a little over half the room: for shapes of many small faces with no windows. */
+function slim(geometry) {
+  const { normal, aColor, aInfo } = geometry.attributes, count = normal.count;
+  const pack = (from, Kind, most) => { const to = new Kind(count * 4); for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) to[i * 4 + k] = Math.round(from.array[i * 3 + k] * most); return new THREE.BufferAttribute(to, 4, true); };
+  geometry.setAttribute('normal', pack(normal, Int8Array, 127));
+  geometry.setAttribute('aColor', pack(aColor, Uint16Array, 65535));
+  geometry.setAttribute('aInfo', pack(aInfo, Uint8Array, 255));
+  geometry.setAttribute('aUv', new THREE.BufferAttribute(new Int8Array(count * 4).fill(-1), 4));
+  geometry.setAttribute('aStyle', new THREE.BufferAttribute(new Uint8Array(count * 4), 4));
+  return geometry;
+}
+
 /**
  * One layout (model/sites.js) as meshes: { x, z, radius, solid: [meshes], lamps: mesh or null, triangles, rangeM }.
- * A destroyed landmark's layout is drawn blackened.
+ * A mesh with userData.fromM or toM is drawn only from that far off, or only to there. A destroyed landmark's layout is drawn blackened.
  */
 export function drawSite(map, layout) {
   materials();
@@ -415,12 +460,17 @@ export function drawSite(map, layout) {
     for (let i = 0; i < colour.length; i++) colour[i] *= SOOT;
     for (let i = 2; i < info.length; i += 3) info[i] = 0;                // and no window of it is lit
   }
-  const solid = new THREE.Mesh(geometry, solidMaterial);
-  solid.position.set(layout.x, layout.y, layout.z);
-  solid.updateMatrix();
-  solid.matrixAutoUpdate = false;
-  solid.customDepthMaterial = solidMaterial.userData.depth;
+  const solid = standing(layout, geometry);
   const all = [solid, ...extra];
+  if (layout.kind === 'farp') {
+    // the whole kit near the eye, its big parts from afar; the pad beside it the same way
+    const pad = layout.items.find(item => item.type === 'pad'), far = standing(layout, slim(siteShape(layout, [], false, false).build()));
+    slim(geometry);
+    const nearBy = [solid, padMesh(map, layout, pad, true)], away = [far, padMesh(map, layout, pad, false)];
+    for (const mesh of nearBy) mesh.userData.toM = KIT_NEAR_M;
+    for (const mesh of away) mesh.userData.fromM = KIT_NEAR_M;
+    all.push(nearBy[1], ...away);
+  }
   let lampMesh = null;
   if (lamps.length && !(layout.ruined && layout.assetId)) {
     lampMesh = new THREE.Mesh(lampGeometry(lamps), lampMaterial);
@@ -430,6 +480,6 @@ export function drawSite(map, layout) {
     lampMesh.renderOrder = 5;
   }
   let triangles = 0;
-  for (const mesh of all) triangles += mesh.geometry.index.count / 3;
+  for (const mesh of all) if (!mesh.userData.fromM) triangles += mesh.geometry.index.count / 3;
   return { x: layout.x, z: layout.z, radius: solid.geometry.boundingSphere.radius, solid: all, lamps: lampMesh, triangles, rangeM: layout.rangeM || 0 };
 }

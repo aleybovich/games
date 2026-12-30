@@ -11,6 +11,7 @@ import { initScenery, setBases, setAssets, updateScenery, setBuildingDetail, set
 import { buildModels, MODEL_KINDS } from './engine/models.js';
 import { initFx } from './engine/fx.js';
 import { initTanker, warmTanker } from './engine/tanker.js';
+import { initBaseLife, warmBaseLife } from './engine/base-life.js';
 import { createMapData } from './model/mapdata.js';
 import { GRID_W, GRID_H } from './model/geo.js';
 import { TOWNS } from './model/places.js';
@@ -138,7 +139,7 @@ async function boot() {
     ['Raising the houses', () => readyTowns],
     ['Rolling out the helicopter', () => { buildModels(); initViews(); }],
     ['Loading the weapons', () => { initFx(game.map); warmViews(MODEL_KINDS.filter(kind => !WARM_KINDS_LATER.has(kind))); }],
-    ['Filling the fuel truck', () => initTanker()],
+    ['Filling the fuel truck', () => { initTanker(); initBaseLife(); }],
     ['Drawing the chart', () => initMap()],
   ]);
   audio.setSound(game.settings.sound);
@@ -165,8 +166,10 @@ async function boot() {
   const over = titlePose(0).heli;
   fillScenery(over.x, over.y, over.z);
   warmTanker(true);
+  warmBaseLife(true);
   warmLevels(() => frameOnce(1 / 60));
   warmTanker(false);
+  warmBaseLife(false);
   hideLoading();
   startLoop();
   const settle = () => {

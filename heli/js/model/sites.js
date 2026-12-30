@@ -6,6 +6,7 @@
 import { place } from './geo.js';
 import { findCrossings } from './roads.js';
 import { boxSolid, roundSolid } from './solids.js';
+import { KIT_HULL, KIT_WHAT, farpItems, crewPlaces } from './farps.js';
 
 export const PAD_CLEAR_M = 25;        // nothing stands this close to where the helicopter parks
 export const DECK_ABOVE_WATER_M = 15;
@@ -116,7 +117,6 @@ function pylonHull(item) {
 }
 export const PYLON_ARMS = [0.62, 0.78, 0.94];     // where a pylon's cross-arms sit, as shares of its height
 export const GANTRY_POSTS = [-40, -20, 0, 20, 40];
-export const NET_POLES = [[6, 5], [-6, 5], [6, -6], [-6, -6]];     // the poles a camouflage net hangs on
 
 const OPEN = 'open';                  // a part that is the outline of open framework (a jib and its stays, a pylon): see solids.js
 const HULL = {
@@ -126,11 +126,6 @@ const HULL = {
   lorry: () => [['box', -1.25, 0, -3.9, 1.25, 3.4, 3.9]],
   windsock: () => [['round', 0, 0, 0.3, 0, 6.5], ['box', -0.5, 5.6, -3.1, 0.5, 6.8, 0]],
   mast: item => [['round', 0, 0, 0.5, 0, item.height + 0.5]],
-  net: item => [
-    ['round', 0, 0, item.radius, 0, 1.4], ['round', 0, 0, item.radius * 0.62, 1.4, item.height * 0.5], ['round', 0, 0, item.radius * 0.3, item.height * 0.5, item.height * 0.85],
-    ...NET_POLES.map(([x, z]) => ['round', x, z, 0.3, 0, 3.0]),
-  ],
-  tent: item => [['box', -item.halfWidth, 0, -item.halfLength, item.halfWidth, 1.6, item.halfLength], ['box', -item.halfWidth * 0.55, 1.6, -item.halfLength, item.halfWidth * 0.55, item.ridge, item.halfLength]],
   crane: craneHull,
   silos: silosHull,
   shed: shedHull,
@@ -145,13 +140,13 @@ const HULL = {
   pylon: pylonHull,
   // small things that are drawn and cannot be hit: nothing of them stands higher than a wheel
   crates: () => [],
-  barrels: () => [],
+  ...KIT_HULL,                        // (a forward base's: farps.js)
 };
 const WHAT = {
   hangar: 'a hangar', hut: 'the control hut', revetment: 'a revetment', lorry: 'a lorry', windsock: 'a windsock', mast: 'a radio mast',
-  net: 'a camouflage net', tent: 'a tent', crane: 'a harbour crane', silos: 'the grain silos', shed: 'a quayside shed', hall: 'the power plant',
+  crane: 'a harbour crane', silos: 'the grain silos', shed: 'a quayside shed', hall: 'the power plant',
   duct: 'the power plant', chimney: 'a chimney', cooling: 'a cooling tower', tank: 'a fuel tank', gantry: 'the switchyard',
-  transformer: 'a transformer', house: 'the switchyard', pylon: 'a pylon',
+  transformer: 'a transformer', house: 'the switchyard', pylon: 'a pylon', ...KIT_WHAT,
 };
 
 // ---- a site's frame and its items
@@ -201,7 +196,7 @@ function finish(site, own) {
 // ---- bases
 
 function airbase(map, base) {
-  const site = makeSite(map, 'airbase', base.x, base.z, base.headingDeg * Math.PI / 180, { apron: { halfWidth: 60, halfLength: 40, steel: false, ringM: 11 } });
+  const site = makeSite(map, 'airbase', base.x, base.z, base.headingDeg * Math.PI / 180, { apron: { halfWidth: 60, halfLength: 40, bare: false, ringM: 11 } });
   for (const right of [-33, 33]) site.add('hangar', right, -64, 0, { halfWidth: 13, height: 10.5, length: 36 });
   site.add('hut', 0, -62);
   for (const [right, ahead, turn] of [[-50, -10, Math.PI / 2], [-50, 22, Math.PI / 2], [50, 22, -Math.PI / 2]]) {
@@ -216,15 +211,11 @@ function airbase(map, base) {
   return finish(site, { base: base.id });
 }
 
+/** A forward base: the designer's kit laid out as farps.js says; `crew`: where its people and their trolley live. */
 function farp(map, base) {
-  const site = makeSite(map, 'farp', base.x, base.z, base.headingDeg * Math.PI / 180, { apron: { halfWidth: 20, halfLength: 20, steel: true, ringM: 7 } });
-  site.add('lorry', -31, 4, 0.15, { load: 'fuel' });
-  site.add('barrels', -30, -9);
-  site.add('lorry', 37, -8, Math.PI - 0.2, { load: 'ammo' });
-  site.add('net', 37, -8, 0.4, { radius: 9.5, height: 4.6 });
-  site.add('crates', 30, 11, 0.5, { count: 8 });
-  site.add('tent', 3, -36, 0.1, { halfWidth: 3.2, halfLength: 4.5, ridge: 3.0 });
-  site.add('windsock', -26, 29, 2.2);
+  const site = makeSite(map, 'farp', base.x, base.z, base.headingDeg * Math.PI / 180, { apron: { halfWidth: 50, halfLength: 40, bare: true, ringM: 7 } });
+  for (const [name, right, ahead, turn] of farpItems(base.id)) site.add(name, right, ahead, turn);
+  site.crew = crewPlaces(base.id, site);
   site.keepOut.push({ x: base.x, z: base.z, r: 58 });
   return finish(site, { base: base.id });
 }
