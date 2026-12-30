@@ -358,7 +358,7 @@ function weaponsPage(touch, facts) {
         scene: 'radar', zoom: 3.4, tall: 0.6, label: 'An amber piece of the dotted ring round the nose mark: a radar is looking from there',
         focus: [{ mark: 'threat' }, { mark: 'nose' }],
         callouts: [
-          { at: { mark: 'threat' }, name: 'The amber arc', text: 'The same ring, with RADAR written at the top of the screen: a radar sees you, and the arc and its arrow show from which side. Up is straight ahead, right is to your right, down is behind you. Nothing has been fired yet. Get low, or go round. Red and blinking, it is one that has locked on to you, or a missile on its way: the word at the top says which.' },
+          { at: { mark: 'threat' }, name: 'The amber arc', text: 'The same ring, with RADAR written at the top of the screen: a radar sees you, and the arc and its arrow show from which side. Up is straight ahead, right is to your right, down is behind you. Nothing has been fired yet. Get low, or go round. Red and blinking, a radar has locked on to you or a missile is on its way. With a missile in the air the arc points at the missile first.' },
         ],
       },
     },
