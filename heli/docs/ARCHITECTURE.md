@@ -223,9 +223,9 @@ and adds it only where a height above the sea is shown (the map's panel). `homeS
 What is said of a region by name or by number (help, briefing, title, map heading, radio, credits) is its `words`;
 `model/words.js` lists them with the plain wording for a region that has none. Whatever a region lacks (posts, batteries,
 a city, a power plant, a port, a bridge, `towns` data) its rules do without: repairs go on as with a bridge standing, and
-missiles come as through one port. An asset of the kind `works` (a rail yard, a factory) counts like a port; it has no
-layout in `sites.js` yet. A new region is a folder in `js/regions/`, its pictures and
-lines in `data/`, and a line in `boot.js`. `js/regions/test/` is the smallest one that has something of every kind; its
+missiles come as through one port. An asset of the kind `works` (a rail yard, a factory) counts like a port and has its
+layout in `works-sites.js`. A new region is a folder in `js/regions/`, its pictures and
+lines in `data/`, and a line in `boot.js` and in `js/regions/list.js`. `js/regions/test/` is the smallest one that has something of every kind; its
 pictures are painted by `tools/make-test-region.mjs` and it is not in the offline list. `tests/unit/region-checks.mjs`
 says what is wrong with a region's data (`region.test.js` runs it over every region: add the new one there).
 
