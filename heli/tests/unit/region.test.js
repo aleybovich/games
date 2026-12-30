@@ -1,6 +1,8 @@
 // The south's ground, ordered sites and seeded sorties.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { chooseOnce, current, region } from '../../js/model/region.js';
 import * as geo from '../../js/model/geo.js';
@@ -74,4 +76,9 @@ test('south corners, centre and flight limits', () => {
   assert.ok(!geo.inBox(126144.5, -69478, 1));
   assert.ok(!geo.inBox(-126145, 0));
   assert.ok(!geo.inBox(0, 69479));
+});
+
+test('a region with only the endless front', () => {
+  const child = fileURLToPath(new URL('./world-only.mjs', import.meta.url));
+  execFileSync(process.execPath, [child]);
 });

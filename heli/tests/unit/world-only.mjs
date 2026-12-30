@@ -1,0 +1,57 @@
+// A front with its own airfields and no scripted sorties.
+import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { chooseOnce, region } from '../../js/model/region.js';
+
+const places = {
+  TOWNS: [
+    { name: 'Hill', size: 3, held: 'ua', at: [46.8, 31] },
+    { name: 'Vale', size: 2, held: 'ua', at: [46.6, 32] },
+  ],
+  BASES: [
+    { id: 'oak', name: 'Oak', kind: 'airbase', headingDeg: 90, at: [46.7, 31] },
+    { id: 'elm', name: 'Elm', kind: 'airbase', headingDeg: 45, at: [46.5, 32] },
+  ],
+  ENTRIES: { ridge: [47, 31], lake: [46.2, 32] },
+  ASSETS: [], LANDMARKS: [], ENEMY_SITES: [], LAUNCH_SITES: [], RADARS: [], DUMPS: [], BATTERIES: [],
+};
+chooseOnce({ ...region, id: 'hills', campaign: false, firstBase: 'oak', places, guards: [], supplyRoads: {} });
+
+const model = new URL('../../js/model/', import.meta.url);
+for (const file of readdirSync(model, { recursive: true })) {
+  if (file.endsWith('.js')) await import(new URL(file, model));
+}
+await import('../../js/ui/help-pages.js');
+await import('../../js/ui/map-orders.js');
+
+const { MISSIONS, WORLD_MISSION, MISSION_ROUTES, missionById, hasWing, startsUpM } = await import('../../js/model/missions.js');
+assert.deepEqual(MISSIONS, [WORLD_MISSION]);
+assert.equal(missionById('world'), WORLD_MISSION);
+assert.deepEqual(MISSION_ROUTES, {});
+const { on, emit } = await import('../../js/game/bus.js');
+for (const command of ['cmd:brief', 'cmd:start']) {
+  const seen = [];
+  on(command, id => seen.push(id));
+  for (const id of ['campaign', 'first-watch', 'long-night', 'unknown']) {
+    assert.equal(missionById(id), null);
+    assert.equal(hasWing(id), false);
+    assert.equal(startsUpM(id), 0);
+    emit(command, id);
+  }
+  emit(command, 'world');
+  assert.deepEqual(seen, ['world']);
+}
+
+const { NIGHTS, loadCampaign, saveCampaign } = await import('../../js/model/campaign.js');
+assert.deepEqual(NIGHTS, []);
+const calls = [];
+const storage = { getItem: key => calls.push(key), setItem: key => calls.push(key) };
+assert.equal(loadCampaign(storage), null);
+saveCampaign(storage, {});
+assert.deepEqual(calls, []);
+
+const { fakeMap } = await import('./sim-helpers.mjs');
+const { createSim } = await import('../../js/model/sim.js');
+const state = createSim(fakeMap(), 'world');
+assert.equal(state.mission.id, 'world');
+assert.ok(state.front);

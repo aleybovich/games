@@ -55,7 +55,7 @@ export function helpFacts() {
   const weaveM = weaveRangeM(DRONE);
   const facts = {
     drone: AIR[DRONE].name, armed: AIR[ARMED].name, jet: AIR[JET].name, cruise: AIR[CRUISE].name,
-    armedMissions: ARMED_MISSIONS.map(id => '“' + missionById(id).title + '”').join(' and '),
+    armedMissions: ARMED_MISSIONS.map(missionById).filter(Boolean).map(mission => '“' + mission.title + '”').join(' and '),
     tailReach: metres(DRONES.REAR_MISSILE_RANGE_M), tailCone: degrees(DRONES.REAR_MISSILE_CONE_RAD), tailAim: seconds(DRONES.REAR_MISSILE_AIM_S),
     weaveReach: metres(weaveM),
     gunReach: metres(GUN.RANGE_M),

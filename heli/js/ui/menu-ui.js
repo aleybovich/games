@@ -26,6 +26,7 @@ const MIN_REWIND_S = 1;              // less history than this is not worth a re
 const AT_END_S = 0.05;
 
 let mode = 'title';
+const sorties = MISSIONS.filter(mission => mission.id !== 'world');
 let listOpen = false;                // the mission list is up (over the title or the debrief)
 let sheet = '';                      // 'settings' | 'howto' | 'install': opened over the title or the pause menu
 let shownPage = '';                  // what #menu holds now
@@ -90,7 +91,7 @@ function missionRow(mission) {
   return row;
 }
 function renderMissions() {
-  fill($('#msList'), MISSIONS.map(missionRow));
+  fill($('#msList'), sorties.map(missionRow));
 }
 
 /* ---------- briefing ---------- */
@@ -562,6 +563,7 @@ export function showFatal(text) {
 
 export function initMenu() {
   mode = game.mode;
+  $('#tFly').hidden = !sorties.length;
   $('#tFly').addEventListener('click', () => emit('cmd:missions'));
   $('#tHow').addEventListener('click', () => openSheet('howto'));
   $('#tSettings').addEventListener('click', () => openSheet('settings'));
@@ -575,7 +577,7 @@ export function initMenu() {
   $('#dbHeli').addEventListener('click', () => emit('cmd:new-heli'));
   $('#tWorld').addEventListener('click', () => (game.world ? emit('cmd:world') : emit('cmd:brief', 'world')));
   $('#tWorldNew').addEventListener('click', newWorldPressed);
-  initCampaign();
+  if (missionById('campaign')) initCampaign();
   wireReplayBar();
 
   on('mode', next => {
@@ -591,6 +593,7 @@ export function initMenu() {
   });
   // these three say which list or briefing is meant, whatever order the listeners run in
   on('cmd:missions', () => {
+    if (!sorties.length) return;
     listOpen = true;
     refreshScreens();
   });

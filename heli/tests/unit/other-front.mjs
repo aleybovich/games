@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { chooseOnce, region } from '../../js/model/region.js';
 
-chooseOnce({ ...region, id: 'other', ruin: null, pines: [], oldTowns: null, title: null });
+chooseOnce({ ...region, id: 'other', campaign: false, ruin: null, pines: [], oldTowns: null, title: null });
 const { WORLD_KEY, forgetWorld, readWorld, resumeWorld, saveWorld } = await import('../../js/model/front-save.js');
 const { FRONT_KEY, bookFront, loadCareer, saveCareer } = await import('../../js/model/career.js');
 const { layoutRuins } = await import('../../js/model/sites.js');

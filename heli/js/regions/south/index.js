@@ -5,6 +5,7 @@ import { SUPPLY_ROADS } from './supply-roads.js';
 
 export const south = {
   id: 'south',
+  campaign: true,
   label: 'South',
   firstBase: 'farp-chornobaivka',
   ruin: [46.672, 32.720],      // the Antonivka bridge

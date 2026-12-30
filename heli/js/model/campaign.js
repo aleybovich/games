@@ -6,6 +6,7 @@
 //   power     each one standing keeps its city lit, and Control's radar seeing far
 //   bridge    while it stands the repair crews can work: one place a day
 //   bases     one that is hit is closed the next night
+import { current } from './region.js';
 import { ASSETS, BASES, ENTRIES, isPoint } from './places.js';
 import { AIR, LOAD } from './config.js';
 import { makeRandom } from './rng.js';
@@ -20,16 +21,16 @@ export const CAMPAIGN = {
   HELI_MS: 75, SPARE_S: 50,            // a group starts so far out that a helicopter from the base can be there first
   LEAST_KM: 17, MOST_KM: 36,           // and never so far that the night is spent waiting: what is too far to reach is a choice
 };
-const ENTRY_OF = {
+const ENTRY_OF = current().campaign ? {
   'odesa-port': ['seaSouth'], 'chornomorsk-port': ['seaSouth'], 'pivdennyi-port': ['seaSouth', 'seaSouthEast'], 'odesa-power': ['seaSouth'],
   'ochakiv-harbour': ['seaSouth', 'seaSouthEast'], 'mykolaiv-port': ['seaSouthEast', 'east'], 'mykolaiv-power': ['seaSouthEast', 'east'],
   'varvarivskyi-bridge': ['seaSouthEast', 'crimea'], 'kherson-power': ['crimea', 'east'],
-};
+} : {};
 /**
  * The ten nights. groups: how many drones in each; together: the first two come at the same time, for places far
  * apart; mix: which kinds, the first of the list as often as it is named; alt: how high, in metres.
  */
-export const NIGHTS = [
+export const NIGHTS = current().campaign ? [
   { title: 'The first night', words: 'They are feeling out our defences. A small raid, but it will not be the last.', groups: [3, 3], mix: ['geran2', 'geran2', 'gerbera'], alt: [160, 300], sky: 'moonlit', hour: 22.5 },
   { title: 'Foam and tape', words: 'Half of what is coming is decoys. They want us to waste missiles: use the gun.', groups: [4, 5], mix: ['gerbera', 'geran2'], alt: [200, 450], sky: 'fair', hour: 21.2 },
   { title: 'Under the radar', words: 'They are coming in just above the water. Radar will see them late.', groups: [4, 4], mix: ['geran2', 'geran2', 'gerbera'], alt: [45, 70], sky: 'moonlit', hour: 0.5 },
@@ -40,7 +41,7 @@ export const NIGHTS = [
   { title: 'Teeth', words: 'Some of these carry a missile that fires backwards. Do not sit behind them, and keep flares ready.', groups: [5, 5, 4], together: true, mix: ['geran2armed', 'geran2', 'geran2', 'gerbera'], alt: [120, 350], sky: 'moonlit', hour: 23.0 },
   { title: 'Everything fast', words: 'Jets and cruise missiles between the slow ones. Missiles for the fast, the gun for the rest.', groups: [4, 2, 4, 2], jets: 1, cruise: 3, mix: ['geran2', 'geran2armed', 'gerbera'], alt: [100, 300], sky: 'fair', hour: 3.8 },
   { title: 'The last night', words: 'Everything they have left. Hold until morning and the coast is ours.', groups: [6, 5, 2, 6, 5], together: true, jets: 2, mix: ['geran2', 'geran2armed', 'geran2', 'gerbera'], alt: [60, 350], sky: 'moonlit', hour: 2.2 },
-];
+] : [];
 
 export function newCampaign(seed) {
   const places = {};
@@ -196,6 +197,7 @@ export function applyNight(campaign, sim) {
 // ---- kept between visits ----------------------------------------------------------------------------------------
 
 export function loadCampaign(storage) {
+  if (!current().campaign) return null;
   try {
     const saved = JSON.parse(storage.getItem(CAMPAIGN_KEY));
     const fine = saved && saved.v === VERSION && saved.places && ASSETS.every(asset => Number.isFinite(saved.places[asset.id])) && Number.isFinite(saved.night) && Number.isFinite(saved.stock) && saved.helis >= 0;
@@ -203,6 +205,7 @@ export function loadCampaign(storage) {
   } catch (error) { return null; }
 }
 export function saveCampaign(storage, campaign) {
+  if (!current().campaign) return;
   try { storage.setItem(CAMPAIGN_KEY, JSON.stringify(campaign)); } catch (error) { /* private mode or full: play on unsaved */ }
 }
 export const FULL_LOAD = LOAD.AAM;

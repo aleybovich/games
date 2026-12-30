@@ -386,6 +386,10 @@ screens, then empties the list. Every event is `{ type, ... }`:
 | `site` | `id`, `name` | the front: the last launcher of a launch site is gone |
 | `down` | `reason` ('heli' 'front') | the front: the helicopter is lost, and the world goes on |
 
+Only the south sets `campaign: true`. It builds the fixed routes, sortie scripts and ten
+nights in map order. With the flag absent or false, `MISSIONS` contains only `world`,
+the campaign stays unwired and its save is never read or written.
+
 A mission's row in `missions.js: MISSIONS` is data for the screens and the engine: `hour` (the time
 of day the sortie starts at; the clock runs on from there) and `sky`, the name of its weather in
 `engine/moods.js`. The simulation knows nothing of the weather: it changes what is seen, not what
@@ -671,6 +675,9 @@ urgent: it does not wait behind the others);
 (`title briefing flight replay debrief`); `paused(bool)`; `sim(event)` every simulation event;
 `settings()` a setting changed; `resize()`; `layout(layout)` the flight screen was laid out again
 (the chase camera takes the helicopter's place on the screen from it).
+
+The bus drops `cmd:brief` and `cmd:start` for unknown mission ids before any listener runs.
+This keeps the menu, map and sortie preparation in step.
 
 Commands (a screen asks, `game/flow.js` does):
 `cmd:missions` (show the list) · `cmd:brief(missionId)` · `cmd:start(missionId)` ·
@@ -1316,6 +1323,9 @@ posed with `poseUnit`.
 
 ## 8. The screens
 
+The front has its own title button. Only other sorties appear under Missions. With
+none, the button is hidden and the list stays closed. Help skips missing mission titles.
+
 The flight HUD is painted on the `#hud` canvas by `ui/hud.js` from `game.sim` every frame; where
 things go comes from `model/hud-layout.js: flightLayout({ W, H, safe, touch, leftHand })`, which
 also places the DOM touch buttons, so the two cannot drift apart and a unit test can check a
@@ -1490,6 +1500,9 @@ flight screen's own painter**, so they change when the HUD does and never need r
   memory through a flight.
 
 ## 9. Tests and pictures
+
+`region.test.js` checks the south's routes and seeded flights. Its child `world-only.mjs`
+loads the models, help and map orders with different places and starts the front on flat ground.
 
 `region.test.js` checks the south's ordered data and four 3000-step sorties on real ground.
 Each trace includes the seed at every step and the whole state every 300 steps.

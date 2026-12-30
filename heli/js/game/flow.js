@@ -11,6 +11,7 @@ import { createSim, readySortie } from '../model/sim.js';
 import { createHistory, span, restore, poseAt } from '../model/rewind.js';
 import { orderWing } from '../model/wingman.js';
 import { flyThere } from '../model/autopilot.js';
+import { current } from '../model/region.js';
 import { newCampaign, nightOf, applyNight, saveCampaign } from '../model/campaign.js';
 import { newHelicopter } from '../model/front.js';
 import { readWorld, resumeWorld, saveWorld, forgetWorld } from '../model/front-save.js';
@@ -369,22 +370,24 @@ export function initFlow() {
   on('cmd:start', id => (id === 'world' ? newWorld() : start(id)));
   on('cmd:world', goOn);
   on('cmd:new-heli', nextHelicopter);
-  on('cmd:campaign-new', () => {
-    game.campaign = newCampaign((Math.random() * 1e9) | 0);
-    saveCampaign(storage, game.campaign);
-    emit('cmd:brief', 'campaign');
-  });
-  on('cmd:campaign-choose', (key, value) => {
-    game.campaign[key] = value;
-    saveCampaign(storage, game.campaign);
-    emit('cmd:brief', 'campaign');
-  });
-  on('cmd:campaign-next', () => {
-    // the night counts from here on: until now it could still be rewound
-    if (!game.booked) return;
-    toTitle();
-    emit('cmd:brief', 'campaign');
-  });
+  if (current().campaign) {
+    on('cmd:campaign-new', () => {
+      game.campaign = newCampaign((Math.random() * 1e9) | 0);
+      saveCampaign(storage, game.campaign);
+      emit('cmd:brief', 'campaign');
+    });
+    on('cmd:campaign-choose', (key, value) => {
+      game.campaign[key] = value;
+      saveCampaign(storage, game.campaign);
+      emit('cmd:brief', 'campaign');
+    });
+    on('cmd:campaign-next', () => {
+      // the night counts from here on: until now it could still be rewound
+      if (!game.booked) return;
+      toTitle();
+      emit('cmd:brief', 'campaign');
+    });
+  }
   // (a night that is over cannot be flown again from the pause menu: it leads to the next evening)
   on('cmd:restart', () => inWorld() || emit(game.booked ? 'cmd:campaign-next' : 'cmd:start', game.missionId));
   on('cmd:title', toTitle);

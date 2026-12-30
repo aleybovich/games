@@ -112,7 +112,7 @@ function fillScenery(x, y, z) {
 async function boot() {
   game.settings = loadSettings(storage, IS_TOUCH);
   game.career = loadCareer(storage);
-  game.campaign = loadCampaign(storage);
+  if (paths.campaign) game.campaign = loadCampaign(storage);
   game.world = Boolean(readWorld(storage));
   try {
     initGfx($('#gl'));
