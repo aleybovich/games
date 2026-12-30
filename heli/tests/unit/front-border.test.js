@@ -57,6 +57,8 @@ test('sent to a drone that is still over their ground the autopilot waits on our
     if (map.isOccupied(ent.x, ent.z) && Math.hypot(ent.x - state.heli.x, ent.z - state.heli.z) > WORLD.LEAVE_M) assert.notEqual(state.heli.targetId, ent.id, 'nor picked as the target there');
   }
   assert.ok(contact && told <= 1 && !map.isOccupied(ent.x, ent.z));
+  const range = Math.hypot(ent.x - state.heli.x, ent.z - state.heli.z);
+  assert.ok(range > 1500, `handed over ${range} m from it, with time to aim`);
 });
 test('few, normal, many; no armed drones on Easy; a missile costs less there', () => {
   const most = {};
@@ -92,4 +94,14 @@ test('a world kept before this goes on in the air', () => {
   delete saved.state.options.raids;
   const again = resumeWorld(map, saved, { threats: 'easy', raids: 'few', fuel: 'off' });
   assert.ok(!again.heli.landed && Math.abs(again.t - state.t) < 0.01 && again.front.border && again.options.raids === 'few');
+});
+test('what shot the helicopter down is known: from the ground, or their Ka-52', () => {
+  const state = begin();
+  quiet(state);
+  hang(state, state.heli.x, state.heli.z, 300);
+  const ent = spawnAir(state, map, 'ka52', state.heli.x + 900, state.heli.z, 300, 0, '');
+  state.heli.hp = 5;
+  launchAtHeli(state, 'samIr', ent, 0);
+  run(state, map, 4);
+  assert.equal(state.heli.cause, 'ka52');
 });

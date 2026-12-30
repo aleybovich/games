@@ -292,7 +292,7 @@ const AUTO_TEXT = {
   taken: 'You have control',
   contact: 'Drone ahead, marked for you. You have control',
   there: 'We are there. You have control',
-  waits: 'It is still over their side: waiting for it here',
+  waits: 'We meet it on our side of the front: flying there to wait',
   front: 'The front is ahead. You have control',
   defence: 'Air defence ahead. You have control',
   gone: 'That one is gone. You have control',
@@ -329,7 +329,7 @@ function onEvent(event) {
       shakeCamera(Math.min(1, event.size * 6 / Math.max(20, distance)));
       break;
     }
-    case 'auto': endFast();             // whoever gets the controls gets them at normal speed
+    case 'auto': if (event.what !== 'waits') endFast();             // whoever gets the controls gets them at normal speed
       if (AUTO_TEXT[event.what]) msg(AUTO_TEXT[event.what], event.what === 'contact' ? 'good' : 'warn');
       break;
     case 'tanker':

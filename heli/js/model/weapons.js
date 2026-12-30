@@ -68,14 +68,14 @@ function segmentDistance(px, py, pz, qx, qy, qz, tx, ty, tz) {
 // ---- damage and kills -------------------------------------------------------------------------------------------
 
 /** The helicopter takes `dmg`. At nothing left it starts to fall (model/flight.js flies the fall). */
-export function hurtHeli(state, dmg, by) {
+export function hurtHeli(state, dmg, by, fromAir = false) {
   const heli = state.heli;
   if (!heli.alive || heli.crashT > 0 || !(dmg > 0)) return;
   heli.hp = Math.max(0, heli.hp - dmg);
   heli.hitT = 0;
   state.events.push({ type: 'hit', dmg, by });
   if (heli.hp > 0) return;
-  heli.cause = by;
+  heli.cause = fromAir && (by === 'samIr' || by === 'gun') ? 'ka52' : by;
   heli.crashT = 1e-3;
 }
 
@@ -970,7 +970,7 @@ function stepEnemyMissile(state, map, shot, dt) {
   advance(shot, spec, dt);
   if (!shot.decoyed && flying && segmentDistance(was.x, was.y, was.z, shot.x, shot.y, shot.z, heli.x, heli.y, heli.z) <= spec.fuze) {
     endShot(state, shot, MISSILE.AAM_POP_M, 'air');
-    hurtHeli(state, spec.damage * (state.options.threats === 'easy' ? DEFENCE.EASY_MISSILE_FACTOR : 1), shot.kind);
+    hurtHeli(state, spec.damage * (state.options.threats === 'easy' ? DEFENCE.EASY_MISSILE_FACTOR : 1), shot.kind, Boolean(shot.fromAir));
     return;
   }
   if (shot.lostT > (shot.decoyed ? MISSILE.DECOY_LIFE_S : MISSILE.LOST_LIFE_S)) {
@@ -1066,6 +1066,7 @@ export function launchAtHeli(state, kind, ent, upM) {
   const speed = MISSILE.SAM_LAUNCH_SPEED_MS + Math.abs(ent.speed);
   const shot = addShot(state, kind, ent.id, x, y, z, dx / range, dy / range, dz / range, speed);
   shot.target = -1;
+  shot.fromAir = ent.cls === 'air';
   shot.salvo = heli.flareSalvo;        // flares thrown before the launch do not count
   warn(state, 'missile');
   return shot;
@@ -1094,7 +1095,7 @@ export function enemyGun(state, ent, rangeM, scale, dt) {
     type: 'gun', from: ent.id, x: muzzle.x, y: muzzle.y, z: muzzle.z,
     tx: heli.x + wide, ty: heli.y + wide * 0.6, tz: heli.z - wide, hit,
   });
-  if (hit) hurtHeli(state, DEFENCE.GUN_HIT_DAMAGE, 'gun');
+  if (hit) hurtHeli(state, DEFENCE.GUN_HIT_DAMAGE, 'gun', ent.cls === 'air');
 }
 
 // ---- wrecks -----------------------------------------------------------------------------------------------------

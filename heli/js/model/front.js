@@ -131,6 +131,7 @@ function noteSite(state, place, site) {
     if (kind !== 'depot') return;
     // with the store goes what waited in it: what stands on the launchers is all there is
     site.drones = Math.min(site.drones, launchersUp(site));
+    for (const ent of launchersAwake(state, place, site)) ent.load = -1;       // (fillRacks shares them out anew)
     if (launchersUp(site)) radio(state, 'Control: the drone store at ' + place.name + ' is gone. They have only what is on the launchers.');
   });
   if (site.out || launchersUp(site)) return;

@@ -3,7 +3,7 @@
 //
 //   front.border  { told: state.t of the last word on it, times: how often }
 import { WORLD } from './config.js';
-import { radio } from './spawn.js';
+import { radio, threatsOff } from './spawn.js';
 
 export const newBorder = () => ({ told: -1e6, times: 0 });
 /** Whether an aircraft of theirs is still over their own ground while the helicopter is on our side: it will come. */
@@ -16,7 +16,7 @@ export function tickBorder(state, map) {
   if (!map.isOccupied(heli.x + Math.sin(heli.yaw) * ahead, heli.z - Math.cos(heli.yaw) * ahead) || state.t - border.told < WORLD.BORDER_AGAIN_S) return;
   border.told = state.t;
   border.times += 1;
-  radio(state, border.times > WORLD.BORDER_LONG ? 'Control: the front is just ahead of you.'
+  radio(state, border.times > WORLD.BORDER_LONG || threatsOff(state) ? 'Control: the front is just ahead of you.'
     : 'Control: the front is just ahead. Behind it missile teams on the ground shoot at you. Turn back and let the drones come to you, or go in very low with flares ready.', 'control', true);
 }
 /**

@@ -74,6 +74,13 @@ function stopsFor(state, map) {
   }
   return '';
 }
+/** The drone is waited for on our side of the front; that is said once. */
+function meetOnOurs(state, auto) {
+  auto.waits = true;
+  if (auto.told) return;
+  auto.told = true;
+  state.events.push({ type: 'auto', what: 'waits', name: auto.name });
+}
 /** Fills the stick as a pilot would, or gives the controls back. */
 export function autoStick(state, map, dt, stick) {
   const { heli } = state, { auto } = heli;
@@ -104,26 +111,30 @@ export function autoStick(state, map, dt, stick) {
       // in the endless world it is not met over their ground, nor in reach of what shoots from there: the helicopter
       // waits where it comes over to ours
       const rings = state.front && ent.goalAsset && !auto.late && !map.isOccupied(heli.x, heli.z) ? threatRings(state) : null;
-      const unsafe = rings && (map.isOccupied(meet.x, meet.z) || rings.some(ring => Math.hypot(meet.x - ring.x, meet.z - ring.z) < ring.rangeM));
+      const waited = auto.waits;
+      const unsafe = rings && ((waited && isBeyond(state, map, ent)) || map.isOccupied(meet.x, meet.z) || rings.some(ring => Math.hypot(meet.x - ring.x, meet.z - ring.z) < ring.rangeM));
       const wait = unsafe ? waitFor(map, ent, goalOf(state, ent), rings) : null;
       if (wait) { auto.x = wait.x; auto.z = wait.z; }
-      if (wait && !auto.told) { auto.told = true; state.events.push({ type: 'auto', what: 'waits', name: auto.name }); }
-      auto.waits = Boolean(wait);
+      auto.waits = false;
+      if (wait) meetOnOurs(state, auto);
     }
     const stop = state.front ? stopsFor(state, map) : '';
-    if (stop) { giveBack(state, stop); return; }
+    // (on its way to wait for a drone it does not go round: it hovers short of what is ahead, until the drone is over)
+    auto.held = Boolean(stop && ent && ent.seen && (auto.waits || (state.front && isBeyond(state, map, ent))));
+    if (auto.held) meetOnOurs(state, auto);
+    if (stop && !auto.held) { giveBack(state, stop); return; }
   }
   const dx = auto.x - heli.x, dz = auto.z - heli.z, away = Math.hypot(dx, dz);
   if (away < AUTOPILOT.THERE_M && (!ent || auto.late)) { giveBack(state, 'there'); return; }
   // (there, it hovers with the nose to where the drone comes from)
-  const off = auto.waits && away < WAIT_M && ent ? angleDelta(heli.yaw, headingOf(ent.x - heli.x, ent.z - heli.z)) : away > 1 ? angleDelta(heli.yaw, headingOf(dx, dz)) : 0;
+  const off = auto.waits && (away < WAIT_M || auto.held) && ent ? angleDelta(heli.yaw, headingOf(ent.x - heli.x, ent.z - heli.z)) : away > 1 ? angleDelta(heli.yaw, headingOf(dx, dz)) : 0;
   // (it climbs to a drone that is higher at once, and comes down to a lower one when near; else it keeps its height, within reason)
   const near = ent && (ent.y > heli.y || Math.hypot(ent.x - heli.x, ent.z - heli.z) < AUTOPILOT.LEVEL_M);
   const cruise = clamp(heli.agl, AUTOPILOT.CRUISE_AGL_M, AUTOPILOT.HIGH_AGL_M) + map.heightAt(heli.x, heli.z);
   const wantY = Math.max(near ? Math.min(ent.y + AUTOPILOT.OVER_M, HELI.CEILING_M) : cruise, auto.floorY);
   let speed = ent ? HELI.MAX_SPEED_MS : HELI.CRUISE_SPEED_MS;
   if (Math.abs(off) > 0.7) speed = AUTOPILOT.TURN_MS;
-  if (auto.waits) speed = Math.min(speed, away > WAIT_M ? away / 12 : 0);
+  if (auto.waits) speed = Math.min(speed, away > WAIT_M && !auto.held ? away / 12 : 0);
   // well under what stands ahead, it climbs before it goes on
   if (auto.floorY - heli.y > AUTOPILOT.CLIMB_FIRST_M) speed = Math.min(speed, AUTOPILOT.CLIMB_MS);
   stick.sx = clamp(off * 2.5, -1, 1);

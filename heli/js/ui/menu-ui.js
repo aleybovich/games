@@ -312,6 +312,7 @@ const LOST_HELI = {
   samRadar: 'A radar-guided missile hit you. Flares do nothing against those: get low.',
   samIr: 'A heat-seeking missile hit you. Throw flares as soon as the warning sounds.',
   r60ru: 'An R-60 fired from a drone or a helicopter hit you. Flares work against those.',
+  ka52: 'Their Ka-52 attack helicopter shot you down. Throw flares at its missiles, and fire yours before it is close.',
   tree: 'The rotor blades broke up in the trees.',
   roof: 'You came down on a roof once too often.',
 };
