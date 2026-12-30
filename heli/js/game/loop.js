@@ -11,6 +11,7 @@ import { dimLamps, dimUnits } from '../engine/models.js';
 import { truckNoise } from '../engine/tanker.js';
 import { stepSim } from '../model/sim.js';
 import { record, poseAt } from '../model/rewind.js';
+import { targetComesNear } from '../model/target-near.js';
 import { missionById } from '../model/missions.js';
 import { skyShare } from '../model/front.js';
 import { TOWNS } from '../model/places.js';
@@ -44,19 +45,23 @@ export function cutTape(t) {
 export function easeIn() { easeLeft = EASE_IN_S; }
 
 /**
- * Fast time is the player's to choose, near the enemy too. Only what cannot wait ends it, and once: a missile on its
+ * Fast time is the player's to choose. What ends it, and once: a target that comes within three miles, a missile on its
  * way, a hit, the engines out, ground or a building right ahead, the start of a landing. A tap makes it fast again even then.
  */
-let trouble = 0;
+let trouble = 0, nearIn = null;
+const near = [];                      // the targets that were near a frame ago (target-near.js)
 export function endFast() {
   if (game.fast) game.slowedAt = game.time;
   game.fast = 0;
 }
-function needsPilot({ heli }) {
+function needsPilot(sim) {
+  const { heli } = sim;
+  if (nearIn !== sim) { nearIn = sim; near.length = 0; }
+  const comes = heli.alive && targetComesNear(sim, near);
   const now = heli.alive ? heli.warn.missiles + (heli.landing ? 1 : 0) + (heli.engineOut && !heli.landed ? 1 : 0) + (heli.pullUp || heli.obstacle ? 1 : 0) : 99;
   const more = now > trouble;
   trouble = now;
-  return more;
+  return more || comes;
 }
 function timeScale(dt) {
   if (easeLeft > 0) {

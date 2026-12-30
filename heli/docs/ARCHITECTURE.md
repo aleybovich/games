@@ -66,6 +66,7 @@ heli/
     actors/                the designer's truck, people (and moves), nozzle, enemy vehicles, dumps and sheds, as they came: parts on joints
     unit-rig.js            the enemy's vehicles as joints: where turrets point, where missiles, shells and drones leave
     field.js               the sheds, command posts and bunkers at launch sites and dumps: where they stand, their solids
+    target-near.js         a target the player knows of has come within three miles: fast time ends
     chatter.js             the small talk on the radio: written lines, picked by what happens (state.talk)
     ground-ai.js           air defence, vehicles, boats
     radar.js               what friendly radar sees, ground control's calls
