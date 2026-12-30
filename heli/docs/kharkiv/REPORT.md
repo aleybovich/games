@@ -41,7 +41,8 @@ The four pictures are 4.81 MB together, under the 5 MB asked for; the whole fold
 route possible. I planted three mistakes and it found them all. In the copy of the game:
 
 - `bases.test.js`: 4 of 5 pass, automatic landing and take-off at every base among them. The fifth fails, see "To plug it in".
-- Three hours of play: 62 drones seen, a raid on each of the 10 targets, 47 drones stopped by the guards, no target lost.
+- Three hours of play, three times with other dice: 61 to 65 drones seen, 43 to 48 stopped by the guards, no target lost. All 10 targets were raided in two of
+  the runs; in the third none went for Bohodukhiv.
 - The game's own `bake-supply.mjs` found a road from each dump to each of its sites, 14 to 50 km. It takes about 5 minutes.
 
 **Models.** Each loads through `js/model/parts.js` and gives the same parts each time. Every sheet faces outward. I drew each from two sides and looked at it.
@@ -75,7 +76,7 @@ route possible. I planted three mistakes and it found them all. In the copy of t
 
 ## To plug it in
 
-1. `js/model/farps.js` has its plans by the south's base ids. The new bases all get the plain plan, so the test "no two are the same" fails until they have their own.
+1. `js/model/farps.js` has its plans by the south's base ids. The new bases all get the plain plan, so the first test of `bases.test.js` stops at "no two are the same" until they have their own; what it would check after that line was not reached.
 2. `js/model/town.js` has no kind `'derzhprom'`, which `LANDMARKS` uses. The other four kinds would show the south's models until these are wired in.
 3. The asset kind `'works'` (rail yards, the tractor works) is new.
 4. South-only names and places sit in `osm-town.js` (`OLD_TOWNS`), `sites.js` (`RUIN_AT`), `config.js` (`FIRST_BASE`), `missions.js`, `campaign.js` and `campaign-ui.js`.
