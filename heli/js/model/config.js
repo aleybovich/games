@@ -1,5 +1,6 @@
 // Every number of the simulation in one place, with its unit in the name. Pure data.
 // Real-world figures are from the research in docs/PLAN.md; where the game departs from them a comment says so.
+import { current } from './region.js';
 
 /** The player's helicopter: Mi-24V. */
 export const HELI = {
@@ -515,7 +516,7 @@ export const HUNT = {
   LANCET: [0.2, 0.45], MISSILE: [0.3, 0.35], MEND_H: 10, NEW_H: 48, UNSEEN_M: 4000, HOME_M: 3000,
 };
 export const WORLD = {
-  CLOCK: 8, FIRST_HOUR: 8, FIRST_BASE: 'farp-chornobaivka',
+  CLOCK: 8, FIRST_HOUR: 8, FIRST_BASE: current().firstBase,
   TICK_S: 1,                     // the ledger is looked through this often
   // the launch sites
   WAKE_M: 25000, SLEEP_M: 29000, // a site nearer than this has its units in the field; farther off it is numbers again

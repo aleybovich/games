@@ -16,7 +16,7 @@ heli/
   css/                     base.css (tokens, buttons, panels) flight.css (touch controls) menu.css map.css
   data/                    the baked map: height.png cover1.png cover2.png aux.png lines.json towns.bin
   js/boot.js               page entry, chooses the region before importing main
-  js/regions/south/        the southern front's box, grid, metres and map paths
+  js/regions/south/        the southern front's map, places, first base, guards and supply roads
   js/main.js               loads the map, builds everything, wires the screens, starts the loop
   js/pwa.js                install prompt and service worker registration (skipped when framed)
   js/model/                pure rules: no DOM, no three.js. Unit-tested in Node
@@ -46,7 +46,7 @@ heli/
     solids.js              a solid thing (a box or a round, from a height to a height) and the questions asked of one
     world.js               what stands where: every solid near a point, on a line, the tallest in a circle (section 5)
     obstacles.js           what the solids do to the game: contact, the call ahead, walls in the way, what burns, a landmark hurt
-    places.js              real towns, things to defend, bases, enemy sites, where waves come in
+    places.js              projects the region's places and wave entries into world metres
     roads.js               roads and railways on the ground: the table of which pass near a point, water crossings
     config.js              every number of the simulation, with units
     state.js               the shape of the simulation state (plain data)
@@ -84,7 +84,7 @@ heli/
     front.js               the endless world, "The front": its ledger (state.front), launch sites, raids, repairs, helicopters
     front-units.js         what every place with units there has in common: awake near the helicopter, numbers elsewhere; which radar is whose
     front-supply.js        its radars, ammunition dumps and convoys: what is sent, what arrives, the lorries on the road
-    supply-roads.js        the ways of the lorries, baked by tools/bake-supply.mjs; do not edit
+    supply-roads.js        the region's lorry routes by launch site
     front-strikes.js       how they hit back at a forward base: anger, howitzer batteries, shells, a base closed and mended
     front-patrol.js        the pair of Ka-52s that looks for a player who has done damage
     front-advice.js        the one thing Control suggests, and why
@@ -169,7 +169,7 @@ heli/
     map-orders.js          on that map: what Control suggests (rings, the bar), Two's panel and the orders it can get
     map-front.js           on that map: the endless world's radars, dumps, batteries and convoys, and what the panel says about each
   tools/bake-map.py        bakes data/ from open geodata (development)
-  tools/bake-supply.mjs    bakes js/model/supply-roads.js, the ways from the dumps to the launch sites (development)
+  tools/bake-supply.mjs    bakes js/regions/south/supply-roads.js, the ways from the dumps to the launch sites (development)
   tools/bake-towns.py      bakes data/towns.bin, the real buildings and streets, from OpenStreetMap (development)
   tools/gen-precache.mjs   regenerates the offline file lists and js/build.js (the version Settings shows)
   tests/unit/              Node tests of the models (and hud-paint: the real HUD painter against a pen that takes notes)
@@ -202,7 +202,7 @@ once at start-up, on any quality, and throws if the text is no longer there, so 
 cannot quietly change the picture (a unit test does the same against the local copy). The bloom's
 blur is checked by its uniforms, not its text, and the opaque drawing context has no check.
 
-Each `regions/<id>/index.js` is plain data with no dependencies on its readers. Only
+Each `regions/<id>/index.js` gathers plain data from its own directory. Outside it, only
 `model/region.js` and boot import region data. Models and screens call `current()` before
 deriving constants. Its first call seals the choice even in Node where imports default to
 south. A second choice needs a fresh page or Node process.
@@ -241,6 +241,11 @@ rule, is in the wrong folder.
   have a setting, off is truly off, and the defaults are gentle.
 
 ## 4. The map data
+
+The region's `places.js` gives positions as `at: [lat, lon]` and wave entries as [lat, lon].
+`model/places.js` puts x and z in the slot of `at`, keeping key and list order.
+`guards.js` and the baked `supply-roads.js` already use world metres.
+`config.js` takes `WORLD.FIRST_BASE` from the region's `firstBase`.
 
 The region gives `geo.js` the box, grid and world dimensions. Paths start at the game root.
 `main.js` checks the decoded width and height against the grid before drawing each picture.
@@ -427,7 +432,7 @@ come without a show. In the designer's `crew-moves.js` `travel` is metres a seco
   `places.js: LAUNCH_SITES[i]`, `sites[i].units[k]` to its `units[k]`. A site's units are in `state.ents` only while the
   helicopter is within `WAKE_M` (until beyond `SLEEP_M`, and as long as a shot at or from them is in the air). They are
   put there one a second, and `note()` writes hull, missiles and losses back each second. Change the ledger, not the
-  units: a new kind of thing at a site is a row in `places.js` (at the end of its `units`, so that old saves still fit)
+  units: a new kind of thing at a site is a row in the region's `places.js` (at the end of its `units`, so that old saves still fit)
   and a price in hours in `WORLD`. `front.radars` and `front.dumps` are kept the same way, by the same code
   (`front-units.js`: `POSTS` is all the places in one list, `holderAt` the ledger's row of each).
 - *What stands on the racks.* A site's drones stand on its launchers: `ent.load` of a launcher that is awake, shared out by
@@ -460,7 +465,7 @@ come without a show. In the designer's `crew-moves.js` `travel` is metres a seco
   A share comes from beyond the map, more of it the fewer sites work.
 - *Our side:* the rules of the campaign, by the hour. What drones come for on a base, the guns there stop a share of
   (`tickGuns`; `killEntity(..., 'guns')` counts for nobody).
-- *Our air defence* (`guard-posts.js`: where; `guard.js`: what it does; `GUARD` in config.js: how well). Gun trucks and
+- *Our air defence* (`guards.js`: where, `guard-posts.js`: layout; `guard.js`: what it does; `GUARD` in config.js: how well). Gun trucks and
   teams with interceptor drones under the ways the drones come in, a Gepard at each place they come for, two missile
   batteries for what is fast. No entities: rows in `front.guard`, plain data, with what they have in the air. A gun's burst
   is one throw of the dice when it is over, worse with range and speed; its tracers are events, sent only with the

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Bakes the ways the enemy's supply lorries drive in the endless world (js/model/supply-roads.js): from each ammunition
+// Bakes the ways the enemy's supply lorries drive in the endless world (js/regions/south/supply-roads.js): from each ammunition
 // dump (places.js: DUMPS) to the sites it feeds. A development tool: run it after moving a dump or a launch site, or
 // after baking the map anew:  node tools/bake-supply.mjs
 // The way is the cheapest over the map's grid: a real road (data/lines.json) costs least, open ground more, woods and
@@ -163,6 +163,6 @@ for (const dump of DUMPS) for (const id of dump.feeds) {
   console.log(`${dump.id} -> ${id}: ${(length(way) / 1000).toFixed(1)} km, ${(road / 1000).toFixed(1)} of it road, ${way.length} points, ${bad} m through trees or walls, ${wet} m of water, ${way.filter(p => p.deck !== null).length} points on bridges`);
   out.push(`  // ${dump.name} to ${site.name}\n  ${JSON.stringify(id)}: ${JSON.stringify(way.map(p => [Math.round(p.x), Math.round(p.z), ...(p.deck === null ? [] : [p.deck])]))},`);
 }
-writeFileSync(new URL('../js/model/supply-roads.js', import.meta.url), `// The ways of the enemy's supply lorries, from the ammunition dump to each launch site, by the site's id: points [x, z] in
+writeFileSync(new URL('../js/regions/south/supply-roads.js', import.meta.url), `// The ways of the enemy's supply lorries, from the ammunition dump to each launch site, by the site's id: points [x, z] in
 // world metres, on a bridge [x, z, the deck's height]. Made by tools/bake-supply.mjs; do not edit. Pure data.
 export const SUPPLY_ROADS = {\n${out.join('\n').replace(/"([a-z-]+)":/g, "'$1':")}\n};\n`);
