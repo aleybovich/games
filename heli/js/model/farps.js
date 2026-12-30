@@ -74,7 +74,7 @@ export const CRATERS = [[4.6, 5.2, 0.4, 1], [-6.8, -7.4, 2, 0.85], [-9.5, 21, 3.
 /** How far behind the trolley's middle whoever pushes it stands (its handle, and the arms: crew-moves.js). */
 export const PUSHER_M = 1.77;
 /**
- * Where the crew of a base lives, in the world: { side, cart: the trolley at home, home: a place behind the sandbags for each of three, lane: how each
+ * Where the crew of a base lives, in the world: { base (its id), side, cart: the trolley at home, home: a place behind the sandbags for each of three, lane: how each
  * comes to it behind the others' backs, exit and corner: the way round the end of that wall }. Each is { x, z, turn }, `turn` as the actors have it (they look along (sin turn, cos turn)).
  * site: { x, z, yaw }, the pad.
  */
@@ -87,7 +87,7 @@ export function crewPlaces(id, site) {
   const toWall = -QUARTER * side;
   const lanes = [2.3, 0.75, -0.8];
   return {
-    side, cart: at(CART[0] * side, CART[1], CART[2] * side),
+    base: id, side, cart: at(CART[0] * side, CART[1], CART[2] * side),
     home: lanes.map(along => behind(0.95, along, toWall)), lane: lanes.map(along => behind(2.4, along, toWall)), exit: behind(1.6, 4.6, toWall), corner: behind(-2.6, 4.4, toWall),
   };
 }

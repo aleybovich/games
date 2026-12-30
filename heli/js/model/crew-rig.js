@@ -29,12 +29,17 @@ function restride(out, share) {
     ankle[0] = sole - hip[0] - knee[0];
   }
 }
+/** The rocket lies across the trolley and goes into the pod end on: how far it has been turned (0..1) at this moment of 'loadRocket'. */
+export function rocketTurned(phase) {
+  const v = Math.max(0, Math.min(1, (phase - 0.4) / 0.26));
+  return v * v * (3 - 2 * v);
+}
 function poseOne({ move, phase, stride }, out) {
   if (CREW[move]) {
     crewPose(move, phase, out);
     if (!CREW[move].loop) out.root[2] = 0;                    // (crew-act.js has it in the person's place)
     if (move === 'loadRocket') {
-      const held = Math.min(1, phase / 0.3) * (1 - Math.max(0, (phase - 0.88) / 0.12));
+      const held = rocketTurned(phase) * (1 - Math.max(0, (phase - 0.88) / 0.12));
       SIDES.forEach((side, i) => { out.joints['shoulder' + side][1] += (i ? 1 : -1) * HANDS_IN_RAD * held; });
     }
   } else {

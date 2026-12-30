@@ -5,6 +5,7 @@ import { gfx } from './gfx.js';
 import { env } from './env.js';
 import { makeActor, facesOf } from './actor.js';
 import { smoulderAt } from './fx.js';
+import { makeCrew, drawCrew } from './base-crew.js';
 import * as BASE_KIT from '../model/actors/base-kit.js';
 import { CRATERS, KIT } from '../model/farps.js';
 import { WORLD } from '../model/config.js';
@@ -16,6 +17,7 @@ const SOCK_UP_M = 6;
 
 const CRATER_LIFT_M = 0.11;           // they lie on the pad's plates
 const SMOKE_SEEN_M = 9000, SMOKE_M = 5, SHUT_S = WORLD.SHUT_H * 3600 / WORLD.CLOCK, FLAMES_SHARE = 0.9;    // the first tenth of the time a base is closed something still burns
+const NO_BASES = [];                  // (the title's helicopter stands in no world)
 let sock = null, craters = null, all = [];
 let warming = false;
 const p = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), turned = new THREE.Quaternion();
@@ -47,7 +49,7 @@ function craterField() {
 export function initBaseLife() {
   sock = kitActor('sock', 'sock', 7.5);
   craters = craterField();
-  all = [sock, craters];
+  all = [sock, craters, ...makeCrew().map(mesh => ({ mesh }))];
   for (const one of all) gfx.scene.add(one.mesh);
 }
 /** While the game loads: the frames drawn now have everything of it before the eye, so that its shaders are ready when it comes. */
@@ -99,18 +101,20 @@ function smokeClosed(sites, bases, t, eye, dt) {
   }
 }
 
-/** Every frame. bases, t: the state's (or a replay's); eye: the camera's place; dt: simulated time that passed (0: nothing smokes); time: the clock the wind blows by. */
-export function drawBaseLife(bases, t, map, eye, dt, time) {
+/** Every frame. pose: the state or a replay's (its bases, t, crew and heli are read); eye: the camera's place; dt: simulated time that passed (0: nothing smokes); time: the clock the wind blows by. */
+export function drawBaseLife(pose, map, eye, dt, time) {
   if (!sock) return;
+  const { bases = NO_BASES, t = 0 } = pose;
   if (warming) {
     p.set(0, 0, -14).applyQuaternion(gfx.camera.quaternion).add(gfx.camera.position);
     for (const one of all) one.mesh.position.copy(p);
     return;
   }
-  baseNear(map, eye);
+  const away = baseNear(map, eye);
   sock.mesh.visible = nearest !== null;
   if (dt > 0) smokeClosed(worldOf(map).sites.bases, bases, t, eye, dt);
   const here = nearest && bases.find(base => base.x === nearest.x && base.z === nearest.z);
+  drawCrew(nearest, pose.crew, pose.heli, t, map, away);
   craters.mesh.visible = Boolean(here && here.closedUntil > t);
   if (!nearest) return;
   drawSock(nearest, time);
