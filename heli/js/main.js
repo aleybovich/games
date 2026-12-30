@@ -6,6 +6,7 @@ import { initShadows, setShadows } from './engine/shadow.js';
 import { setCloudDetail } from './engine/clouds.js';
 import * as terrain from './engine/terrain.js';
 import { setWaterDetail } from './engine/water.js';
+import { initHeldWater } from './engine/held-water.js';
 import { initSky } from './engine/sky.js';
 import { initScenery, setBases, setAssets, updateScenery, setBuildingDetail, setDetailDistance, readyTowns } from './engine/scenery.js';
 import { buildModels, MODEL_KINDS } from './engine/models.js';
@@ -134,7 +135,7 @@ async function boot() {
   await build([
     ['Growing the fields', () => {
       initShadows(game.map);
-      initTextures(); terrain.initTerrain(game.map, gfx.quality, game.map.streets); initSky();
+      initTextures(); terrain.initTerrain(game.map, gfx.quality, game.map.streets); initHeldWater(); initSky();
     }],
     ['Building the towns', () => {
       initScenery(game.map, gfx.quality, game.settings.buildings !== 'plain', game.settings.plants, game.settings.detail);

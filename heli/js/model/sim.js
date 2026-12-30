@@ -64,6 +64,10 @@ export function createSim(map, missionId, options = {}) {
   }
   for (const asset of ASSETS) {
     state.assets.push({ id: asset.id, name: asset.name, kind: asset.kind, x: asset.x, y: map.heightAt(asset.x, asset.z), z: asset.z, hp: asset.hp, maxHp: asset.hp, by: '', wear: 0, ownT: -1e9 });
+    if (asset.model) {
+      const site = worldOf(map).sites.wreckOf(state.assets.length - 1);
+      if (site) Object.assign(state.assets.at(-1), { x: site.x, y: site.items[0].y, z: site.z, fires: site.fires });
+    }
   }
   const heli = state.heli;
   const night = options.night || null;               // a night of the campaign (model/campaign.js nightOf)

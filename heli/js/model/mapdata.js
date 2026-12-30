@@ -14,6 +14,22 @@ export const DEPTH_M_PER_STEP = 40;
 export const WATER_LINE = 0.5;            // a cell with more water than this is water
 export const COVER = { water: 0, trees: 1, built: 2, crop: 3, wetland: 4, sand: 5, road: 6, rail: 7, occupied: 8 };
 
+/**
+ * Water that a dam holds level (the region's `heldWater`): a sector of a ring, over ground that comes down to the low water
+ * under it. engine/held-water.js draws it.
+ */
+export const HELD_WATER = (current().heldWater || []).map(held => {
+  const { x: midX, z: midZ, innerM, outerM, headingDeg, halfDeg } = held;
+  const aheadX = Math.sin(headingDeg * Math.PI / 180), aheadZ = -Math.cos(headingDeg * Math.PI / 180), least = Math.cos(halfDeg * Math.PI / 180);
+  function covers(x, z) {
+    const dx = x - midX, dz = z - midZ;
+    if (dx > outerM || dx < -outerM || dz > outerM || dz < -outerM) return false;
+    const m = Math.sqrt(dx * dx + dz * dz);
+    return m >= innerM && m <= outerM && dx * aheadX + dz * aheadZ >= least * m;
+  }
+  return { ...held, covers };
+});
+
 function channel(pixels, offset) {
   const out = new Uint8Array(GRID_W * GRID_H);
   for (let i = 0, j = offset; i < out.length; i++, j += 4) out[i] = pixels[j];
@@ -55,6 +71,7 @@ export function createMapData(pictures, lines = null, towns = null) {
 
   /** Ground (or water surface) height in metres at world x, z: the same surface the terrain mesh draws. */
   function heightAt(x, z) {
+    for (let i = 0; i < HELD_WATER.length; i++) if (HELD_WATER[i].covers(x, z)) return HELD_WATER[i].levelM;
     return bilinear(h, x, z, 1);
   }
   /** Share 0..1 of a cover layer (COVER.water, COVER.trees, ...) at a point. */

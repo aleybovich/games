@@ -294,6 +294,11 @@ const HALL_LOOK = {
 // ---- one drawing for each kind of item of a layout (model/sites.js), in the item's own frame
 
 const DRAW = {
+  industry(shape, item, lampAt) {
+    drawWorks(shape, item);
+    for (const p of item.lamps) lampAt(...p, LAMP_RED, 1, 0, 1);
+    drawFaces(shape, facesOf(item, item, []).map(({ points, colour }) => ({ points, colour: paint(colour) })));
+  },
   dam(shape, item) {
     drawFaces(shape, facesOf(DAM, item, []).map(({ points, colour }) => ({ points, colour: paint(colour) })));
   },

@@ -22,7 +22,7 @@ const BUILDING_REACH_M = 170;         // no part of a building is further than t
 const TREE_REACH_M = 12;              // nor of a single tree
 const MOST_CHUNKS = 240, MOST_TREE_TILES = 80;
 const TOWN_TOP_M = 70;                // nothing in a town but a tall landmark stands higher than this over its ground
-export const TALLEST_M = 200;         // and nothing at all higher than this
+export const TALLEST_M = ASSETS.some(a => a.model === 'power-cooling') ? 260 : 200;         // and nothing at all higher than this
 const LANDMARK_REACH_M = 400;             // a tall landmark stands within this of where the map says it does
 const STEM_LEAST_M = 0.3;             // a stem's radius, however slight the tree
 const TREE_BATCH = 6000;

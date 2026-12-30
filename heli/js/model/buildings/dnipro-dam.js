@@ -92,11 +92,14 @@ export function build(add, { ruined = false, solid } = {}) {
     block(s, 6.2, 10, -2, 44.6, 56.2);
     post(s, -6, 9, 21, 0, 44.6, concrete, 'body'); post(s, 4, 5.5, 5, 44.6, 55, tuff, 'body'); post(s, 4, 6.2, 5.7, 55, 56.2, pale, 'open'); post(s, 4, 5.6, 2.6, 47.5, 52.5, glass, 'glass', false);
   }
-  // The lower bank drops away under the western approach.
-  for (let i = 0; i < 5; i++) {
-    const s = -HALF - 26 - i * 16, top = 43 - i * 3.5;
-    post(s, 0, 8, 12, 0, top, concrete, 'body');
-    block(s, 8, 12, -12, 0, top);
+  // the wings that hold the high water from the dam to where the banks rise over it
+  for (const dir of [-1, 1]) for (let i = 0; i < 10; i++) {
+    const s = dir * (HALF + 18 + 9.2 + i * 18.4);
+    run([[9, 0], [9, 41.5], [-3, 41.5], [-14, 0]], s - 9.2, s + 9.2, i % 2 ? concrete : pale);
+    if (i === 9) end([[9, 0], [9, 41.5], [-3, 41.5], [-14, 0]], s + dir * 9.2, dir, concrete);
+    block(s, 9.2, 9, -3, 0, 41.5);
+    block(s, 9.2, -3, -9, 0, 20);
+    block(s, 9.2, -9, -14, 0, 8);
   }
   // two cranes that lift the gates
   for (const s of [-205, 148]) {

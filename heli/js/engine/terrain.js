@@ -99,6 +99,17 @@ void main(){
   gl_Position=projectionMatrix*(modelViewMatrix*vec4(position.x,position.y+aStand.x*high,position.z,1.0));
 }`;
 
+// Water a dam holds level (held-water.js): the ground's own water on a flat sheet.
+const HELD_VERTEX = /* glsl */`
+uniform vec2 uWaveFrom;
+varying vec3 vWorld;
+varying vec2 vWave;
+void main(){
+  vWorld=position+modelMatrix[3].xyz;
+  vWave=position.xz+(modelMatrix[3].xz-uWaveFrom);
+  gl_Position=projectionMatrix*(modelViewMatrix*vec4(position,1.0));
+}`;
+
 const FRAGMENT = /* glsl */`
 uniform sampler2D tCover1,tCover2,tAux,tNormal,tNoise,tHash,tDetail;
 uniform highp usampler2D tStreetCells,tStreetList;   // the streets round the eye (engine/street-map.js)
@@ -787,6 +798,13 @@ export function initTerrain(map, quality, streets = null) {
   }
 }
 
+/** The material of a level sheet of water: the ground's own, wherever the map has water. */
+export function heldWaterMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...shared, uInner: { value: new THREE.Vector4(0, 0, -1, 0) }, uOuter: { value: new THREE.Vector4(0, 0, 1e9, 0) } },
+    vertexShader: HELD_VERTEX, fragmentShader: FRAGMENT,
+  });
+}
 /** The material of the standing crops (scenery-canopy.js): the ground's own, on a surface at the crop's height. `range` is its uCanopy. */
 export function canopyMaterial(range, flat, flatMost) {
   return new THREE.ShaderMaterial({ defines: { CANOPY: 1, FLAT_MOST: flatMost }, uniforms: { ...shared, ...flat, uCanopy: { value: range }, uTrod: trodden }, vertexShader: CANOPY_VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide });

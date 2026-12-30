@@ -48,3 +48,19 @@ for (const ruined of [false, true]) test('Zaporizhzhia dam ' + (ruined ? 'breach
   const outside = cornersOutside(p, site.solids, HULL_TOLERANCE_M, () => -Infinity, (x, y, z) => [site.x + x, site.y + y, site.z + z]);
   assert.equal(outside.length, 0, brief(outside));
 });
+
+test('the dam holds its water: level to the wall, and the low river at the foot of it', async () => {
+  const map = await realMap(), site = layoutAsset(map, ASSETS.find(a => a.id === 'zaporizhzhia-dam'), false);
+  const at = (alongM, outM) => { const a = alongM / 575, x = (575 + outM) * Math.sin(a), z = 515 - (575 + outM) * Math.cos(a); return [site.worldX(-x, z), site.worldZ(-x, z)]; };
+  const HIGH = 41.4, LOW = 2.4;
+  for (let s = -540; s <= 540; s += 20) {
+    for (let out = 5; out < 700; out += 15) assert.ok(map.heightAt(...at(s, out)) > HIGH - 0.1, `a hole in the water at ${s}, ${out}`);
+    // where the ground before the wall is lower than the water there is a wall
+    const [x, z] = at(s, 1), ground = map.heightAt(x, z);
+    if (ground < HIGH - 1) assert.ok(site.solids.some(b => holds(b, x, HIGH - 0.5, z)), `nothing holds the water at ${s}`);
+  }
+  for (let s = -180; s <= 200; s += 20) for (const out of [-30, -90]) {
+    assert.ok(map.heightAt(...at(s, out)) < LOW + 3, `the wall is buried at ${s}, ${out}`);
+    if (s > -100) assert.ok(map.isWater(...at(s, out)));
+  }
+});

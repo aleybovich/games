@@ -64,12 +64,12 @@ export const LANDMARKS = [
 /** What the drones come for: well-known civilian places. hp is how many hits it stands. 'works' plays the part the ports play in the south. */
 export const ASSETS = [
   { id: 'zaporizhzhia-dam', name: 'Zaporizhzhia dam', kind: 'power', hp: 6, at: [47.8690, 35.0868], dam: { eastM: 72, southM: 63, headingDeg: 213, lowM: 2.4 } },
-  { id: 'prydniprovska-power', name: 'Prydniprovska power station', kind: 'power', hp: 5, at: [48.4061, 35.1110] },
-  { id: 'sloviansk-power', name: 'Sloviansk power station', kind: 'power', hp: 4, at: [48.8723, 37.7648] },
+  { id: 'prydniprovska-power', model: 'power-cooling', headingDeg: 45, eastM: 433, southM: -250, name: 'Prydniprovska power station', kind: 'power', hp: 5, at: [48.4061, 35.1110] },
+  { id: 'sloviansk-power', model: 'power-cooling', headingDeg: 135, eastM: 60, southM: 20, name: 'Sloviansk power station', kind: 'power', hp: 4, at: [48.8723, 37.7648] },
   // (where the roads of data/donbas/lines.json cross the Dnipro: the bridges are built on those crossings)
   { id: 'dnipro-bridge', name: 'Central bridge at Dnipro', kind: 'bridge', hp: 5, at: [48.4762, 35.0560] },
   { id: 'zaporizhzhia-bridge', name: 'Zaporizhzhia cable bridge', kind: 'bridge', hp: 4, at: [47.8426, 35.0857] },
-  { id: 'zaporizhzhia-steel', name: 'Zaporizhzhia steelworks', kind: 'works', hp: 6, at: [47.8760, 35.1500] },
+  { id: 'zaporizhzhia-steel', model: 'steelworks', headingDeg: 60, eastM: 400, southM: 0, name: 'Zaporizhzhia steelworks', kind: 'works', hp: 6, at: [47.8760, 35.1500] },
   { id: 'kramatorsk-works', name: 'Kramatorsk machine works', kind: 'works', hp: 5, at: [48.7499, 37.5679] },
   { id: 'dnipro-yard', name: 'Dnipro rail yard', kind: 'works', hp: 5, at: [48.48147, 35.11718] },
   { id: 'synelnykove-yard', name: 'Synelnykove rail yard', kind: 'works', hp: 5, at: [48.31650, 35.52610] },

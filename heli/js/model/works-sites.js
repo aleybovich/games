@@ -53,14 +53,20 @@ function ground(map, asset, yard, makeSite) {
   if (!chosen) return null;
   const { site, low, high } = chosen;
   site.keepOut.push({ x: site.x, z: site.z, r: yard ? 165 : 158 });
-  const bed = site.add(yard ? 'railYard' : 'factory', 0, 0, 0, { y: high + 0.25, parts: [], hull: [] });
+  layBed(site, yard ? 'railYard' : 'factory', w, d, low, high);
+  return site;
+}
+
+export function layBed(site, type, w, d, low, high) {
+  const yard = type === 'railYard';
+  const bed = site.add(type, 0, 0, 0, { y: high + 0.25, parts: [], hull: [] });
   const bounds = [-w, low - bed.y - 1, -d, w, 0, d];
   bed.parts.push(['bed', yard ? 'gravel' : 'yard', ...bounds]);
   bed.hull.push(['box', ...bounds]);
   // the banks, twice as wide as they are high, in steps that stay under them
   const [, foot] = bounds;
   for (const part of [0.25, 0.5, 0.75]) bed.hull.push(['box', -w + 2 * foot * part, foot, -d + 2 * foot * part, w - 2 * foot * part, foot * part, d - 2 * foot * part]);
-  return site;
+  return bed;
 }
 
 export function works(map, asset, ruined, makeSite) {

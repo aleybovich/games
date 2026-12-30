@@ -217,7 +217,10 @@ export function hitAsset(state, id, hp, by = 'enemy', x = NaN, y = 0, z = 0, fir
   asset.hp = Math.max(0, asset.hp - hp);
   if (before > asset.hp) asset.by = by;
   if (x === x) lightFire(state, x, y, z, fireM);
-  if (before > 0 && asset.hp <= 0) state.events.push({ type: 'assetLost', asset: id, x: asset.x, z: asset.z });
+  if (before > 0 && asset.hp <= 0) {
+    if (asset.fires) for (const p of asset.fires) lightFire(state, p.x, p.y, p.z, SOLID.HIT_FIRE_M);
+    state.events.push({ type: 'assetLost', asset: id, x: asset.x, z: asset.z });
+  }
   return asset;
 }
 /**

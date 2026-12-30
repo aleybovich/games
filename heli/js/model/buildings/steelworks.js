@@ -1,16 +1,18 @@
 // Steelworks: two blast furnaces, their stoves and stacks, four long halls | 390 x 320 m | top 104 m. +Z front, Y up.
 // Of the kind that stands at Zaporizhzhia, not a copy of it: how many of each, the sizes and the colours are guesses.
-export function build(add) {
+export function build(add, { ruined = false, solid, burntHall } = {}) {
   const rust = 0x7d5140, iron = 0x5a4f4a, steel = 0x6d7a80, dark = 0x34393c, slate = 0x59636a, brick = 0x9c5f49, plaster = 0xb7ab95, concrete = 0xa9a498, glass = 0x46606e, white = 0xd8d4c8, red = 0xa84a35, ore = 0x6b3f33, coke = 0x2c2c2e, glow = 0xff9a3c;
   const B = (x, y, z, w, h, d, c, t = 'body', yaw = 0) => add.box(x, y, z, w, h, d, c, t, yaw);
   /** A round thing of rings [height, radius], n sides, with a lid. */
   function loft(x, z, rings, colour, n = 12, tag = 'body', lid = true) {
+    if (solid) return solid.rings(x, z, rings);
     const p = ([y, r], i) => { const a = (i % n) / n * Math.PI * 2; return [x + r * Math.sin(a), y, z + r * Math.cos(a)]; };
     for (let j = 1; j < rings.length; j++) for (let i = 0; i < n; i++) add.face(Array.isArray(colour) ? colour[(j - 1) % colour.length] : colour, tag, p(rings[j - 1], i), p(rings[j - 1], i + 1), p(rings[j], i + 1), p(rings[j], i));
     if (lid) add.face(lid === true ? dark : lid, tag, ...Array.from({ length: n }, (_, i) => p(rings[rings.length - 1], i)));
   }
   /** A square bar from a to b, h its half width. */
   function tube(a, b, h, colour, tag = 'open') {
+    if (solid) return solid.bar(a, b, h);
     const d = b.map((v, i) => v - a[i]), n = Math.hypot(...d), [x, y, z] = d.map(v => v / n);
     const flat = Math.abs(y) < 0.9, r = flat ? Math.hypot(x, z) : Math.hypot(y, z), u = flat ? [z / r, 0, -x / r] : [0, z / r, -y / r];
     const v = [y * u[2] - z * u[1], z * u[0] - x * u[2], x * u[1] - y * u[0]];
@@ -19,6 +21,8 @@ export function build(add) {
   }
   /** A stack with a dark mouth and, if asked, red and white rings near its top. */
   function stack(x, z, h, r, colour, rings) {
+    if (ruined && rings) return loft(x, z, [[0, r], [36, 4]], iron, 10);
+    if (h >= 80) solid?.stack(x, z, h, r);
     if (!rings) return loft(x, z, [[0, r], [h * 0.93, r * 0.68], [h * 0.93, r * 0.76], [h, r * 0.74]], [colour, dark, dark], 10);
     const at = f => [h * f, r * (1 - 0.36 * f)];
     loft(x, z, [at(0), at(0.55), at(0.64), at(0.73), at(0.82), at(0.91), at(1)], [colour, red, white, red, white, red], 10);
@@ -44,8 +48,11 @@ export function build(add) {
     loft(...c, [[8, 1.4], [15, 6], [27, 6], [33, 1.8]], [iron, rust, iron], 12); for (const u of [-1, 1]) for (const v of [-1, 1]) tube([c[0] + u * 3.7, 0, c[1] + v * 3.7], [c[0] + u * 3.7, 16, c[1] + v * 3.7], 0.45, steel); B(x - s * 13.4, 75.7, z - 3, 3.7, 3.7, 3.7, rust, 'open');
     // the slanting bridge the ore goes up on, and the bins it starts from
     const lo = [x, 5, z - 62], hi = [x, 64, z - 4], w = 2.6, q = (p, dx, dy) => [p[0] + dx, p[1] + dy, p[2]];
-    add.face(steel, 'body', q(lo, -w, 0), q(hi, -w, 0), q(hi, -w, 3.4), q(lo, -w, 3.4)); add.face(steel, 'body', q(hi, w, 0), q(lo, w, 0), q(lo, w, 3.4), q(hi, w, 3.4));
-    add.face(dark, 'body', q(hi, w, 0), q(hi, -w, 0), q(lo, -w, 0), q(lo, w, 0)); add.face(slate, 'open', q(lo, w, 3.4), q(lo, -w, 3.4), q(hi, -w, 3.4), q(hi, w, 3.4));
+    if (solid) solid.bar(lo, hi, w, 3.4);
+    else {
+      add.face(steel, 'body', q(lo, -w, 0), q(hi, -w, 0), q(hi, -w, 3.4), q(lo, -w, 3.4)); add.face(steel, 'body', q(hi, w, 0), q(lo, w, 0), q(lo, w, 3.4), q(hi, w, 3.4));
+      add.face(dark, 'body', q(hi, w, 0), q(hi, -w, 0), q(lo, -w, 0), q(lo, w, 0)); add.face(slate, 'open', q(lo, w, 3.4), q(lo, -w, 3.4), q(hi, -w, 3.4), q(hi, w, 3.4));
+    }
     tube([x - 2, 0, z - 30], [x - 2, 37, z - 30], 0.7, steel); tube([x + 2, 0, z - 30], [x + 2, 37, z - 30], 0.7, steel);
     B(x, 6, z - 72, 64, 12, 16, concrete); B(x, 12.4, z - 72, 66, 0.8, 18, slate, 'open'); for (let k = -3; k <= 3; k++) B(x + k * 9, 3, z - 63.8, 5, 5, 0.4, dark, 'open');
     stack(x + s * 66, z - 22, 82, 4.4, brick, false);
@@ -54,6 +61,7 @@ export function build(add) {
 
   // ---- the halls: low roofs with a raised strip of windows along the ridge, bays marked by pilasters
   function hall(x, z, w, d, h, bays, wall) {
+    if (ruined && w > 260) return burntHall(add, x, z, w, d);
     B(x, h / 2, z, w, h, d, wall); const a = w / 2 + 0.6, b = d / 2 + 0.6, rise = d * 0.1;
     add.face(slate, 'body', [x - a, h, z + b], [x + a, h, z + b], [x + a, h + rise, z], [x - a, h + rise, z]); add.face(slate, 'body', [x + a, h, z - b], [x - a, h, z - b], [x - a, h + rise, z], [x + a, h + rise, z]);
     for (const s of [-1, 1]) { add.face(wall, 'body', [x + s * w / 2, h, z + s * d / 2], [x + s * w / 2, h, z - s * d / 2], [x + s * w / 2, h + rise, z]); B(x + s * (w / 2 + 0.1), h * 0.32, z, 0.4, h * 0.64, d * 0.3, dark, 'open'); }
