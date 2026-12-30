@@ -69,18 +69,22 @@ export function createMapData(pictures, lines = null, towns = null) {
     return ((a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz) * scale;
   }
 
+  /** The held water that lies over the ground here, if any does. */
+  function heldOver(x, z, ground) {
+    for (let i = 0; i < HELD_WATER.length; i++) if (HELD_WATER[i].levelM > ground && HELD_WATER[i].covers(x, z)) return HELD_WATER[i];
+    return null;
+  }
   /** Ground (or water surface) height in metres at world x, z: the same surface the terrain mesh draws. */
   function heightAt(x, z) {
-    const ground = bilinear(h, x, z, 1);
-    for (let i = 0; i < HELD_WATER.length; i++) if (HELD_WATER[i].levelM > ground && HELD_WATER[i].covers(x, z)) return HELD_WATER[i].levelM;
-    return ground;
+    const ground = bilinear(h, x, z, 1), held = heldOver(x, z, ground);
+    return held ? held.levelM : ground;
   }
   /** Share 0..1 of a cover layer (COVER.water, COVER.trees, ...) at a point. */
   function coverAt(layer, x, z) {
     return bilinear(layers[layer], x, z, 1 / 255);
   }
   function isWater(x, z) {
-    return coverAt(COVER.water, x, z) > WATER_LINE;
+    return coverAt(COVER.water, x, z) > WATER_LINE || (HELD_WATER.length > 0 && heldOver(x, z, bilinear(h, x, z, 1)) !== null);
   }
   function isOccupied(x, z) {
     return coverAt(COVER.occupied, x, z) > 0.5;

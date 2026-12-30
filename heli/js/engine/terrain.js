@@ -258,6 +258,9 @@ void main(){
 #ifdef CANOPY
   water=0.0;
 #endif
+#ifdef HELD
+  water=1.0;w=max(w,0.8);
+#endif
 
   // ---- what land and water both need. Everything the chip must compare with the next pixel (how much ground a
   // pixel covers, the looks at pictures with automatic sharpness) is done here, before the branches.
@@ -798,9 +801,10 @@ export function initTerrain(map, quality, streets = null) {
   }
 }
 
-/** The material of a level sheet of water: the ground's own, wherever the map has water. */
+/** The material of a level sheet of water: the ground's own, water all over. */
 export function heldWaterMaterial() {
   return new THREE.ShaderMaterial({
+    defines: { HELD: 1 },
     uniforms: { ...shared, uInner: { value: new THREE.Vector4(0, 0, -1, 0) }, uOuter: { value: new THREE.Vector4(0, 0, 1e9, 0) } },
     vertexShader: HELD_VERTEX, fragmentShader: FRAGMENT,
   });

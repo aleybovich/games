@@ -2,7 +2,7 @@
 export const words = {
   home: 'the cities',
   cities: 'Dnipro · Zaporizhzhia · Kramatorsk',
-  span: 'Dnipro to Donetsk',
+  span: 'Donbas',
   lede: 'The drones come over the front every night. One helicopter, a gun, four missiles and a real map to defend.',
   goals: 'our power stations, our works and rail yards, and the bridges over the Dnipro',
   behind: 'three ammunition dumps, and three radars watch',

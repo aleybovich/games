@@ -45,6 +45,10 @@ for (const id of ['prydniprovska-power', 'sloviansk-power', 'zaporizhzhia-steel'
       assert.equal(held(-30, 249, -52), !ruined);
       // the cooling tower is a wall with air inside it
       for (let a = 0; a < 6.28; a += 0.3) assert.equal(held(112 + 22 * Math.sin(a), 80, 18 + 22 * Math.cos(a)), !ruined);
+      const radius = y => 21.5 * Math.sqrt(1 + ((y - 68) / (y > 68 ? 52 : 46)) ** 2);
+      for (let y = 9; y < 40; y += 0.7) for (let a = 0; a < 6.28; a += 0.09) for (const off of [-3.3, 1.5]) {
+        assert.ok(!held(112 + (radius(y) + off) * Math.sin(a), y, 18 + (radius(y) + off) * Math.cos(a)) || y < 10.5 || (off > 0 && Math.abs(Math.sin(a)) < 0.1), `nothing drawn ${off} m off the wall at ${y} m, ${a}`);
+      }
       for (const y of [10, 35, 60, 80, 95]) assert.ok(!held(112, y, 18) && !held(125, y, 25));
       assert.equal(held(-45, 20, -14), !ruined);
       assert.ok(!held(65, 20, 18));
