@@ -472,13 +472,33 @@ export const GUARD = {
   LOOK_S: 0.5, AIM_S: 1.6, EYE_M: 4.5, AXLE_M: 2.4, FAST_MS: 100,
   SEEN_M: 9000, ROUND_MS: 900, OFF_M: 26,      // tracers are sent out for somebody this near; how far off a burst goes, for each kilometre
   OPEN: 1.5,                        // what flies high and straight (their radar is gone) is hit so much oftener
+  SMALL: { lancet: 0.35, orlan: 0.6 },          // small ones are harder to hit with a gun
   WORD_S: 75, WORD_M: 30000,
+  jammer: { REACH_M: 15000, MAG: 1, STORE: 0, SHOT: 1, LOAD_N: 1, LOAD_S: 1, SUPPLY_H: 1 },          // (jam.js: it needs no ammunition)
   truck: { REACH_M: 1800, MAG: 200, STORE: 800, SHOT: 24, BURST_S: 1.3, REST_S: 1.6, EVERY_S: 0.14, HIT: 0.07, LOAD_N: 200, LOAD_S: 30, SUPPLY_H: 3 },
   gepard: { REACH_M: 3500, MAG: 640, STORE: 640, SHOT: 20, BURST_S: 1.1, REST_S: 1.4, EVERY_S: 0.1, HIT: 0.3, LOAD_N: 20, LOAD_S: 22, SUPPLY_H: 4 },
   // (a slow drone gets a missile only from INNER_M on: farther out it is for the guns and the interceptors)
   battery: { REACH_M: 40000, INNER_M: 15000, LEAST_M: 1000, MAG: 8, STORE: 8, SHOT: 1, REST_S: 4, HIT: 0.85, LOAD_N: 1, LOAD_S: 100, SUPPLY_H: 12, OFF_MS: 30, UP_S: 0.9, ACCEL_MS2: 300, TOP_MS: 850, TURN: 5, FUZE_M: 14, LIFE_S: 70, TRIES: 1 },
   team: { REACH_M: 12000, MAG: 3, STORE: 9, SHOT: 1, REST_S: 5, HIT: 0.4, LOAD_N: 1, LOAD_S: 60, SUPPLY_H: 4, OFF_MS: 2, UP_S: 1.6, ACCEL_MS2: 11, TOP_MS: 78, TURN: 2.2, FUZE_M: 3, LIFE_S: 400, TRIES: 2, ARM_S: 4 },
   TUBES_RAD: -Math.PI / 2, CLEAR_M: 25, SINK_MS: 7, DOWN_S: 300, ROUND_AGAIN_S: 5,
+};
+/**
+ * Jamming (model/jam.js). REACH_M: published figures for stations of this kind lie between 10 and 20 km. share: how many lose
+ * their way on one flight from the edge of a station's reach to the station; an estimate. (Ukraine has said that up to nearly half of
+ * all in a night were lost to jamming, most of them decoys, and that the Gerans' newer aerials have made that harder.) What
+ * is not in the list cannot be jammed. DRIFT: how far beside its mark it comes down, as a share of what it still had to fly.
+ */
+export const JAM = {
+  REACH_M: 15000, EVERY_S: 1, MAST_M: 5.5,
+  KINDS: { gerbera: { by: 'satellites', share: 0.6 }, geran2: { by: 'satellites', share: 0.25 }, geran2armed: { by: 'satellites', share: 0.25 }, orlan: { by: 'link', share: 0.55 }, lancet: { by: 'link', share: 0.3 } },
+  DRIFT: [0.05, 0.15], DRIFT_LEAST_M: 300, DRIFT_MOST_M: 5000,
+};
+/** The enemy's hunt for our air defence (model/guard-hunt.js). Hours are the clock's. LANCET, MISSILE: of those that get there, how many destroy the post, and how many damage it. Estimates. */
+export const HUNT = {
+  FIRST_H: 8, EVERY_H: [6, 14], WORTH: { battery: 4, gepard: 2, jammer: 2, team: 0.6, truck: 0.4 },
+  LANCET_M: 40000,                 // so far from a launch site a Lancet reaches
+  SPOTTER_ALT_M: [1400, 2400], FIND_S: 240, FINDS: 0.6, LANCET_ALT_M: [250, 600], LANCET_GAP_S: 40, TWO: 0.35, WARN_S: 100, OFF_M: 25, BLAST_M: 30, FIRE_M: 4,
+  LANCET: [0.2, 0.45], MISSILE: [0.3, 0.35], MEND_H: 10, NEW_H: 48, UNSEEN_M: 4000, HOME_M: 3000,
 };
 export const WORLD = {
   CLOCK: 8, FIRST_HOUR: 8, FIRST_BASE: 'farp-chornobaivka',

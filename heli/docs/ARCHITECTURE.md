@@ -67,7 +67,9 @@ heli/
     unit-rig.js            the enemy's vehicles as joints: where turrets point, where missiles, shells and drones leave
     field.js               the sheds, command posts and bunkers at launch sites and dumps: where they stand, their solids
     guard-posts.js         our own air defence: where it stands, its solids
-    guard.js               what it does: whom it shoots at, how often it hits, its ammunition, what it leaves to the player
+    guard.js               what it does: whom it shoots at, how often it hits, its ammunition
+    jam.js                 jamming: which drones lose their way, how likely, and what they do then
+    guard-hunt.js          how the enemy gets at it: a spotter, then Lancets or a missile; what is hit and when it is back
     target-near.js         a target the player knows of has come within three miles: fast time ends
     chatter.js             the small talk on the radio: written lines, picked by what happens (state.talk)
     ground-ai.js           air defence, vehicles, boats
@@ -447,9 +449,17 @@ come without a show. In the designer's `crew-moves.js` `travel` is metres a seco
   helicopter within `SEEN_M`. They leave nothing on purpose: what gets past them
   does so because they missed, were busy, were loading or had run dry. A post has a magazine (`left`), a store beside it and
   a lorry some hours off (`tend`), all about as the real ones have; a battery fires at slow drones only from `INNER_M` on,
-  the guns and interceptors get those first. A team's one pilot flies one drone at a time. Nothing destroys them yet. Their
+  the guns and interceptors get those first. A team's one pilot flies one drone at a time. Their
   walls are filed with those of `field.js`, and `world.near` leaves them out for a state without a front. `game/guard-view.js` draws them, `engine/guard-crew.js` the
   people of the nearest post. Moving a post: the test says whether the ground is good.
+- *Jamming* (`jam.js`, `JAM`). The posts of kind 'jammer' shoot at nothing: once a second `guard.js: jam` throws the dice for
+  each drone in their reach and sight. Only kinds in `JAM.KINDS` can lose their way, those that fly by satellites or by a radio
+  link: no jets, no cruise missile. `loseWay` moves the mark of a drone aside and takes its goal from it (`ai.lost`), and it
+  comes down where that leads; an Orlan flies home.
+- *The hunt for our posts* (`guard-hunt.js`, `HUNT`). One at a time: an Orlan circles a post until it has found it, then
+  Lancets, or one ballistic missile where a Lancet does not reach. What gets there throws the dice in `hitPost`: a miss,
+  damage, or a wreck (`unit.outH`, `unit.wreck`). They go for `'guard:<id>'` (`spawn.js: goalPoint`), and count for nothing in
+  the raids or in the day's numbers.
 - *A lost helicopter* sets `front.down` and says `down`; the simulation then stands still until a rewind, or
   `newHelicopter`. With none in reserve `passHours` runs the ledger on to the next delivery.
 - *Nothing grows:* waves that are over, old ruins and felled trees, and Two's and the radio's lists are cleared

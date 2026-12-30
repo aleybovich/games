@@ -17,9 +17,7 @@
 //   { press: true }             the button (or key) the picture says to press
 //   { stick: true }             the stick under the thumb
 // A callout with `only: 'touch'` or `only: 'keys'` is for those players alone.
-import {
-  GUN, AAM, ATGM, ROCKET, FLARE, FLARES, SAM, AIR, HELI, LOAD, MISSILE, AUTOLAND, BASE, REWIND, SOLID, DRONE as DRONES, TANKER, WORLD,
-} from '../model/config.js';
+import { AAM, AIR, ATGM, AUTOLAND, BASE, DRONE as DRONES, FLARE, FLARES, GUN, HELI, HUNT, JAM, LOAD, MISSILE, REWIND, ROCKET, SAM, SOLID, TANKER, WORLD } from '../model/config.js';
 import {
   gunKillSeconds, gunBurstSeconds, gunCoolSeconds, gunRangeForKill, weaveRangeM, rocketWindow, rocketSpan, blastReachM, radarDuckM,
 } from '../model/weapon-facts.js';
@@ -83,7 +81,7 @@ export function helpFacts() {
     truckWait: refuelWait(),
     landReach: metres(AUTOLAND.RANGE_M), rearm: nearest(BASE.REARM_S, 5) + ' seconds',
     newLauncher: playTime(WORLD.LAUNCHER_H), newDump: playTime(WORLD.DUMP_H), newHelicopter: playTime(WORLD.SPARE_H), repair: playTime(WORLD.REPAIR_H), slowRepair: playTime(WORLD.REPAIR_NO_BRIDGE_H),
-    baseShut: playTime(WORLD.SHUT_H), baseShutLong: playTime(WORLD.SHUT_H * WORLD.SHUT_NO_BRIDGE), newBattery: playTime(WORLD.BATTERY_H),
+    baseShut: playTime(WORLD.SHUT_H), baseShutLong: playTime(WORLD.SHUT_H * WORLD.SHUT_NO_BRIDGE), newBattery: playTime(WORLD.BATTERY_H), newPost: playTime(HUNT.NEW_H), jamReach: `${JAM.REACH_M / 1000} km`,
     spares: count(WORLD.SPARES), worldDay: count(Math.round(24 / WORLD.CLOCK)) + ' hours', supply: playTime(WORLD.SUPPLY_H),
     rewind: REWIND.SECONDS + ' seconds', rewindS: REWIND.SECONDS + ' s',
     crownCrash: nearest(SOLID.CROWN_CRASH_MS * 3.6, 5) + ' km/h',
@@ -431,6 +429,8 @@ function frontPage(touch) {
           ['Going there', `On the map pick the site and [Fly there]. The autopilot gives you the controls before the front, and before the reach of air defence it knows of. From there stay low: down at the treetops the big radars do not see you. Not every guard is on the map: a small one shows only when it is seen.`],
           ['Bases', 'Three new ones stand along the Dnipro, minutes from the front: Chornobaivka, Tiahynka and Beryslav. Land on any base to rearm, refuel and repair. Between them and closer still are five rearm points: ammunition, missiles and fuel, but no repairs.'],
           ['Our air defence', 'You are not alone. Gun trucks and teams with small ramming drones wait on the ways the drones come in, a Gepard stands by each place they come for, and two missile batteries take what is fast. Each has only the ammunition a real one carries. It takes time to load, and more comes by lorry hours later, so in a big raid they run dry and drones get past. On the map they are small blue marks, grey while they have nothing to fire; closer up you see what each has left.'],
+          ['Jamming', 'Stations with a mast, at Kherson, Mykolaiv, Odesa and Ochakiv, take the satellites or the radio from drones within {jamReach}: small blue circles on the map. A jammed drone loses its way and comes down beside its target. Decoys often go astray, a Geran now and then, and spotters and Lancets when their radio link breaks. Jamming does nothing to jets and cruise missiles.'],
+          ['They hunt our air defence', 'Once in a while a spotter drone, an Orlan, comes over and circles until it has found one of our posts. Then a Lancet or two follow, or one ballistic missile for a battery far from the front. Shoot the spotter down and nothing comes. Most of them miss or are stopped; a post that is hit is out for hours, red on the map, and one that is destroyed for {newPost} of play.'],
           ['They hit back', 'The more you destroy, the harder they answer. Howitzers behind the front, or drones, go for one of the three bases on the Dnipro. Control warns you: if you stand there, lift off. A base that is hit is closed for {baseShut} of play, or {baseShutLong} when the bridge is gone. Only one is closed at a time, and the map names the nearest open one.'],
           ['Howitzers', `Once a battery has fired it is on the map, and a line runs to the base it shells. Destroy all its howitzers, and no shells fall there for {newBattery} of play.`],
           ['Gunships', 'After you have done damage, a pair of enemy gunships may come looking for you over their side. Control tells you before they can shoot. Fight them with missiles, or fly home: they turn back soon after the front.'],

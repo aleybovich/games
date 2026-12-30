@@ -1,5 +1,6 @@
 // Putting enemies into the state: a wave of drones, a unit on the ground or the water, a gunship on patrol; and a call
 // on the radio about them. The missions' scripts (missions.js) and the endless world (front.js) both use it. Pure.
+import { GUARDS } from './guard-posts.js';
 import { AIR, GROUND, SPAWN, VARY, KA52, SOLID } from './config.js';
 import { worldOf } from './world.js';
 import { newEntity } from './state.js';
@@ -53,8 +54,9 @@ export function addGroup(state, goalName, size, quiet) {
   state.groups.push(group);
   return group;
 }
-/** Where a goal is: an asset by its id, or a base as 'base:<id>'. */
+/** Where a goal is: an asset by its id, a base as 'base:<id>', or a post of our air defence as 'guard:<id>'. */
 export function goalPoint(state, goal) {
+  if (goal.startsWith('guard:')) return GUARDS.find(post => post.id === goal.slice(6));
   const list = goal.startsWith('base:') ? state.bases : state.assets;
   const id = goal.startsWith('base:') ? goal.slice(5) : goal;
   return list.find(item => item.id === id);

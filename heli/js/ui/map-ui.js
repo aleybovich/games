@@ -10,6 +10,7 @@ import { TOWNS, ASSETS, BASES, LAUNCH_SITES, isPoint } from '../model/places.js'
 import { feederOf, playTime, shutNote, siteFacts, whenLine } from '../model/front-words.js';
 import { TWO_ROWS, describeTwo, ordersFor, paintAdvice, showAdvice, suggested } from './map-orders.js';
 import { POST_ROWS, convoyPoint, describePost, paintGuards, paintPosts, paintSupply, postItems, postOf } from './map-front.js';
+import { GUARDS } from '../model/guard-posts.js';
 import { missionById } from '../model/missions.js';
 import { CELL_X_M, CELL_Z_M, HALF_W_M, HALF_H_M, WORLD_W_M, WORLD_H_M, lonToX, latToZ } from '../model/geo.js';
 import {
@@ -898,6 +899,8 @@ function paintTag(ctx, v, ent, state, x, y, r, must) {
     return;
   }
 }
+/** The post of our air defence that 'guard:<id>' means, or undefined. */
+const postOfGoal = goal => GUARDS.find(post => 'guard:' + post.id === goal);
 /** For the contact the player has picked, or the one the weapons look at: where to meet it and where it is going. */
 function paintChase(ctx, v, state) {
   const heli = state.heli;
@@ -907,7 +910,7 @@ function paintChase(ctx, v, state) {
   if (!ent || ent.cls !== 'air' || !isContact(ent)) return;
   worldToScreen(v, ent.x, ent.z, P);
   const ex = P.x, ey = P.y;
-  const goal = ent.goalAsset ? byId(assetsOf(state), ent.goalAsset) : null;
+  const goal = ent.goalAsset ? byId(assetsOf(state), ent.goalAsset) || postOfGoal(ent.goalAsset) : null;
   if (goal) {
     worldToScreen(v, goal.x, goal.z, Q);
     ctx.strokeStyle = C.red;
@@ -920,7 +923,7 @@ function paintChase(ctx, v, state) {
     ctx.stroke();
     ctx.setLineDash(NO_DASH);
     const impact = etaSeconds(distanceM(ent.x, ent.z, goal.x, goal.z), groundSpeed(ent));
-    linePill(ctx, v, 'IMPACT ' + formatEta(impact), ex, ey, Q.x, Q.y, 0.85, C.redText);
+    if (ent.kind !== 'orlan') linePill(ctx, v, 'IMPACT ' + formatEta(impact), ex, ey, Q.x, Q.y, 0.85, C.redText);
   }
   if (ui.steerEnt === ent.id) return;                          // the steering line already shows the way
   const meet = interceptNow(state, ent);
@@ -1786,13 +1789,13 @@ function refreshInfo() {
     flag(left > 0);
     noteText = left > 0 && world.front ? shutNote(world, thing) : left > ALL_NIGHT_S ? 'It was hit: no fuel or weapons here tonight.' : left > 0 ? 'Hit by a missile strike: no fuel or weapons here until it reopens.' : isPoint(thing) ? 'Land on the pad to rearm and refuel. Nothing is mended here: that takes a base.' : 'Land on the pad to rearm, refuel and repair.';
   } else if (sel.type === 'air') {
-    const goal = thing.goalAsset ? byId(assetsOf(world), thing.goalAsset) || basesOf(world).find(base => 'base:' + base.id === thing.goalAsset) : null;
+    const goal = thing.goalAsset ? byId(assetsOf(world), thing.goalAsset) || basesOf(world).find(base => 'base:' + base.id === thing.goalAsset) || postOfGoal(thing.goalAsset) : null;
     const meet = interceptNow(world, thing);
     put('eyebrow', 'Air contact');
     put('speed', `${Math.round(groundSpeed(thing) * 3.6)} km/h`);
     put('alt', `${Math.round(thing.y / 10) * 10} m`);
     put('hdg', formatBearing(bearingDeg(0, 0, velX(thing), velZ(thing))));
-    put('goal', goal ? goal.name : 'Unknown');
+    put('goal', goal ? goal.name : thing.ai && thing.ai.lost ? 'Jammed, off its course' : 'Unknown');
     put('impact', goal ? formatEta(etaSeconds(distanceM(thing.x, thing.z, goal.x, goal.z), groundSpeed(thing))) : '—');
     put('meet', meet && meet.ok ? formatEta(meet.t) : meet && meet.late ? 'Too far away' : 'Too fast to catch');
     steerWord = meet && !meet.ok ? 'Fly there anyway' : 'Fly to intercept';

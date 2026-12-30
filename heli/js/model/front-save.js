@@ -53,7 +53,7 @@ function upgrade(saved, map) {
   if (saved.v === 1) fromFirst(saved, front, newLedger());
   if (saved.v === 2) fromSecond(saved, front, newLedger());
   if (saved.v === 3 && !front.border) front.border = newBorder();
-  if (saved.v === 3 && !(front.guard && front.guard.units.length === GUARDS.length && front.guard.units.every((unit, n) => unit.id === GUARDS[n].id))) front.guard = mendGuard(front.guard);
+  if (saved.v === 3 && !(front.guard && front.guard.units.length === GUARDS.length && front.guard.units.every((unit, n) => unit.id === GUARDS[n].id))) front.guard = mendGuard(front.guard, front.hours);
   withNewBases(saved.state, map);
   if (saved.state.crew === undefined) saved.state.crew = null;       // (the crews of the bases came later, and need nothing of the past)
 }

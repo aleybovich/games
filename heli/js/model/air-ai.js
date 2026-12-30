@@ -3,6 +3,7 @@
 import { AIR, DRONE, DRONE_FLIGHT, KA52, BASE, DEFENCE, SOLID, WORLD } from './config.js';
 import { clamp, angleDelta, approach } from './rng.js';
 import { hurtHeli, launchAtHeli, enemyGun, headingOf } from './weapons.js';
+import { hitPost } from './guard-hunt.js';
 import { clearSight, hitAsset, blastSolids, ruinReachM, topOnWay, overTheRoofs, wallOnWay, wreck } from './obstacles.js';
 import { killEntity } from './weapons.js';
 import { TALLEST_M } from './world.js';
@@ -147,6 +148,7 @@ function strikeHome(state, map, ent, spec, solid = null) {
       state.events.push({ type: 'radio', from: 'control', urgent: true, text: 'Control: ' + base.name + ' is hit. It is closed.' });
     }
   }
+  if (onMark && ent.goalAsset.startsWith('guard:')) hitPost(state, ent.goalAsset.slice(6), ent.y);
   if (!asset || spec.warheadKg <= 0) return;
   hitAsset(state, asset.id, SOLID.HEAVY_HIT_HP, 'enemy', ent.x, ent.y, ent.z);
   countLeak(state, ent);
@@ -243,7 +245,7 @@ function stepStrikeDrone(state, map, ent, spec, dt) {
   if (point) ai.alt = point.alt;
   const tx = point ? point.x : ai.gx, tz = point ? point.z : ai.gz;
   const goalRange = Math.hypot(ai.gx - ent.x, ai.gz - ent.z);
-  if (ent.kind === 'lancet' && goalRange < DRONE_FLIGHT.LANCET_HUNT_M) {
+  if (ent.kind === 'lancet' && goalRange < DRONE_FLIGHT.LANCET_HUNT_M && !ai.lost && !ent.goalAsset.startsWith('guard:')) {
     ai.mode = 'hunt';
     ai.t2 = DRONE_FLIGHT.LANCET_LOITER_S;
     return;
@@ -280,9 +282,15 @@ function callStrike(state, base) {
 /** The Orlan: to the base, then round and round it; left alone long enough it brings a missile strike down on it. */
 function stepSpotter(state, map, ent, spec, dt) {
   const ai = ent.ai;
+  if (ai.mode === 'home') { ai.gx = ai.bx; ai.gz = ai.bz; }                                     // (guard-hunt.js: where it started)
   const dx = ai.gx - ent.x, dz = ai.gz - ent.z;
   const range = Math.hypot(dx, dz);
   ent.speed = spec.speedMs;
+  if (ai.mode === 'home') {
+    turnToward(ent, headingOf(dx, dz), DRONE_FLIGHT.TURN_RAD_S, dt);
+    flyOn(ent, climbTo(state, ent, map, ai.alt, DRONE_FLIGHT.CLIMB_MS, dt), dt);
+    return;
+  }
   if (ai.mode !== 'orbit') {
     const point = routePoint(ent);
     if (point) ai.alt = point.alt;
@@ -295,6 +303,7 @@ function stepSpotter(state, map, ent, spec, dt) {
     const inward = clamp((range - DRONE.SPOTTER_ORBIT_M) / DRONE.SPOTTER_ORBIT_M, -0.7, 0.7);
     turnToward(ent, headingOf(dx, dz) - Math.PI / 2 + inward * Math.PI / 2, DRONE_FLIGHT.TURN_RAD_S, dt);
     const base = baseOfGoal(state, ent);
+    if (!base) ai.orbitT += dt;                         // (it looks for a post of our air defence: guard-hunt.js)
     if (base && base.closedUntil <= state.t) {
       const before = ai.orbitT;
       ai.orbitT += dt;

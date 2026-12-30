@@ -120,8 +120,9 @@ test('hours that go by at once load no more than their time', () => {
 test('nobody spares a drone the player is after', () => {
   const state = quiet(), n = GUARDS.findIndex(post => post.id === 'gepard-mykolaiv'), at = shootersOf(map)[n], ent = drone(state, at.x + 1200, at.z);
   state.heli.targetId = ent.id;
-  for (let i = 0; i < 15 * 3; i++) stepSim(state, map, idle(), 1 / 15);
-  assert.equal(state.front.guard.units[n].target, ent.id);
+  let aimed = false;
+  for (let i = 0; i < 15 * 3; i++) { stepSim(state, map, idle(), 1 / 15); aimed = aimed || state.front.guard.units[n].target === ent.id; }
+  assert.ok(aimed);
 });
 
 test('a mission has no air defence, and none of its walls', () => {

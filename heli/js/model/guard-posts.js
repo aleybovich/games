@@ -1,11 +1,11 @@
 // Where our own air defence stands in the endless world: gun trucks and teams with interceptor drones on the ways the
-// drones come in, a Gepard at each place they come for, and two missile batteries. Game design, not published fact. On
+// drones come in, a Gepard at each place they come for, two missile batteries, and stations that jam (jam.js). Game design, not published fact. On
 // level open ground, off the roads and clear of every house (tests/unit/guard.test.js looks). What they do is
 // guard.js's. Pure.
 import { boxSolid, roundSolid } from './solids.js';
 import { turnOf } from './unit-rig.js';
 
-/** kind: 'truck' 'gepard' 'battery' 'team'. x, z: metres on the map; headingDeg: the way its front faces. */
+/** kind: 'truck' 'gepard' 'battery' 'team' 'jammer'. x, z: metres on the map; headingDeg: the way its front faces. */
 export const GUARDS = [
   { id: 'truck-kherson', kind: 'truck', name: 'Kherson gunners', x: 48164, z: -4449, headingDeg: 170 },
   { id: 'truck-bilozerka', kind: 'truck', name: 'Bilozerka gunners', x: 38000, z: 4000, headingDeg: 150 },
@@ -27,6 +27,10 @@ export const GUARDS = [
   { id: 'gepard-chornomorsk', kind: 'gepard', name: 'Chornomorsk Gepard', x: -101103, z: 31779, headingDeg: 100 },
   { id: 'battery-mykolaiv', kind: 'battery', name: 'Mykolaiv missile battery', x: 12997, z: -30570, headingDeg: 150 },
   { id: 'battery-odesa', kind: 'battery', name: 'Odesa missile battery', x: -90298, z: 7789, headingDeg: 120 },
+  { id: 'jammer-kherson', kind: 'jammer', name: 'Kherson jammer', x: 44342, z: -5558, headingDeg: 150 },
+  { id: 'jammer-mykolaiv', kind: 'jammer', name: 'Mykolaiv jammer', x: 6281, z: -31000, headingDeg: 140 },
+  { id: 'jammer-odesa', kind: 'jammer', name: 'Odesa jammer', x: -95379, z: 12250, headingDeg: 110 },
+  { id: 'jammer-ochakiv', kind: 'jammer', name: 'Ochakiv jammer', x: -30499, z: -1200, headingDeg: 140 },
   { id: 'team-kherson', kind: 'team', name: 'Kherson drone team', x: 35932, z: -10561, headingDeg: 150 },
   { id: 'team-plant', kind: 'team', name: 'Power plant drone team', x: 46336, z: -4107, headingDeg: 150 },
   { id: 'team-dnipro', kind: 'team', name: 'Dnipro mouth drone team', x: 22935, z: -1667, headingDeg: 140 },
@@ -35,13 +39,14 @@ export const GUARDS = [
   { id: 'team-tuzly', kind: 'team', name: 'Tuzly drone team', x: -61699, z: -10178, headingDeg: 130 },
 ];
 /** What stands at a post of a kind: [model, metres to the left of the middle, metres ahead]. */
-const STANDS = { truck: [['guntruck', 0, 0]], gepard: [['gepard', 0, 0]], battery: [['samlauncher', 14, 0], ['samradar', -16, -8]], team: [['stand', 0, 0]] };
+const STANDS = { truck: [['guntruck', 0, 0]], gepard: [['gepard', 0, 0]], battery: [['samlauncher', 14, 0], ['samradar', -16, -8]], team: [['stand', 0, 0]], jammer: [['jammer', 0, 0]] };
 /** Their walls in the frame of the model (+z its front, +x its left), as model/field.js has them. The launcher's tubes stand upright. */
 const MODELS = {
   guntruck: { what: 'a gun truck', r: 8, solid: [['box', -1.05, 0, -2.85, 1.05, 1.35, 2.8], ['box', -0.95, 1.35, -0.6, 0.95, 2, 1.6], ['box', -0.5, 1.35, -2.4, 0.5, 2.6, -0.9]] },
   gepard: { what: 'a Gepard', r: 9, solid: [['box', -1.75, 0, -3.85, 1.75, 1.72, 3.85], ['box', -1.75, 1.72, -2, 1.75, 3.25, 1.5]] },
   samlauncher: { what: 'a missile launcher', r: 12, solid: [['box', -1.55, 0, -5.2, 1.55, 3.3, 5.1], ['box', -1.25, 1.4, -6.1, 1.25, 7.95, -4.7]] },
   samradar: { what: 'a radar', r: 12, solid: [['box', -1.55, 0, -5.2, 1.55, 3.65, 5.1], ['round', 0, -2.755, 0.6, 3.6, 5.9], ['round', 0, -2.755, 2.75, 5.8, 8.9]] },
+  jammer: { what: 'a jamming station', r: 8, solid: [['box', -1.05, 0, -2.75, 1.05, 1.85, 2.76], ['box', -0.12, 1.85, -1.8, 0.12, 4.75, -1.56], ['box', -0.55, 4.7, -2.23, 0.55, 5.5, -1.13]] },
   stand: { what: 'a launch frame', r: 7, solid: [['box', -1.7, 0, -0.4, 0, 1, 0.45], ['box', 0.1, 0, 0.7, 1.75, 0.6, 1.25]] },
 };
 const DUG_IN_M = 1;

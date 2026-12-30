@@ -7,12 +7,15 @@
 //             is being loaded is in, 0: nothing is), doneS (seconds of loading done while hours went by at once), dueH (the hour the lorry comes with more, 0: none is needed), target (an
 //             entity's id, or 0), lookT (when it looks round again), fireT (when it may fire), burst (seconds left of the
 //             burst), said (a burst's shot was heard at), shotAt, wonAt (when it last fired, and last brought one down),
-//             armAt (a team readies a drone since then, or 0) }
+//             armAt (a team readies a drone since then, or 0), outH and wreck (guard-hunt.js) }
 //     air     missiles and interceptors on their way: { id, kind: 'irist' | 'interceptor', post, target, x, y, z, vx, vy, vz, v
 //             (its speed), t, tries, next (the time of its next pass) }
 //     saidT   when Control last had a word about them. stopped: how many they have brought down
-import { AIR, GUARD, WORLD } from './config.js';
+//     jammed  how many have lost their way (jam.js). tickT: what is done once a second is done again then. hunt: guard-hunt.js
+import { AIR, GUARD, JAM, WORLD } from './config.js';
+import { isOut, newHunt, stepHunt } from './guard-hunt.js';
 import { GUARDS, shootersOf } from './guard-posts.js';
+import { isJammable, jamPerS, loseWay } from './jam.js';
 import { clearSight } from './obstacles.js';
 import { nextRandom } from './rng.js';
 import { radio } from './spawn.js';
@@ -21,11 +24,11 @@ import * as LAUNCHER from './actors/sam-launcher.js';
 import * as STAND from './actors/interceptor-stand.js';
 import { killEntity } from './weapons.js';
 
-const newPost = post => ({ id: post.id, left: GUARD[post.kind].MAG, store: GUARD[post.kind].STORE, loadT: 0, doneS: 0, dueH: 0, target: 0, lookT: 0, fireT: 0, burst: 0, said: 0, shotAt: -1e6, wonAt: -1e6, armAt: 0 });
-export const newGuard = () => ({ units: GUARDS.map(newPost), air: [], saidT: -1e6, stopped: 0 });
+const newPost = post => ({ id: post.id, left: GUARD[post.kind].MAG, store: GUARD[post.kind].STORE, loadT: 0, doneS: 0, dueH: 0, target: 0, lookT: 0, fireT: 0, burst: 0, said: 0, shotAt: -1e6, wonAt: -1e6, armAt: 0, outH: 0, wreck: false });
+export const newGuard = (hours = 0) => ({ units: GUARDS.map(newPost), air: [], saidT: -1e6, stopped: 0, jammed: 0, tickT: 0, hunt: newHunt(hours) });
 /** What was saved, by this version or one with other posts: nothing in the air, and every post with the ammunition it had, one that is not known as new. */
-export function mendGuard(saved) {
-  const guard = newGuard();
+export function mendGuard(saved, hours = 0) {
+  const guard = newGuard(hours);
   if (!saved || !Array.isArray(saved.units)) return guard;
   guard.stopped = Number.isFinite(saved.stopped) ? saved.stopped : 0;
   guard.units.forEach((unit, n) => {
@@ -34,6 +37,8 @@ export function mendGuard(saved) {
     unit.left = Math.max(0, Math.min(spec.MAG, had.left));
     unit.store = Math.max(0, Math.min(spec.STORE, had.store));
     unit.dueH = had.dueH;
+    unit.outH = Number.isFinite(had.outH) ? had.outH : 0;
+    unit.wreck = unit.outH > 0 && had.wreck === true;
   });
   return guard;
 }
@@ -96,7 +101,7 @@ function shoot(state, unit, post, at, ent, dt) {
   unit.burst = 0;
   unit.fireT = state.t + spec.REST_S;
   const share = Math.min(1, apart(at, ent) / spec.REACH_M);
-  const slow = Math.min(1, AIR.geran2.speedMs / AIR[ent.kind].speedMs), odds = spec.HIT * (1 - share * share) * slow * (ent.ai.open ? GUARD.OPEN : 1);
+  const slow = Math.min(1, AIR.geran2.speedMs / AIR[ent.kind].speedMs), odds = spec.HIT * (1 - share * share) * slow * (ent.ai.open ? GUARD.OPEN : 1) * (GUARD.SMALL[ent.kind] || 1);
   if (nextRandom(state) < odds) won(state, unit, post, ent);
 }
 function won(state, unit, post, ent) {
@@ -190,20 +195,47 @@ function tend(front, unit, spec, t) {
   }
   if (!unit.loadT && unit.store > 0 && unit.left < spec.MAG && unit.burst <= 0 && (!unit.target || unit.left < spec.SHOT)) unit.loadT = t + spec.LOAD_S;
 }
-export const canFire = (unit, post) => unit.left >= GUARD[post.kind].SHOT;
+export const canFire = (unit, post) => !isOut(unit) && unit.left >= GUARD[post.kind].SHOT;
 const WHAT = { truck: 'rounds', gepard: 'rounds', battery: 'missiles', team: 'drones' };
 /** What a post has, in a few words. */
 export function leftWords(unit, post) {
+  if (isOut(unit)) return unit.wreck ? 'destroyed' : 'damaged';
+  if (post.kind === 'jammer') return 'jamming';
   if (canFire(unit, post)) return `${unit.left} ${unit.left === 1 ? WHAT[post.kind].slice(0, -1) : WHAT[post.kind]}${unit.loadT ? ', loading' : ''}`;
   return unit.store > 0 ? 'reloading' : 'empty, waiting for the lorry';
 }
 
 // ---- a step -----------------------------------------------------------------------------------------------------
 
+/** The stations at work on whatever flies in their reach and can be jammed. */
+function jam(state, map) {
+  const { guard, day } = state.front, places = shootersOf(map);
+  for (const ent of state.ents) {
+    if (!isJammable(ent)) continue;
+    let hold = 0, who = null;
+    for (let n = 0; n < GUARDS.length; n++) {
+      if (GUARDS[n].kind !== 'jammer' || isOut(guard.units[n])) continue;
+      const at = places[n], more = jamPerS(ent.kind, apart(at, ent));
+      if (!more || !clearSight(state, map, at.x, at.y + JAM.MAST_M, at.z, ent.x, ent.y, ent.z)) continue;
+      hold += more;
+      who = GUARDS[n];
+    }
+    if (!hold || nextRandom(state) >= 1 - Math.exp(-hold * JAM.EVERY_S)) continue;
+    if (JAM.KINDS[ent.kind].by === 'satellites') { guard.jammed += 1; day.stopped += 1; }
+    loseWay(state, ent);
+    if (Math.hypot(ent.x - state.heli.x, ent.z - state.heli.z) < GUARD.WORD_M) word(state, `Control: the ${who.name} has thrown one off its course.`);
+  }
+}
 export function stepGuard(state, map, dt) {
   const { front } = state, { guard } = front, places = shootersOf(map), { t } = state;
+  if (t >= guard.tickT) {
+    guard.tickT = t + JAM.EVERY_S;
+    jam(state, map);
+    stepHunt(state, map);
+  }
   for (let n = 0; n < guard.units.length; n++) {
     const unit = guard.units[n], post = GUARDS[n], spec = GUARD[post.kind], at = places[n], guns = post.kind === 'truck' || post.kind === 'gepard';
+    if (post.kind === 'jammer' || isOut(unit)) continue;
     tend(front, unit, spec, t);
     if (t >= unit.lookT && unit.burst <= 0) {
       unit.lookT = t + GUARD.LOOK_S * (0.8 + 0.4 * n / guard.units.length);
@@ -240,6 +272,7 @@ export function restGuard(front, hours) {
   const { units } = front.guard;
   for (let n = 0; n < units.length; n++) {
     const unit = units[n], spec = GUARD[GUARDS[n].kind];
+    if (isOut(unit)) continue;
     order(front, unit, spec);
     if (!unit.store || unit.left >= spec.MAG) { unit.doneS = 0; continue; }         // nothing to load, or no room
     unit.doneS += hours * 3600 / WORLD.CLOCK;

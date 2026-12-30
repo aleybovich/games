@@ -20,13 +20,14 @@ export function drawGuards(pose, map, eye, pixels, dt, viewOf) {
   for (const at of guardsOf(map)) {
     const distance = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z), unit = guard.units[at.post];
     if (distance > SEEN_M) continue;
-    const { group } = viewOf(at.id, at.kind, false), aim = AIMS[at.kind], goal = aim && unit.target ? pose.ents.find(ent => ent.id === unit.target) : null;
+    const { group } = viewOf(at.id, at.kind, Boolean(unit.wreck)), aim = AIMS[at.kind], goal = aim && unit.target && !unit.wreck ? pose.ents.find(ent => ent.id === unit.target) : null;
     turn.px = pixels / Math.max(1, distance);
     turn.aims = Boolean(goal);
     if (goal) aimAt(aim, at.yaw, goal.x - at.x, goal.y - at.y - GUARD.AXLE_M, goal.z - at.z, turn);
     group.position.set(at.x, at.y, at.z);
     group.rotation.set(0, -at.yaw, 0, 'YXZ');
     poseUnit(group, dt, turn);
+    if (unit.outH) continue;
     if (at.kind === 'stand' && distance < PADS_SEEN_M) drawPads(at, unit, turn.px, viewOf);
     if ((at.kind === 'stand' || at.kind === 'guntruck') && distance < least) {
       least = distance;

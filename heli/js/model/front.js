@@ -26,6 +26,7 @@ import { newPatrol, passPatrol, tickPatrol } from './front-patrol.js';
 import { adviceNow, newAdvice, tickAdvice } from './front-advice.js';
 import { newDay, tickDay } from './front-day.js';
 import { newBorder, tickBorder } from './front-border.js';
+import { mendPosts, passHunt } from './guard-hunt.js';
 import { mendGuard, newGuard, passGuard, restGuard, stepGuard } from './guard.js';
 import { nowLine } from './front-words.js';
 
@@ -75,7 +76,7 @@ export function mendLedger(saved) {
   if (!saved || typeof saved !== 'object') return front;
   for (const key of ['hours', 'spareAt', 'supplyAt', 'repairAt', 'lost', 'outs', 'anger']) front[key] = Math.max(0, number(saved[key], front[key]));
   front.spares = Math.min(WORLD.SPARES, Math.max(0, Math.round(number(saved.spares, front.spares))));
-  front.guard = mendGuard(saved.guard);
+  front.guard = mendGuard(saved.guard, front.hours);
   front.sky.at = front.hours;
   front.sky.until = front.hours + WORLD.SKY_H[0];
   // (a save from before there were radars, dumps and more guards has the ones it knew; the rest is new. Lorries that were
@@ -183,7 +184,7 @@ function fillRacks(state, place, site) {
 
 function countRaiders(state) {
   let n = 0;
-  for (let i = 0; i < state.ents.length; i++) if (state.ents[i].alive && isRaider(state.ents[i])) n += 1;
+  for (let i = 0; i < state.ents.length; i++) if (state.ents[i].alive && isRaider(state.ents[i]) && state.ents[i].kind !== 'orlan' && state.ents[i].kind !== 'lancet') n += 1;
   return n;
 }
 /** One of the list, each as likely as weight(it) says; null when none has any. */
@@ -410,11 +411,13 @@ function passHours(state, map, hours) {
   front.raids = [];
   passPatrol(front);
   passGuard(front);
+  passHunt(state);
   for (const group of state.groups) group.more = false;
   for (let i = 0; i < steps; i++) {
     front.hours += hours / steps;
     passConvoys(front, hours / steps);
     passStrikes(state, hours / steps);
+    mendPosts(state);
     restGuard(front, hours / steps);
     tickLedger(state, map);
     repair(state);
@@ -486,6 +489,6 @@ export function stepFront(state, map, dt) {
   state.radarShare = radarShare(state);
   const goals = state.mission.defended;
   goals.length = 0;
-  for (const ent of state.ents) if (ent.alive && ent.goalAsset && !goals.includes(ent.goalAsset)) goals.push(ent.goalAsset);
+  for (const ent of state.ents) if (ent.alive && ent.goalAsset && !ent.goalAsset.startsWith('guard:') && !goals.includes(ent.goalAsset)) goals.push(ent.goalAsset);
   state.mission.objectives[0].text = nowLine(state, adviceNow(state));
 }

@@ -6,10 +6,11 @@ import { clamp, angleDelta, lerp } from './rng.js';
 import { headingOf } from './weapons.js';
 import { worldOf } from './world.js';
 import { threatRings } from './ground-ai.js';
+import { goalPoint } from './spawn.js';
 import { isBeyond, waitFor } from './front-border.js';
 
 const WAIT_M = 500;                    // this near the point it waits at, it hovers
-const goalOf = (state, ent) => (ent.goalAsset.startsWith('base:') ? state.bases.find(base => base.id === ent.goalAsset.slice(5)) : state.assets.find(asset => asset.id === ent.goalAsset));
+const goalOf = (state, ent) => (ent.goalAsset.startsWith('guard:') ? goalPoint(state, ent.goalAsset) : ent.goalAsset.startsWith('base:') ? state.bases.find(base => base.id === ent.goalAsset.slice(5)) : state.assets.find(asset => asset.id === ent.goalAsset));
 
 /**
  * Where a helicopter at `speedMs` meets an aircraft that flies its route to its goal: { x, z, t, ok, late }. late: it
