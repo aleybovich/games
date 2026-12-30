@@ -1,4 +1,4 @@
-// A thermal power station: a cooling tower, a tall stack, the boiler and turbine houses | 330 x 180 m | top 250 m. +Z front, Y up.
+// A thermal power station: a cooling tower, a tall stack, the boiler and turbine houses | 322 x 150 m | top 250 m. +Z front, Y up.
 // The coal-fired kind of the Donbas and the Dnipro, no real one; nothing nuclear. All sizes and colours are guesses.
 export function build(add) {
   const concrete = 0xb9b5a8, pale = 0xcfcbbd, inside = 0x7f7d75, dark = 0x343a3d, steel = 0x66747b, slate = 0x59636a, plaster = 0xc4b69c, glass = 0x46606e, white = 0xdcd8cd, red = 0xa84a35, coke = 0x2b2b2d, water = 0x5f7a80;

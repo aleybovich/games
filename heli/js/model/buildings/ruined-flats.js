@@ -1,4 +1,4 @@
-// A five-storey block of flats of the 1960s with one of its four stairwells gone | 66 x 13 m | top 17 m. +Z front, Y up.
+// A five-storey block of flats of the 1960s with one of its four stairwells gone | 66 x 13 m (25 m with the rubble) | top 18 m. +Z front, Y up.
 // The kind that stands ruined all over the towns at the front, no real one. The same every time: what is broken is worked out from
 // the number of the window, not by chance.
 export function build(add) {

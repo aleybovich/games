@@ -1,4 +1,4 @@
-// Coal mine: a steel headframe over the shaft with its buildings | 96 x 74 m | top 58 m. +Z front, Y up.
+// Coal mine: a steel headframe over the shaft with its buildings | 86 x 91 m | top 58 m. +Z front, Y up.
 // A mine of the Donbas kind, no real one: a lattice tower with two pairs of wheels, a slanting leg toward the winding house, the
 // brick house over the shaft, a covered belt up to the coal bunker over a railway track, a boiler chimney. All sizes are guesses.
 export function build(add) {

@@ -1,4 +1,4 @@
-// Steelworks: two blast furnaces, their stoves and stacks, four long halls | 420 x 300 m | top 104 m. +Z front, Y up.
+// Steelworks: two blast furnaces, their stoves and stacks, four long halls | 390 x 320 m | top 104 m. +Z front, Y up.
 // Of the kind that stands at Zaporizhzhia, not a copy of it: how many of each, the sizes and the colours are guesses.
 export function build(add) {
   const rust = 0x7d5140, iron = 0x5a4f4a, steel = 0x6d7a80, dark = 0x34393c, slate = 0x59636a, brick = 0x9c5f49, plaster = 0xb7ab95, concrete = 0xa9a498, glass = 0x46606e, white = 0xd8d4c8, red = 0xa84a35, ore = 0x6b3f33, coke = 0x2c2c2e, glow = 0xff9a3c;

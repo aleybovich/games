@@ -7,7 +7,7 @@ looked for. Sums marked *(ours)* are plain arithmetic, not reported.
 ## How it differs from the south and from Kharkiv
 
 **The front runs through the land.** In the south a wide river lies between the sides, at Kharkiv the state border. Here it is a line
-through fields and towns, some 330 km long inside the box *(ours, from the map)*, and it bends round the cities. Zaporizhzhia has it about 20 km away [1], Kramatorsk a
+through fields and towns, some 320 km long inside the box with its small bends smoothed out, over 400 km with them *(ours, from the map)*, and it bends round the cities. Zaporizhzhia has it about 20 km away [1], Kramatorsk a
 little over 10 km in August 2026 [2].
 
 **Small drones own the ground near it.** FPV drones make a "kill zone" on both sides: about 25 km deep by one account [3], roughly 30 km by another [4]. By the

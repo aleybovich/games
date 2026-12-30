@@ -1,4 +1,4 @@
-// The dam at Zaporizhzhia with its two power houses | 930 x 270 m | top 57 m. +Z front (downstream, the low water), Y up.
+// The dam at Zaporizhzhia with its two power houses | 930 x 330 m | top 61 m. +Z front (downstream, the low water), Y up.
 // Nothing here says where anything military is: a public landmark of 1932, from OpenStreetMap's outlines (ODbL). y = 0 is the
 // low water below the dam; the high water behind it stands at 39 m. The dam is an arc of 47 equal bays, the newer power house
 // stands along the arc in front of its left end (+x), the old one by itself at the right bank (-x). Heights above the water,
