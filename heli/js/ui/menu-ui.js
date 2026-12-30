@@ -88,7 +88,8 @@ function renderFronts(states) {
     const seg = el('button', 'seg' + (front.id === here ? ' on' : ''), front.label, { 'aria-pressed': String(front.id === here) });
     if (front.id !== here) seg.addEventListener('click', async () => {
       $('#tKept').textContent = states?.[front.id] === 'here' ? `Opening ${front.label}…` : `Downloading ${front.label} (${front.megabytes} MB)…`;
-      if (!await openFront(front.id)) $('#tKept').textContent = `${front.label} is not on this device yet, and there is no connection to download it.`;
+      const came = await openFront(front.id);
+      $('#tKept').textContent = came ? `${front.label} is on this device now: tap it to go there` : `${front.label} is not on this device yet, and there is no connection to download it.`;
     });
     return seg;
   }));

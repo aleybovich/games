@@ -65,8 +65,8 @@ export const ASSETS = [
   { id: 'eskhar-power', name: 'Eskhar power plant', kind: 'power', hp: 4, at: [49.8033, 36.5997] },
   { id: 'osnova-yard', name: 'Osnova rail yard', kind: 'works', hp: 6, at: [49.9305, 36.2480] },
   { id: 'tractor-works', name: 'Kharkiv tractor works', kind: 'works', hp: 5, at: [49.9568, 36.3795] },
-  { id: 'liubotyn-yard', name: 'Liubotyn rail yard', kind: 'works', hp: 5, at: [49.94126, 35.92709] },
-  { id: 'bohodukhiv-yard', name: 'Bohodukhiv station', kind: 'works', hp: 4, at: [50.15672, 35.48991] },
+  { id: 'liubotyn-yard', name: 'Liubotyn rail yard', kind: 'works', hp: 5, at: [49.94080, 35.92752] },
+  { id: 'bohodukhiv-yard', name: 'Bohodukhiv station', kind: 'works', hp: 4, at: [50.15690, 35.48988] },
   { id: 'shevchenkove-yard', name: 'Shevchenkove station', kind: 'works', hp: 4, at: [49.69462, 37.17561] },
   // (where the main road of data/kharkiv/lines.json crosses the Siverskyi Donets: the bridge is built on that crossing)
   { id: 'chuhuiv-bridge', name: 'Chuhuiv bridge', kind: 'bridge', hp: 4, at: [49.8440, 36.7025] },

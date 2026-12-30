@@ -1,12 +1,14 @@
 // Which front is played, and which of them are on the device already.
 import { FRONTS, FRONT_KEY } from '../regions/list.js';
+import { game } from './state.js';
 import { storage, lasting } from './storage.js';
 
 const has = async file => !!(await caches.match(new URL(file, location.href).href));
 /** Fetches a file to its end: the worker keeps a copy of what goes by (sw.js). */
 async function load(file) {
   const answer = await fetch(file);
-  if (!answer.ok) throw new Error(`${file}: ${answer.status}`);
+  // (a network that asks to sign in answers everything with a page of its own)
+  if (!answer.ok || /html/.test(answer.headers.get('content-type'))) throw new Error(`${file}: ${answer.status}`);
   await answer.arrayBuffer();
 }
 
@@ -16,6 +18,7 @@ async function load(file) {
  */
 export async function openFront(id) {
   try { for (const file of FRONTS.find(front => front.id === id).files) await load(file); } catch (error) { return false; }
+  if (game.mode !== 'title' && game.map) return true;      // (the player did not wait and flies: the map is here for the next time)
   const fields = new URLSearchParams(location.hash.slice(1));
   fields.delete('region');
   try { if (!lasting) throw new Error('nothing is kept here'); storage.setItem(FRONT_KEY, id); } catch (error) { fields.set('region', id); }
