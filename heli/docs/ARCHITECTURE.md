@@ -39,6 +39,7 @@ heli/
     canopy.js              the tall crops as closed surfaces with sides, as the air sees them, and the straw bales
     crops.js               what grows in each field, where its plants and the wild flowers stand; the shader's field colours
     sites.js               bases, landmarks, wrecks and bridges laid out as parts: each part a shape to draw and a solid
+    farps.js               the seven forward bases: what stands where on each, craters, the places of their crew
     solids.js              a solid thing (a box or a round, from a height to a height) and the questions asked of one
     world.js               what stands where: every solid near a point, on a line, the tallest in a circle (section 5)
     obstacles.js           what the solids do to the game: contact, the call ahead, walls in the way, what burns, a landmark hurt
@@ -57,6 +58,10 @@ heli/
     tanker.js              the fuel truck for dry tanks in a field: state.tanker, when it comes, what it gives, the words
     tanker-way.js          where it stops and how it drives in and out, clear of everything
     tanker-act.js          its visit as a list of stages; where truck, driver, nozzle and hose are at a moment of it
+    crew.js                the ground crew of a forward base: state.crew, what they are at and what makes them change
+    crew-act.js            that as steps for each of the three; where they and their trolley are at a moment of it
+    crew-way.js            ways on foot round a standing helicopter, the trolley's way to a stub wing
+    crew-rig.js            the crew's moves and the common ones as one, a stride made to fit
     person-rig.js          a shorter stride, a turn with a load, a hand led to a handle: on top of the designer's moves
     actors/                the designer's truck, person (and moves) and nozzle, as they came: parts on joints
     chatter.js             the small talk on the radio: written lines, picked by what happens (state.talk)
@@ -119,6 +124,8 @@ heli/
     models-kit.js          the shape toolkit; models-paint.js the painted skins; -mi24 -air -ground -shots the shapes
     actor.js               anything with joints from a module of parts, as one skinned mesh; a hose
     tanker.js              the fuel truck's visit drawn: truck, driver, nozzle, hose, lamps, dust
+    base-life.js           what moves on a forward base: the windsock, craters and smoke, light under the lamps
+    base-crew.js           its three people, the trolley and the rocket in hand: one draw call
     particles.js           pooled point sprites: fire, smoke, sparks, spray
     fx.js                  tracers, missile trails, explosions, flares, wrecks burning
   js/game/                 the running game: owns `game`, calls models and engine
@@ -350,7 +357,7 @@ happens. (The front keeps the names of two rows and when it began to turn from o
 **Rewind** (`model/rewind.js`): `createHistory()`, `record(history, state)` every step (it keeps a
 JSON snapshot every `REWIND.SNAPSHOT_EVERY_S` for `REWIND.SECONDS`), `span(history)` →
 `{ from, to }` in sim seconds, `poseAt(history, t)` → an interpolated light copy
-`{ heli, ents, shots, flares, wing, tanker, ruins, felled, assets }` for drawing a replay, `restore(history, t)` → a full state to fly
+`{ heli, ents, shots, flares, wing, tanker, crew, ruins, felled, assets, bases }` for drawing a replay, `restore(history, t)` → a full state to fly
 on from (and the history forgets what came after).
 
 **Dry tanks** (`model/tanker.js`): a helicopter that stands with dry tanks on land, away from an open base, gets a
@@ -366,6 +373,18 @@ says where everything is, so a replay only needs another `t`. `heli.held` keeps 
 puts the clock back to normal at the event `ready`. Events: `{ type: 'tanker', what }`: called, here, flow, ready, gone (the
 helicopter is up again). Angles called `turn` in these files are the models' own, which face +z: forward is
 (sin turn, cos turn), and a heading is pi - turn.
+
+**The crew of a forward base** (`model/crew.js`) follows the rules of service and makes none: a base rearms, refuels
+and repairs as `flight.js` has it whether anybody is there or not, and lifting off is never held up. `state.crew` (null:
+nobody is near, they are at home behind the sandbags) is small plain data: the `stage` ('meet' it is coming in, 'work',
+'done', 'clear' everybody home at a run, 'tidy' the trolley is fetched, 'cover' shells or drones are due), the seconds
+`t` since it began, how the helicopter stands, and `from`, where each of the three stood when it began. From that record
+and the base's layout `crewAct(site, crew, heli, clock, map, out)` (`crew-act.js`) works out a list of steps for each and looks a
+moment up in it, so pause, rewind and replay need nothing of their own, and nobody ever jumps: a stage goes on from where the last
+one left them. `from` is replaced, never changed: the worked-out steps are remembered by it. Whoever would walk into
+another holds back a little first (`HOLDS`). The trolley goes to the stub wing on its own side of the pad when a clean way leads there
+(`crew-way.js: cartWay`); when the helicopter stands so that none does, or farther than `PAD_OFF_M` from the pad's middle, the rockets
+come without a show. In the designer's `crew-moves.js` `travel` is metres a second, in `person-moves.js` metres a cycle: `crew-rig.js: MOVE` has both as metres a cycle.
 
 **The front** (`model/front.js`) is the endless world: mission id `world`, a script in `missions.js` with a step of its own
 (`own: stepFront`) in place of waves, winning and losing. Nothing ends it. Its rules:
@@ -427,7 +446,8 @@ helicopter is up again). Angles called `turn` in these files are the models' own
 
 **Keeping it** (`model/front-save.js`, key `shahedhunter.world.v1`): the whole state, and beside it what lasts (`kept`:
 ledger, places, store, hour, base). Continue flies on from the state when this version of the game can: same
-`STATE_VERSION`, every field of `newState` and `newHeli` there, bases, landmarks and sites the same. Otherwise a new state is
+`STATE_VERSION`, every field of `newState` and `newHeli` there, bases, landmarks and sites the same. (`crew` came later than the
+rest and is null in a save without it.) Otherwise a new state is
 made from `kept`, on a base. **Raise `STATE_VERSION` when a field changes its meaning**; a field that is new or a place that
 moved is noticed by itself. A save of version 1 (before there were radars, dumps and convoys) gets those as new
 (`upgrade`) and flies on, and so does one of version 2 (before they hit back: `tests/unit/world-save-v2.json` is one). `flow.js: keepWorld` saves every `SAVE_EVERY_S`, at a pause, on landing, on leaving.
@@ -454,6 +474,8 @@ A solid (`solids.js`) is a box or a round from one height to another, with a nam
   Buildings on Plain the simulation still flies against the detailed models' solids;
 - hangars, masts, fuel tanks, cranes, silos, cooling towers, pylons (no wires), bridges (deck and
   piers; under a span is open), television towers, and the wreck of a landmark that has been lost;
+- tents, hut, dugout, ammunition, lamp masts and windsock of the forward bases (`farps.js: KIT_HULL`, the designer's `base-kit.js`).
+  Nothing over 1.2 m stands within 16 m of a pad's middle, and 30 degrees to either side of the nose and the tail are free;
 - every tree, a wood's as much as a belt's: a stem and a crown, the drawn tree to half a metre.
   There is no canopy over a wood apart from its trees' crowns (`world.leavesTopAt` is the top of
   the crowns over a point). The stem and the crown are measured from the designer's shape
@@ -1059,6 +1081,13 @@ map's middle. One material for all of them, lit like the vehicles: parts tagged 
 before the eye in the frames that warm the shaders (`warmTanker`). The chase view turns to the truck while it is
 awaited (`camera.js: visited`). Crops lie flat under the helicopter, on the truck's track and where the driver walks
 (`tanker-act.js: laidFlat` -> `scenery-flora.js: layCropsFlat`, at most twelve strips).
+
+A forward base is drawn in two ways. What stands still is in the site's one mesh (`scenery-sites.js: drawKit`, near and far with the
+kit's own `detail`), the pad in a mesh of its own laid on the ground without depth, so it can neither hover nor flicker. What moves is
+`engine/base-life.js`, for the one base nearest the eye: the sleeve of the windsock (`env.mood.wind`), craters while the base is
+closed, pools of light under the lamp masts by night, and the crew. `base-crew.js` puts three people, trolley and rocket into one module of parts
+(each person's joints with a number after their names), so all of them are one skinned mesh and one draw call; within
+`NEAR_M` it has the full shapes, beyond it the designer's plain ones. A closed base smokes for as far as smoke is seen (`smoulderAt`).
 
 ### Towns
 

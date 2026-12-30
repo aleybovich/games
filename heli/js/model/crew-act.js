@@ -18,7 +18,7 @@ export const MARSHAL = 0, LOADS = 1, FEEDS = 2;
 const WALK_MS = 1.4, RUN_MS = 2.65, PUSH_MS = 1.35, PULL_MS = 1.2, RAMP_S = 0.5;
 const MELT_S = 0.28;                  // one move goes over into the next in this time
 const QUARTER = Math.PI / 2, QUARTER_S = 0.62, TURN_LEAST_RAD = 0.3, SWING_S = 0.4, STEP_LEAST_M = 0.15, RUN_LEAST_M = 1.2, SWING_RADS = 5;
-const MEET = [4.5, 14.2], WAIT = [12, 11], FACE = [3, 13.5], GUN = [1.55, 5.25];      // [right, ahead]: where 0 marshals (toward the crew's own side), where 2 waits meanwhile, where 0 stands before a helicopter that points elsewhere, where the belt is fed
+const MEET = [2, 14.2], WAIT = [12, 11], FACE = [2, 13.5], GUN = [1.55, 5.25];      // [right, ahead]: where 0 marshals (toward the crew's own side), where 2 waits meanwhile, where 0 stands before a helicopter that points elsewhere, where the belt is fed
 const PAD_HALF_M = 12, PLATE_M = 0.055;
 const LOADS_MOST = 12;                // rockets one after the other: longer than any rearming
 const COVER_RISE = 1.1;               // up again so much quicker than down
@@ -184,7 +184,7 @@ function layOut(site, crew, way, holds) {
   }
   if (stage === 'work') {
     const { at } = people[MARSHAL], seen = inPose(pose, at.x, at.z);
-    if (behind(MARSHAL) || seen.ahead < 8 || Math.abs(seen.right) > 9 || Math.hypot(seen.right, seen.ahead) > 22) to(MARSHAL, worldOfPose(pose, FACE[0] * side, FACE[1]), 'duckRun');
+    if (behind(MARSHAL) || seen.ahead < 8 || Math.abs(seen.right) > 3.5 || Math.hypot(seen.right, seen.ahead) > 22) to(MARSHAL, worldOfPose(pose, FACE[0] * side, FACE[1]), 'duckRun');
     people[MARSHAL].face(Math.atan2(crew.hx - at.x, crew.hz - at.z)).act('stand', Infinity, watch);
     if (crew.gun) {
       const s = inPose(pose, people[FEEDS].at.x, people[FEEDS].at.z).right >= 0 ? 1 : -1;

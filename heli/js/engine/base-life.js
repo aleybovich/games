@@ -3,8 +3,9 @@
 import { THREE } from './three.js';
 import { gfx } from './gfx.js';
 import { env } from './env.js';
-import { makeActor, facesOf } from './actor.js';
+import { makeActor, facesOf, glowActors } from './actor.js';
 import { smoulderAt } from './fx.js';
+import { truckNoise } from './tanker.js';
 import { makeCrew, drawCrew } from './base-crew.js';
 import * as BASE_KIT from '../model/actors/base-kit.js';
 import { CRATERS, KIT } from '../model/farps.js';
@@ -18,9 +19,11 @@ const SOCK_UP_M = 6;
 const CRATER_LIFT_M = 0.11;           // they lie on the pad's plates
 const SMOKE_SEEN_M = 9000, SMOKE_M = 5, SHUT_S = WORLD.SHUT_H * 3600 / WORLD.CLOCK, FLAMES_SHARE = 0.9;    // the first tenth of the time a base is closed something still burns
 const NO_BASES = [];                  // (the title's helicopter stands in no world)
-let sock = null, craters = null, all = [];
+const POOL_M = 15, POOL_AHEAD_M = 10, POOL_UP_M = 0.16, POOLS = 2, POOL = [0.085, 0.06, 0.031], NIGHT_FROM = 0.2;       // the light of a lamp mast on the ground, by night
+const LAMP_LIGHT = 0.4, WORK_LIGHT = 0.1;       // (as at the fuel truck: tanker.js)
+let sock = null, craters = null, pools = null, lit = null, all = [];
 let warming = false;
-const p = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), turned = new THREE.Quaternion();
+const p = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), turned = new THREE.Quaternion(), size = new THREE.Vector3(), poolAt = new THREE.Matrix4();
 
 /** One of the kit's things as an actor. joint: only what hangs on that joint of it (the rest stands in the site's own mesh). */
 function kitActor(name, joint, reachM) {
@@ -46,10 +49,43 @@ function craterField() {
   field.mesh.renderOrder = 3;                          // over the pad, which leaves no mark in the depth buffer
   return field;
 }
+/** Soft round pools of light under the lamp masts, one draw call for all of a base's. */
+function lightPools() {
+  const RINGS = 5, ROUND = 28, geometry = new THREE.RingGeometry(0.001, 1, ROUND, RINGS).rotateX(-Math.PI / 2), { position } = geometry.attributes;
+  const colour = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) { const r = Math.min(1, Math.hypot(position.getX(i), position.getZ(i))); colour.fill((1 - r * r) ** 2, i * 3, i * 3 + 3); }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colour, 3));
+  const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -40 }), POOLS);
+  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 50);
+  mesh.visible = false;
+  return { mesh };
+}
+/** Lays them before the masts of a base, each leaning with the ground there. */
+function layPools(site, map) {
+  const masts = site.items.filter(item => item.type === 'floodlight');
+  pools.mesh.count = Math.min(POOLS, masts.length);
+  for (let i = 0; i < pools.mesh.count; i++) {
+    const { x, z, heading } = masts[i], reach = 8, px = x + Math.sin(heading) * POOL_AHEAD_M, pz = z - Math.cos(heading) * POOL_AHEAD_M;
+    p.set(map.heightAt(px - reach, pz) - map.heightAt(px + reach, pz), 2 * reach, map.heightAt(px, pz - reach) - map.heightAt(px, pz + reach)).normalize();
+    turned.setFromUnitVectors(UP, p);
+    pools.mesh.setMatrixAt(i, poolAt.compose(p.set(px - site.x, map.heightAt(px, pz) - site.y + POOL_UP_M, pz - site.z), turned, size.setScalar(POOL_M)));
+  }
+  pools.mesh.instanceMatrix.needsUpdate = true;
+  pools.mesh.position.set(site.x, site.y, site.z);
+}
+function drawLight(site, map) {
+  const { night } = env;
+  if (!truckNoise.on) glowActors(LAMP_LIGHT, LAMP_LIGHT, WORK_LIGHT * night);
+  pools.mesh.visible = night > NIGHT_FROM;
+  if (!pools.mesh.visible) return;
+  if (lit !== site) { layPools(site, map); lit = site; }
+  pools.mesh.material.color.setRGB(POOL[0] * night, POOL[1] * night, POOL[2] * night);
+}
 export function initBaseLife() {
   sock = kitActor('sock', 'sock', 7.5);
   craters = craterField();
-  all = [sock, craters, ...makeCrew().map(mesh => ({ mesh }))];
+  pools = lightPools();
+  all = [sock, craters, pools, ...makeCrew().map(mesh => ({ mesh }))];
   for (const one of all) gfx.scene.add(one.mesh);
 }
 /** While the game loads: the frames drawn now have everything of it before the eye, so that its shaders are ready when it comes. */
@@ -116,7 +152,8 @@ export function drawBaseLife(pose, map, eye, dt, time) {
   const here = nearest && bases.find(base => base.x === nearest.x && base.z === nearest.z);
   drawCrew(nearest, pose.crew, pose.heli, t, map, away);
   craters.mesh.visible = Boolean(here && here.closedUntil > t);
-  if (!nearest) return;
+  if (!nearest) { pools.mesh.visible = false; return; }
+  drawLight(nearest, map);
   drawSock(nearest, time);
   if (craters.mesh.visible) lieOn(craters.mesh, nearest, map);
 }
