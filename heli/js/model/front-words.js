@@ -9,7 +9,7 @@ import { ASSETS, BASES, BATTERIES, DUMPS, LAUNCH_SITES, RADARS } from './places.
 import { away, planned, standing } from './front-units.js';
 import { gunsUp, hasBridge, isPlotted } from './front-strikes.js';
 import { gunshipsNear } from './front-patrol.js';
-import { arrivesIn, cargoOf, convoyAt, dumpOf, isOnRoad, launcherIn, sitesOf, stacksUp, stopIt } from './front-supply.js';
+import { alsoRound, arrivesIn, cargoOf, convoyAt, dumpOf, isOnRoad, launcherIn, sitesOf, stacksUp, stopIt } from './front-supply.js';
 
 const NEAR_SITE_M = 13000, NEAR_CONVOY_M = 7000;
 export const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -37,8 +37,8 @@ export function radarFacts(front, i) {
   const place = RADARS[i], holder = front.radars[i], up = standing(place, holder, 'radar') > 0, back = up ? 0 : backIn(front, place, holder, 'radar');
   return {
     up, guards: guardsOf(place, holder), back,
-    note: up ? `Without it the air defence of its area sees you late, also round ${sitesOf(place)}.`
-      : `The air defence of its area sees you late now, also round ${sitesOf(place)}. A new radar comes in ${playTime(back)} of play.`,
+    note: up ? `Without it the air defence of its area sees you late${alsoRound(place)}.`
+      : `The air defence of its area sees you late now${alsoRound(place)}. A new radar comes in ${playTime(back)} of play.`,
   };
 }
 /** An ammunition dump: { stacks, stacksAll, out, guards, back, feeds, note }. */

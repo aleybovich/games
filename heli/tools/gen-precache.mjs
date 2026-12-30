@@ -25,8 +25,10 @@ const SKIPPED_DIRS = new Set(['tests', 'tools', 'docs', 'node_modules']);
 const SKIPPED_FILES = new Set(['sw.js', 'package.json', 'package-lock.json', 'README.txt', 'README.md']);
 /** Game files only the hub page shows (the cover pictures on the game's card). */
 const HUB_ONLY = /^cover(-\d+)?\.jpg$/;
-/** The made-up region for the checks (js/regions/test): no player's phone loads it. */
-const CHECKS_ONLY = /^(data|js\/regions)\/test\//;
+/** The made-up region for the checks: no player's phone loads it. */
+const CHECKS_ONLY = /^js\/regions\/test\//;
+/** A region's own data, megabytes of it: the workers save it when it is first loaded, for those who play there. */
+const REGION_DATA = /^data\/[^/]+\//;
 const HASH_LENGTH = 12;
 const LIST_INDENT = '  ';
 const LIST_LINE_WIDTH = 118;
@@ -57,12 +59,12 @@ function walk(root, dir = root) {
 
 /** Files the game needs offline, relative to the game folder. */
 export function listGameFiles(gameDir = GAME_DIR) {
-  return walk(gameDir).filter(file => !HUB_ONLY.test(file) && !CHECKS_ONLY.test(file));
+  return listHubFilesOfGame(gameDir).filter(file => !HUB_ONLY.test(file));
 }
 
 /** Files the hub saves for this game: the game's own files plus what the hub shows of it. */
 export function listHubFilesOfGame(gameDir = GAME_DIR) {
-  return walk(gameDir);
+  return walk(gameDir).filter(file => !CHECKS_ONLY.test(file) && !REGION_DATA.test(file));
 }
 
 /** Precache URLs for a list of files: the folder itself first (the page's address), then every file. */
@@ -155,7 +157,8 @@ export function stampBuild(source, id, now = new Date()) {
 }
 
 function renderBuild(source) {
-  const others = listGameFiles().filter(file => file !== BUILD_FILE);
+  // with the regions' data, which is in no list: so new data, too, makes a new version of both workers, and they fetch it
+  const others = [...listGameFiles(), ...walk(GAME_DIR).filter(file => REGION_DATA.test(file))].filter(file => file !== BUILD_FILE);
   return stampBuild(source, hashFiles(GAME_DIR, others).slice(0, 6));
 }
 

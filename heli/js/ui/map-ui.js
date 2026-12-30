@@ -52,6 +52,7 @@ const UNIT_NAME_ZOOM = 55;               // names of ground units
 const ASSET_NAME_ZOOM = 115;             // names of what is defended
 const COAST_FINE_ZOOM = 110;             // closer than this the finely traced coast is drawn, further out the light one
 const VECTOR_SECONDS = 60;               // a contact's velocity line shows where it will be in a minute
+const HEIGHT_BASE_M = current().heightBaseM || 0;         // what the region's height picture leaves out: metres above the sea
 const REACH_RING_M = 5000;               // the ring of the gun and missiles round the helicopter
 const PICK_RADIUS_PX = 26;
 const TRAIL_POINTS = 24, TRAIL_EVERY_S = 2.5;   // a minute of track behind every contact
@@ -1861,7 +1862,7 @@ function refreshInfo() {
     const map = game.map;
     put('eyebrow', 'Map point');
     const sea = map ? map.isWater(thing.x, thing.z) : false, held = map ? map.isOccupied(thing.x, thing.z) : false;
-    put('ground', map ? `${sea ? 'Water' : Math.round(map.heightAt(thing.x, thing.z)) + ' m'}${held ? ' · Russian-held' : ''}` : '—');
+    put('ground', map ? `${sea ? 'Water' : Math.round(map.heightAt(thing.x, thing.z) + HEIGHT_BASE_M) + ' m'}${held ? ' · Russian-held' : ''}` : '—');
   }
   const advice = suggested(world);
   if (advice && advice.type === sel.type && advice.id === sel.id) noteText = advice.type === 'air' ? noteText : `Control suggests it: ${advice.why} ${noteText}`;

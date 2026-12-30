@@ -17,6 +17,9 @@ import { STEP_S } from '../../js/model/config.js';
 import { createSim, stepSim } from '../../js/model/sim.js';
 import { idle } from './sim-helpers.mjs';
 import { realMap } from './real-map.mjs';
+import { checkRegion } from './region-checks.mjs';
+import { supplySize } from '../../js/model/front.js';
+import { test as madeUp } from '../../js/regions/test/index.js';
 
 function digest(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -95,8 +98,40 @@ test('the south says what it always said: help, briefing and help pictures', asy
 
 test('a second front: the made-up region, whole and with each thing it may lack', async () => {
   const child = fileURLToPath(new URL('./second-front.mjs', import.meta.url)), run = promisify(execFile);
-  const wars = [['3'], ['1', 'guards'], ['1', 'batteries'], ['1', 'city'], ['1', 'power']];
-  await Promise.all(wars.map(words => run(process.execPath, [child, ...words])));
+  const wars = [['3'], ['1', 'guards'], ['1', 'batteries'], ['1', 'city'], ['1', 'power'], ['1', 'port'], ['1', 'bridge']];
+  // (three at a time)
+  const fight = async () => { while (wars.length) await run(process.execPath, [child, ...wars.shift()]); };
+  await Promise.all([fight(), fight(), fight()]);
+});
+
+test('missiles come through ports or works, and a region with neither gets what one of them brings', () => {
+  const size = (...assets) => supplySize({ assets: assets.map(([kind, hp]) => ({ kind, hp })) });
+  assert.deepEqual([size(['port', 2], ['port', 1], ['port', 1]), size(['works', 2], ['works', 1], ['port', 1]), size(['port', 0], ['works', 0])], [2, 2, 0]);
+  assert.equal(size(['power', 1]), 1);
+});
+
+test('the data of every region holds together, and what does not is named', () => {
+  for (const one of [region, madeUp]) checkRegion(one);
+  const { places } = madeUp, first = (list, change) => ({ places: { ...places, [list]: [{ ...places[list][0], ...change }, ...places[list].slice(1)] } });
+  for (const [broken, fault] of [
+    [{ label: undefined }, /region test, index\.js: 'label' is missing/],
+    [{ firstBase: 'farp-hill' }, /firstBase 'farp-hill' is no base/],
+    [{ homeSide: 'up' }, /'homeSide' is 'up'/],
+    [{ lines: 'data/test/roads.json' }, /no file data\/test\/roads\.json/],
+    [{ places: { ...places, ENTRIES: {} } }, /ENTRIES has no way in/],
+    [{ places: { ...places, BASES: [] } }, /no airbase and no farp/],
+    [{ places: { ...places, DUMPS: [...places.DUMPS, { ...places.DUMPS[0], id: 'b-dump' }] } }, /North ridge: 2 dumps feed it/],
+    [{ supplyRoads: { ...madeUp.supplyRoads, 'south-ridge': [[23800, 500]] } }, /region test, South ridge: it has no supply road/],
+    [{ guards: [{ ...madeUp.guards[0], kind: 'patriot' }] }, /Gate gunners: the game has no guard of the kind 'patriot'/],
+    [{ guards: [{ ...madeUp.guards[0], x: 33000 }] }, /Gate gunners: 33000, -1500 \(metres\) is not inside/],
+    [first('ASSETS', { kind: 'works' }), /region test, Westburg port: the game has no asset of the kind 'works'/],
+    [first('ASSETS', { id: 'west-bridge' }), /Westburg bridge: another place has the id 'west-bridge'/],
+    [first('TOWNS', { at: [10, 10] }), /Westburg: \[10,10\] .* is not inside the box/],
+    [first('LAUNCH_SITES', { units: [['buk', 0, 0]] }), /North ridge: the game has no unit of the kind 'buk'/],
+    [first('RADARS', { covers: ['far-ridge'] }), /Ridge radar: it covers 'far-ridge'/],
+    [first('DUMPS', { feeds: ['far-ridge'] }), /Ridge dump: it feeds 'far-ridge'/],
+    [first('BATTERIES', { shells: 'farp-hill' }), /Gate battery: it shells 'farp-hill'/],
+  ]) assert.throws(() => checkRegion({ ...madeUp, ...broken }), fault);
 });
 
 test('the pictures of the made-up region are what its tool paints', async () => {

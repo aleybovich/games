@@ -1,12 +1,15 @@
 // The baked map as numbers: ground height, water, land cover and who holds the ground, sampled at any point. Pure.
 // The four pictures in data/ are handed in as RGBA byte arrays (GRID_W x GRID_H), row 0 at the north edge.
 import { GRID_W, GRID_H, WORLD_W_M, WORLD_H_M } from './geo.js';
+import { current } from './region.js';
 import { createRoads } from './roads.js';
 import { createTownData } from './osm-data.js';
 import { createStreets } from './osm-streets.js';
 
 export const HEIGHT_OFFSET_M = 32;
-export const HEIGHT_STEPS_PER_M = 256;
+// 256 steps a metre reach 224 m. A region with higher ground takes coarser steps, or has its heights reduced by
+// `heightBaseM`, which is added again only where a height above the sea is shown (ui/map-ui.js).
+export const HEIGHT_STEPS_PER_M = current().heightStepsPerM || 256;
 export const DEPTH_M_PER_STEP = 40;
 export const WATER_LINE = 0.5;            // a cell with more water than this is water
 export const COVER = { water: 0, trees: 1, built: 2, crop: 3, wetland: 4, sand: 5, road: 6, rail: 7, occupied: 8 };

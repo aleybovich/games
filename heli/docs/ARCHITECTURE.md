@@ -175,6 +175,7 @@ heli/
   tests/unit/              Node tests of the models (and hud-paint: the real HUD painter against a pen that takes notes)
                            solid-*.test.js hold the picture and the simulation to the same solids, on the real map
                            (real-map.mjs reads it; solid-check.mjs compares shapes; solid-find.mjs finds a block to fly at)
+                           region-checks.mjs: what a region's data must have, with an error that names what is wrong
   tests/harness/           pictures and play: in a real browser, and the whole game without one (section 9)
   docs/                    this file and PLAN.md
 ```
@@ -213,11 +214,19 @@ and height). The pine line uses longitude then latitude. The points use latitude
 longitude. Each model projects its points once. Without a ruin no crossing is reserved
 for it. Without a track the title circles `firstBase`.
 
+High ground: `heightStepsPerM` (256 if not given) is how many steps of the height picture make a metre; 256 reach 224 m.
+`heightBaseM` (0) is what the region's heights were reduced by when they were baked: the game flies over the reduced ones,
+and adds it only where a height above the sea is shown (the map's panel). `homeSide` ('north' if not given, 'south',
+'east', 'west') is the edge the F-16 comes in over and goes home to.
+
 What is said of a region by name or by number (help, briefing, title, map heading, radio, credits) is its `words`;
 `model/words.js` lists them with the plain wording for a region that has none. Whatever a region lacks (posts, batteries,
-a city, a power plant, `towns` data) its rules do without. A new region is a folder in `js/regions/`, its pictures and
+a city, a power plant, a port, a bridge, `towns` data) its rules do without: repairs go on as with a bridge standing, and
+missiles come as through one port. An asset of the kind `works` (a rail yard, a factory) counts like a port; it has no
+layout in `sites.js` yet. A new region is a folder in `js/regions/`, its pictures and
 lines in `data/`, and a line in `boot.js`. `js/regions/test/` is the smallest one that has something of every kind; its
-pictures are painted by `tools/make-test-region.mjs` and it is not in the offline list.
+pictures are painted by `tools/make-test-region.mjs` and it is not in the offline list. `tests/unit/region-checks.mjs`
+says what is wrong with a region's data (`region.test.js` runs it over every region: add the new one there).
 
 Dependencies point one way. Apart from region data, `model` imports only other models; `engine` imports three.js and
 models; `game` imports all three; `ui` imports `game/bus.js`, `game/state.js` and models;
@@ -269,7 +278,7 @@ For the south, `tools/bake-map.py` writes four pictures of `GRID_W` × `GRID_H` 
 
 | file | red | green | blue |
 |---|---|---|---|
-| height.png | height, high byte | height, low byte: `(r·256+g)/256 − 32` m | distance from the shore for water cells, 40 m a step |
+| height.png | height, high byte | height, low byte: `(r·256+g)/256 − 32` m (the second 256 is `heightStepsPerM`) | distance from the shore for water cells, 40 m a step |
 | cover1.png | water share | tree share | built-up share |
 | cover2.png | cropland share | wetland share | bare sand share |
 | aux.png | near a main road | near a railway | Russian-held (DeepStateMap, 24 Dec 2026) |
@@ -493,7 +502,7 @@ come without a show. In the designer's `crew-moves.js` `travel` is metres a seco
   people of the nearest post. Moving a post: the test says whether the ground is good.
 - *Jets and the F-16* (`fighter.js`, `GUARD.f16`). How many raids come from beyond the map, and how many of those are jets,
   is in `WORLD.PACE` with the setting. When something fast is seen the dice are thrown once for its group whether an F-16
-  comes; it flies in from the north, its missiles are in `guard.air` with `post: -1`, and it flies home. A team tries a jet
+  comes; it flies in from its region's `homeSide`, its missiles are in `guard.air` with `post: -1`, and it flies home. A team tries a jet
   only while it comes straight at them, once.
 - *Small drones at the front* (`fpv.js`, `FPV`). Who stands longer than loading takes within reach of the ground they hold is
   warned, and then one comes, once for each landing. It has no goal and counts in no raid; our air defence leaves it alone.
@@ -1569,6 +1578,11 @@ A rule change comes with a unit test. Look at a picture after any change to a sh
 `sw.js` precaches a generated list (`CORE`) under a generated `VERSION`; the hub's `../sw.js`
 holds the same list in a marked region. Both include boot and the modules it imports dynamically. After adding, removing or changing any file the game
 loads: `node tools/gen-precache.mjs` (and `--check`).
+
+A region's own data, `data/<id>/`, is in neither list, for it is megabytes that only those who play there need: the
+workers keep it when it is first loaded (from the page's first load under a worker on). A new worker fetches anew what
+an older cache of its own holds of it, so a front once played works offline after an update too. The data is part of the
+hash in `js/build.js`, so new data makes a new version.
 
 The library's files are in `LIBS`, written by hand in both workers: every module `engine/three.js`
 imports and the modules those import (a unit test walks the imports and compares). The hub's list

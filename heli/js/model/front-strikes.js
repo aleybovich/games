@@ -28,7 +28,11 @@ export const gunsUp = (front, b) => standing(BATTERIES[b], front.batteries[b], '
 export const isPlotted = (front, b) => front.batteries[b].units.some((unit, k) => unit.known && BATTERIES[b].units[k][0] === 'artillery');
 export const batteryOf = baseId => BATTERIES.findIndex(place => place.shells === baseId);
 const baseOf = (state, id) => state.bases.find(base => base.id === id);
-export const hasBridge = state => state.assets.some(asset => asset.kind === 'bridge' && asset.hp > 0);
+/** Whether the crews have their bridge. A region that never had one is not slowed down for it. */
+export function hasBridge(state) {
+  const bridges = state.assets.filter(asset => asset.kind === 'bridge');
+  return !bridges.length || bridges.some(asset => asset.hp > 0);
+}
 
 // ---- a base that is closed --------------------------------------------------------------------------------------
 

@@ -25,12 +25,14 @@ import {
 import { stagesOf } from '../model/tanker-act.js';
 import { missionById } from '../model/missions.js';
 import { playTime } from '../model/front-words.js';
+import { ASSETS } from '../model/places.js';
 import { TREE_MOST_H, TREE_TOP } from '../model/plants.js';
 
 const DEG = Math.PI / 180;
 const DRONE = 'geran2', ARMED = 'geran2armed', JET = 'geran3', CRUISE = 'kh101';
 const ARMED_MISSIONS = ['odesa-night', 'long-night'];       // where the armed drone flies (model/missions.js)
 const QUICK_KILL_S = 2;              // "worth holding the button": the gun brings a drone down within this
+const has = kind => ASSETS.some(asset => asset.kind === kind);      // (the help does not speak of what a region has not got)
 const GUN_TABLE_SHARES = [0.25, 0.5, 0.75, 1];      // of the gun's reach: the distances its table shows
 
 /* ---------- figures, as words ---------- */
@@ -434,10 +436,10 @@ function frontPage(touch) {
           ['Jets', 'Some raids are {jet} jet drones, two at a time and faster than you. Few of our posts can stop them: the missile batteries, sometimes a Gepard, now and then a ramming drone that meets one head-on. When Control sees jets, one of our F-16s may come for them; it is on the map as a blue arrowhead. You cannot catch one from behind. Get in front of it, high up, and use a missile. With [Drones at the front] set to few there are hardly any.'],
           ['Jamming', WORDS.jammers + ' the satellites or the radio from drones within {jamReach}: small blue circles on the map. A jammed drone loses its way and comes down beside its target. Decoys often go astray, a Geran now and then, and spotters and Lancets when their radio link breaks. Jamming does nothing to jets and cruise missiles.'],
           ['They hunt our air defence', 'Once in a while a spotter drone, an Orlan, comes over and circles until it has found one of our posts. Then a Lancet or two follow, or one ballistic missile for a battery far from the front. On the map and the radar scope a spotter is amber with a ring round it. Shoot it down before it has found the post, yourself or by picking it and [Send Two after it], and nothing comes. Most of them miss or are stopped; a post that is hit is out for hours, red on the map, and one that is destroyed for {newPost} of play.'],
-          ['They hit back', 'The more you destroy, the harder they answer. Howitzers behind the front, or drones, go for ' + WORDS.struck + '. Control warns you: if you stand there, lift off. A base that is hit is closed for {baseShut} of play, or {baseShutLong} when the bridge is gone. Only one is closed at a time, and the map names the nearest open one.'],
+          ['They hit back', 'The more you destroy, the harder they answer. Howitzers behind the front, or drones, go for ' + WORDS.struck + '. Control warns you: if you stand there, lift off. A base that is hit is closed for {baseShut} of play' + (has('bridge') ? ', or {baseShutLong} when the bridge is gone' : '') + '. Only one is closed at a time, and the map names the nearest open one.'],
           ['Howitzers', `Once a battery has fired it is on the map, and a line runs to the base it shells. Destroy all its howitzers, and no shells fall there for {newBattery} of play.`],
           ['Gunships', 'After you have done damage, a pair of enemy gunships may come looking for you over their side. Control tells you before they can shoot. Fight them with missiles, or fly home: they turn back soon after the front.'],
-          ['Our side', 'What is hit is repaired: one hit in {repair}, or {slowRepair} when the bridge is gone. Ports bring missiles for the store. Power plants keep the radar seeing far. Nothing that is lost there ends the game.'],
+          ['Our side', 'What is hit is repaired: one hit in {repair}' + (has('bridge') ? ', or {slowRepair} when the bridge is gone' : '') + '.' + (has('port') ? ' Ports bring missiles for the store.' : '') + ' Power plants keep the radar seeing far. Nothing that is lost there ends the game.'],
           ['Two', `While [Two] is set to hunt it defends ${WORDS.home} by itself, also while you are away. It cannot stop everything. Set to stay, it comes along and attacks with you: first the guards, then the launchers. It keeps out of the reach of the big radar missiles. When it is hurt or empty it flies home, and comes back mended. On the map ${touch ? 'tap' : 'click'} Two, or a target, to tell it either.`],
           ['Every day', 'At midnight Control says how many drones were stopped, what was hit on both sides and what comes back next. The pause menu shows it too.'],
           ['When you are shot down', 'Go back with [Rewind {rewindS}], or take a new helicopter at the nearest base. There are {spares} in reserve, and another comes in {newHelicopter} of play. With none left the clock moves on until it is there.'],

@@ -38,7 +38,8 @@ test('the game list holds what the game loads and nothing from tests, tools or d
   for (const file of files) {
     assert.doesNotMatch(file, /^(tests|tools|docs|node_modules)\//, file);
     assert.doesNotMatch(file, /(^|\/)\./, `${file} is hidden`);
-    assert.doesNotMatch(file, /^(data|js\/regions)\/test\//, `${file} is for the checks alone`);
+    assert.doesNotMatch(file, /^js\/regions\/test\//, `${file} is for the checks alone`);
+    assert.doesNotMatch(file, /^data\/[^/]+\//, `${file} is a region's own, saved when it is first loaded`);
   }
   for (const excluded of ['sw.js', 'package.json', 'README.txt', 'cover.jpg', 'cover-640.jpg']) {
     assert.ok(!files.includes(excluded), `${excluded} is not listed`);
@@ -109,6 +110,7 @@ test('the hub saves every game file plus the cover pictures', () => {
   // other games keep their own files in the same list
   const own = [...hub].filter(url => url.startsWith('./heli/'));
   assert.equal(own.length, listHubFilesOfGame().length + 1);
+  for (const url of own) assert.doesNotMatch(url, /^\.\/heli\/(js\/regions\/test|data\/[^/]+)\//, url);
 });
 
 test('toUrls() lists the folder first, then each file', () => {
@@ -173,6 +175,55 @@ test('both service workers are valid JavaScript with no merge-conflict markers',
     const source = fs.readFileSync(file, 'utf8');
     assert.equal(hasConflictMarkers(source), false, `${file} has conflict markers`);
     assert.doesNotThrow(() => new vm.Script(source, { filename: file }), `${file} does not parse`);
+  }
+});
+
+/** Installs a service worker's source in a made-up browser. saved: { cache name: [urls] }; missing: urls the server has not got. */
+async function install(source, scope, saved, missing) {
+  const stores = new Map(), asked = [];
+  const urlOf = request => new URL(typeof request === 'string' ? request : request.url, scope).href;
+  class Request { constructor(url, options = {}) { this.url = new URL(url, scope).href; this.cache = options.cache; } }
+  const open = async name => {
+    if (!stores.has(name)) stores.set(name, new Map());
+    const kept = stores.get(name);
+    const add = async request => {
+      asked.push(request);
+      if (missing.includes(urlOf(request))) throw new TypeError('no such file');
+      kept.set(urlOf(request), 'new');
+    };
+    return {
+      add, addAll: requests => Promise.all(requests.map(add)), put: async (request, what) => { kept.set(urlOf(request), what); },
+      match: async request => kept.get(urlOf(request)), keys: async () => [...kept.keys()].map(url => new Request(url)),
+    };
+  };
+  for (const [name, urls] of Object.entries(saved)) for (const url of urls) await (await open(name)).put(url, 'old');
+  const caches = { open, keys: async () => [...stores.keys()], delete: async name => stores.delete(name), match: async () => undefined };
+  const handlers = {}, self = {
+    registration: { scope }, location: new URL('sw.js', scope), skipWaiting: async () => {}, clients: { claim: async () => {} },
+    addEventListener: (type, handler) => { handlers[type] = handler; },
+  };
+  vm.runInNewContext(source, { self, caches, Request, URL, console });
+  for (const type of ['install', 'activate']) await new Promise((done, failed) => handlers[type]({ waitUntil: work => work.then(done, failed) }));
+  const own = [...stores.keys()].filter(name => name !== 'other-app');
+  assert.equal(own.length, 1, 'its old versions are cleared');
+  return { kept: stores.get(own[0]), asked };
+}
+
+test('after an update a region the player has used is saved again, by either worker', async () => {
+  for (const [file, scope, folder, prefix] of [
+    ['sw.js', 'https://x.test/games/heli/', '', 'shahedhunter-'],
+    [path.join('..', 'sw.js'), 'https://x.test/games/', 'heli/', 'games-hub-'],
+  ]) {
+    const data = `${scope}${folder}data/`;
+    const { kept, asked } = await install(read(file), scope, {
+      [prefix + 'old']: [data + 'height.png', data + 'gone.png', data + 'hills/height.png', data + 'hills/lines.json', `${scope}${folder}js/old.js`],
+      'other-app': [data + 'lakes/height.png'],
+    }, [data + 'hills/lines.json']);
+    assert.equal(kept.get(data + 'hills/height.png'), 'new', 'fetched anew, not copied');
+    assert.equal(asked.find(request => request.url === data + 'hills/height.png').cache, 'reload');
+    assert.ok(!kept.has(data + 'hills/lines.json'), 'a file that cannot be had does not stop the update');
+    assert.ok(kept.has(data + 'height.png'), 'what is in the list is saved as always');
+    for (const url of [data + 'gone.png', data + 'lakes/height.png', `${scope}${folder}js/old.js`]) assert.ok(!kept.has(url), url);
   }
 });
 

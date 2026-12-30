@@ -1,7 +1,7 @@
 # More than one region of the front
 
 > As built: the made-up region is `js/regions/test/` with `data/test/`, painted by `tools/make-test-region.mjs` (this plan
-> called it `fake`); it opens with `#test=1&region=test`, is not in the offline list, and is checked by
+> called it `fake`); it opens with `#test=1&region=test`, is not in the offline list (nor is any region's `data/<id>/`: ARCHITECTURE.md, section 10), and is checked by
 > `tests/unit/second-front.mjs` (run by `region.test.js`) and `tests/harness/regions-walk.mjs`. What a region says by name
 > is its `words` (`js/model/words.js` lists them). `js/model/region.js` keeps the south as what Node falls back to, so its
 > small modules load on every page; its map does not.

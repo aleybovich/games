@@ -44,10 +44,12 @@ export function pointOn(i, s, out) {
 
 const names = ids => {
   const list = ids.map(id => LAUNCH_SITES.find(place => place.id === id)).filter(Boolean).map(place => place.name);
-  return list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1] : list[0];
+  return list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1] : list[0] || '';
 };
 /** "Oleshky, Hola Prystan and Kinburn Spit": the launch sites of a dump or of a radar's area. */
 export const sitesOf = place => names(place.feeds || place.covers);
+/** ", also round Oleshky and Kinburn Spit" for a radar; nothing for one that warns no launch site. */
+export const alsoRound = radar => (sitesOf(radar) ? `, also round ${sitesOf(radar)}` : '');
 /** Everything a radar warns, by name: launch sites and dumps. */
 export const areaOf = radar => [...DUMPS, ...LAUNCH_SITES].filter(place => radar.covers.includes(place.id));
 const POST_H = { artillery: WORLD.BATTERY_H, radar: WORLD.RADAR_H, depot: WORLD.DUMP_H, tor: WORLD.RADAR_GUARD_H, pantsir: WORLD.RADAR_GUARD_H };
@@ -76,7 +78,7 @@ export function tickPosts(state, map) {
   RADARS.forEach((place, i) => tickPost(state, map, place, front.radars[i], kind => {
     if (kind !== 'radar') return;
     state.events.push({ type: 'post', id: place.id });
-    radio(state, `Control: the ${place.name} is down. The Tors and Pantsirs of its area see you late now, also round ${sitesOf(place)}.`);
+    radio(state, `Control: the ${place.name} is down. The Tors and Pantsirs of its area see you late now${alsoRound(place)}.`);
   }, kind => {
     if (kind === 'radar') radio(state, `Control: they have a new radar at the ${place.name}. Its Tors and Pantsirs are awake again.`);
   }));

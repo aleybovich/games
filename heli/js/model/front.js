@@ -7,9 +7,11 @@
 // everything, has rules of its own: front-supply.js; how they hit back, front-strikes.js and front-patrol.js. Two clocks: state.t is
 // seconds of play, front.hours the hours of this world (WORLD.CLOCK times as fast), by which things are replaced and mended.
 //
-//   ports     each two standing bring an R-60 for the store every few hours
+//   ports     each two standing bring an R-60 for the store every few hours; so do works (a rail yard, a factory), which a
+//             region inland has in their place
 //   power     each one standing keeps its city lit, and Control's radar seeing far
 //   bridge    while it stands the repair crews are three times as fast
+// A region without one of these is served as if it stood (of the ports: as if there were one).
 import { AIR, FLIGHT, GROUND, HELI, LOAD, WING, WORLD } from './config.js';
 import { BASES, DUMPS, ENTRIES, LAUNCH_SITES, RADARS } from './places.js';
 import { newHeli } from './state.js';
@@ -21,7 +23,7 @@ import { addGroup, between, goalPoint, headingTo, oneOf, radio, spawnAir, spawnW
 import { RACK_UP_RAD, RAILS, onRack, railOf } from './unit-rig.js';
 import { away, entOf, newUnit, note, replace, rile, standing, planned, unitAt, wakeOrSleep } from './front-units.js';
 import { driveConvoys, newDump, newRadar, passConvoys, roomAt, tickConvoys, tickPosts } from './front-supply.js';
-import { mendBase, newStrikes, passStrikes, tickStrikes } from './front-strikes.js';
+import { hasBridge, mendBase, newStrikes, passStrikes, tickStrikes } from './front-strikes.js';
 import { newPatrol, passPatrol, tickPatrol } from './front-patrol.js';
 import { adviceNow, newAdvice, tickAdvice } from './front-advice.js';
 import { newDay, tickDay } from './front-day.js';
@@ -329,11 +331,17 @@ function tickGuns(state) {
 
 // ---- our side ---------------------------------------------------------------------------------------------------
 
-const upOf = (state, kind) => state.assets.reduce((sum, asset) => sum + (asset.kind === kind && asset.hp > 0 ? 1 : 0), 0);
-const plantsOf = state => state.assets.filter(asset => asset.kind === 'power').length;
-const radarShare = state => (plantsOf(state) ? Math.max(0.2, upOf(state, 'power') / plantsOf(state)) : 1);
-export const repairHours = state => (upOf(state, 'bridge') ? WORLD.REPAIR_H : WORLD.REPAIR_NO_BRIDGE_H);
-export const supplySize = state => Math.ceil(upOf(state, 'port') / 2);
+const oursOf = (state, ...kinds) => state.assets.filter(asset => kinds.includes(asset.kind));
+const upOf = assets => assets.filter(asset => asset.hp > 0).length;
+function radarShare(state) {
+  const plants = oursOf(state, 'power');
+  return plants.length ? Math.max(0.2, upOf(plants) / plants.length) : 1;
+}
+export const repairHours = state => (hasBridge(state) ? WORLD.REPAIR_H : WORLD.REPAIR_NO_BRIDGE_H);
+export function supplySize(state) {
+  const gates = oursOf(state, 'port', 'works');
+  return gates.length ? Math.ceil(upOf(gates) / 2) : 1;
+}
 function repair(state) {
   const front = state.front;
   let worst = null;

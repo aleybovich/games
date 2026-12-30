@@ -13,9 +13,12 @@ export function initPwa(showSteps) {
   let canWork = false;
   try { canWork = 'serviceWorker' in navigator && !!navigator.serviceWorker && location.protocol !== 'file:' && window.top === window.self; } catch (error) { canWork = false; }
   if (canWork) {
-    addEventListener('load', () => {
+    const register = () => {
       try { navigator.serviceWorker.register('sw.js').catch(error => console.warn('Service worker not registered:', error.message)); } catch (error) { /* refused outright */ }
-    });
+    };
+    // boot.js brings the game in late: the page's own load event is mostly over by now
+    if (document.readyState === 'complete') register();
+    else addEventListener('load', register);
     // A new version took over while this page was open: load it, unless a flight is under way.
     // Not on a first visit, and not when the games hub's worker served the page.
     const sw = navigator.serviceWorker;

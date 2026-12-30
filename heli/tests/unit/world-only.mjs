@@ -15,7 +15,7 @@ const places = {
   ENTRIES: { ridge: [47, 31], lake: [46.2, 32] },
   ASSETS: [], LANDMARKS: [], ENEMY_SITES: [], LAUNCH_SITES: [], RADARS: [], DUMPS: [], BATTERIES: [],
 };
-chooseOnce({ ...region, id: 'hills', label: 'Hills', words: null, campaign: false, firstBase: 'oak', places, guards: [], supplyRoads: {} });
+chooseOnce({ ...region, id: 'hills', label: 'Hills', words: null, campaign: false, firstBase: 'oak', places, guards: [], supplyRoads: {}, heightStepsPerM: 64 });
 
 const model = new URL('../../js/model/', import.meta.url);
 for (const file of readdirSync(model, { recursive: true })) {
@@ -55,6 +55,14 @@ const { createSim } = await import('../../js/model/sim.js');
 const state = createSim(fakeMap(), 'world');
 assert.equal(state.mission.id, 'world');
 assert.ok(state.front);
+
+// high ground: this region's height picture has 64 steps a metre, for whoever reads it (the shader takes the same number)
+const { createMapData, HEIGHT_STEPS_PER_M } = await import('../../js/model/mapdata.js');
+const { GRID_W, GRID_H } = await import('../../js/model/geo.js');
+const blank = new Uint8Array(GRID_W * GRID_H * 4), height = blank.slice();
+for (let i = 0; i < height.length; i += 4) height[i] = 100;
+assert.equal(HEIGHT_STEPS_PER_M, 64);
+assert.equal(createMapData({ height, cover1: blank, cover2: blank, aux: blank }).heightAt(0, 0), 100 * 256 / 64 - 32);
 
 // nothing that is said here names the south
 const { south } = await import('../../js/regions/south/index.js');

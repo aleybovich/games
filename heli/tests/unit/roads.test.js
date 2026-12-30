@@ -59,6 +59,21 @@ test('near() finds what a search of every piece finds, beside the lines and away
   assert.ok(beside > 1500, `${beside} points were near a line`);
 });
 
+test('a map with far more pieces than the south has: every piece is still found', () => {
+  // straight lines of ten kilometres in 125 m pieces, one beside the other
+  const many = [];
+  for (let n = 0; n < 900; n++) {
+    const x = -120000 + (n % 20) * 12000, z = -65000 + n * 140;
+    many.push(Array.from({ length: 81 }, (unused, i) => lonLat(x + i * 125, z + (i % 2))));
+  }
+  const big = createRoads({ roads: many }), out = {};
+  assert.ok(big.count > 70000, `${big.count} pieces`);
+  for (let p = 0; p < big.count; p += 97) {
+    const x = (big.x0[p] + big.x1[p]) / 2, z = (big.z0[p] + big.z1[p]) / 2;
+    assert.ok(big.near(x, z, out).road < 0.01 && out.roadPiece === p, `piece ${p}`);
+  }
+});
+
 test('piecesIn() gives every piece that comes near a box, each once', () => {
   const out = [];
   for (let k = 0; k < 60; k++) {

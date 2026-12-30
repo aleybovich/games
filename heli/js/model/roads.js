@@ -8,6 +8,7 @@ import { ihash } from './pattern.js';
 
 export const ROAD_GRID_W = 1024;        // the table's cells: about 250 m a side
 export const ROAD_GRID_H = 512;
+const PIECES_MOST = 2 ** 21;            // more pieces of line than any map has (a cell's number times this is still exact)
 export const ROAD_LIST_W = 1024;        // the list picture's width in texels (two texels a piece of line)
 export const ROAD_REACH_M = 36;         // everything a road paints or plants lies within this of its middle line
 export const ROAD_HALF_M = 4.4;         // asphalt
@@ -129,7 +130,7 @@ export function createRoads(lines) {
       for (let k = ia; k <= ib; k++) {
         const left = k * CELL_W_M - HALF_W_M - ROAD_REACH_M, top = j * CELL_H_M - HALF_H_M - ROAD_REACH_M;
         if (!touchesBox(x0[i], z0[i], x1[i], z1[i], left, top, left + CELL_W_M + 2 * ROAD_REACH_M, top + CELL_H_M + 2 * ROAD_REACH_M)) continue;
-        meetings.push(((j * ROAD_GRID_W + k) * 2 + rail[i]) * 65536 + i);
+        meetings.push(((j * ROAD_GRID_W + k) * 2 + rail[i]) * PIECES_MOST + i);
       }
     }
   }
@@ -140,7 +141,7 @@ export function createRoads(lines) {
   const pieceAt = new Int32Array(meetings.length);
   let busiest = 0;
   for (let m = 0; m < meetings.length; m++) {
-    const piece = meetings[m] % 65536, key = Math.floor(meetings[m] / 65536);
+    const piece = meetings[m] % PIECES_MOST, key = Math.floor(meetings[m] / PIECES_MOST);
     const cell = key >> 1;
     pieceAt[m] = piece;
     if (cells[cell * 4 + 2] + cells[cell * 4 + 3] === 0) { cells[cell * 4] = m & 0xffff; cells[cell * 4 + 1] = m >>> 16; }
