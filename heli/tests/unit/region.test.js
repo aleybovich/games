@@ -1,7 +1,10 @@
 // The south's ground, ordered sites and seeded sorties.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { chooseOnce, current, region } from '../../js/model/region.js';
@@ -88,4 +91,19 @@ test('the south says what it always said: help, briefing and help pictures', asy
   const { SCENES } = await import('../../js/ui/help-scenes.js');
   const { WORLD_MISSION } = await import('../../js/model/missions.js');
   assert.equal(digest([[true, false].map(helpPages), helpFacts(), WORLD_MISSION, SCENES]), '84b0f0a7ad6a8bb1ba044fce434670b479523d79bd703285d46799ccd69e48d0');
+});
+
+test('a second front: the made-up region, whole and with each thing it may lack', async () => {
+  const child = fileURLToPath(new URL('./second-front.mjs', import.meta.url)), run = promisify(execFile);
+  const wars = [['3'], ['1', 'guards'], ['1', 'batteries'], ['1', 'city'], ['1', 'power']];
+  await Promise.all(wars.map(words => run(process.execPath, [child, ...words])));
+});
+
+test('the pictures of the made-up region are what its tool paints', async () => {
+  const { paintAll } = await import('../../tools/make-test-region.mjs');
+  // (what is in a picture, not how it is packed: that differs from one zlib to the next. Its rows come after 33 bytes of head)
+  const inside = (name, bytes) => (name.endsWith('.png') ? inflateSync(bytes.subarray(41, 41 + bytes.readUInt32BE(33))) : bytes);
+  for (const [name, bytes] of paintAll()) {
+    assert.ok(inside(name, readFileSync(new URL('../../data/test/' + name, import.meta.url))).equals(inside(name, bytes)), name);
+  }
 });

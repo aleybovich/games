@@ -1,6 +1,7 @@
 // The four map pictures of data/ for unit tests that need the real land: read with Node's own zlib, because the
 // unit tests have no picture library (the browser uses a canvas, the picture harness pngjs). It reads only what
 // those files are: 8 bits a channel, grey, RGB or RGBA, not interlaced.
+import { current } from '../../js/model/region.js';
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 
@@ -59,6 +60,6 @@ export function readPng(file) {
 /** The pictures createMapData takes: { height, cover1, cover2, aux }, each as RGBA bytes. */
 export function loadPictures() {
   const out = {};
-  for (const name of ['height', 'cover1', 'cover2', 'aux']) out[name] = readPng(new URL(`../../data/${name}.png`, import.meta.url));
+  for (const name of ['height', 'cover1', 'cover2', 'aux']) out[name] = readPng(new URL('../../' + current().pictures[name], import.meta.url));
   return out;
 }

@@ -183,8 +183,8 @@ heli/
 
 three.js is r188 (0.188.0): ES modules only, WebGL 2 only. `index.html` holds an import map that
 says where `three` and `three/addons/` come from (jsDelivr, that version), then loads `js/boot.js`
-as a module. Boot looks up the fragment's `region` in a fixed list. Only south is listed and
-it is the fallback. Boot awaits the data, checks the id and calls `chooseOnce` before importing
+as a module. Boot looks up the fragment's `region` in a fixed list; south is the
+fallback, and the made-up region for the checks opens only with `#test=1&region=test`. Boot awaits the data, checks the id and calls `chooseOnce` before importing
 `main.js`. A failed import calls `cannotRun`. `js/engine/three.js` is the only file that imports the library: it gathers the core
 and the post-processing add-ons the game uses into one `THREE` object, and every other module
 imports that. There is no build step and no package to install: what is in the folder, plus those
@@ -212,6 +212,12 @@ The region may give a ruined bridge (`ruin`), a pine boundary (`pines`), old tow
 and height). The pine line uses longitude then latitude. The points use latitude then
 longitude. Each model projects its points once. Without a ruin no crossing is reserved
 for it. Without a track the title circles `firstBase`.
+
+What is said of a region by name or by number (help, briefing, title, map heading, radio, credits) is its `words`;
+`model/words.js` lists them with the plain wording for a region that has none. Whatever a region lacks (posts, batteries,
+a city, a power plant, `towns` data) its rules do without. A new region is a folder in `js/regions/`, its pictures and
+lines in `data/`, and a line in `boot.js`. `js/regions/test/` is the smallest one that has something of every kind; its
+pictures are painted by `tools/make-test-region.mjs` and it is not in the offline list.
 
 Dependencies point one way. Apart from region data, `model` imports only other models; `engine` imports three.js and
 models; `game` imports all three; `ui` imports `game/bus.js`, `game/state.js` and models;
@@ -1513,6 +1519,7 @@ node tests/harness/sim-run.mjs [mission] [--threats off|easy|real]    a scripted
 
 in a real browser (needs the npm package `playwright` and its Chromium):
 node tests/harness/browser-walk.mjs out/ [--desktop] [--quality auto|high|low]     every screen, pressed as a player would
+node tests/harness/regions-walk.mjs out/ [--dpr 1] [--quality low]     from the south to the made-up region and back
 node tests/harness/browser-shot.mjs out/ tests/harness/places.steps.json [--desktop] [--quality auto|high|low] [--game <other checkout>]
 
 without a browser:

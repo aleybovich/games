@@ -25,6 +25,8 @@ const SKIPPED_DIRS = new Set(['tests', 'tools', 'docs', 'node_modules']);
 const SKIPPED_FILES = new Set(['sw.js', 'package.json', 'package-lock.json', 'README.txt', 'README.md']);
 /** Game files only the hub page shows (the cover pictures on the game's card). */
 const HUB_ONLY = /^cover(-\d+)?\.jpg$/;
+/** The made-up region for the checks (js/regions/test): no player's phone loads it. */
+const CHECKS_ONLY = /^(data|js\/regions)\/test\//;
 const HASH_LENGTH = 12;
 const LIST_INDENT = '  ';
 const LIST_LINE_WIDTH = 118;
@@ -55,7 +57,7 @@ function walk(root, dir = root) {
 
 /** Files the game needs offline, relative to the game folder. */
 export function listGameFiles(gameDir = GAME_DIR) {
-  return walk(gameDir).filter(file => !HUB_ONLY.test(file));
+  return walk(gameDir).filter(file => !HUB_ONLY.test(file) && !CHECKS_ONLY.test(file));
 }
 
 /** Files the hub saves for this game: the game's own files plus what the hub shows of it. */

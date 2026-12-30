@@ -238,7 +238,7 @@ function sendRaid(state, map, i, goal, goalId, size) {
   group.called = true;
   const raid = { site: i, goal: goalId, kinds, nextT: state.t, alt: heightOf(state), aside: between(state, -WORLD.ASIDE_M, WORLD.ASIDE_M), group: group.id, up: 0 };
   front.raids.push(raid);
-  const many = kinds.length === 2 ? 'two drones' : kinds.length === 1 ? 'one drone' : COUNT[kinds.length] + ' drones';
+  const many = kinds.length === 2 ? 'two drones' : kinds.length === 1 ? 'one drone' : (COUNT[kinds.length] || kinds.length) + ' drones';
   radio(state, 'Control: ' + many + ' taking off at ' + place.name + ', for ' + goal.name + (raid.alt >= WORLD.HIGH_ALT_M[0] ? `. They climb high, to ${hundreds(raid.alt)} metres: start climbing now.` : '.'));
   launch(state, map, raid);
   return true;
@@ -330,7 +330,8 @@ function tickGuns(state) {
 // ---- our side ---------------------------------------------------------------------------------------------------
 
 const upOf = (state, kind) => state.assets.reduce((sum, asset) => sum + (asset.kind === kind && asset.hp > 0 ? 1 : 0), 0);
-const radarShare = state => Math.max(0.2, upOf(state, 'power') / 3);
+const plantsOf = state => state.assets.filter(asset => asset.kind === 'power').length;
+const radarShare = state => (plantsOf(state) ? Math.max(0.2, upOf(state, 'power') / plantsOf(state)) : 1);
 export const repairHours = state => (upOf(state, 'bridge') ? WORLD.REPAIR_H : WORLD.REPAIR_NO_BRIDGE_H);
 export const supplySize = state => Math.ceil(upOf(state, 'port') / 2);
 function repair(state) {

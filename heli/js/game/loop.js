@@ -125,6 +125,7 @@ const CITIES = TOWNS.filter(town => town.size === 3);
 /** The cities whose power plant is gone. */
 function darkCities(sim) {
   const dark = [];
+  if (!CITIES.length) return dark;
   for (const asset of sim.assets || []) {
     if (asset.kind !== 'power' || asset.hp > 0) continue;
     dark.push(CITIES.reduce((a, b) => (Math.hypot(b.x - asset.x, b.z - asset.z) < Math.hypot(a.x - asset.x, a.z - asset.z) ? b : a)));

@@ -38,6 +38,7 @@ test('the game list holds what the game loads and nothing from tests, tools or d
   for (const file of files) {
     assert.doesNotMatch(file, /^(tests|tools|docs|node_modules)\//, file);
     assert.doesNotMatch(file, /(^|\/)\./, `${file} is hidden`);
+    assert.doesNotMatch(file, /^(data|js\/regions)\/test\//, `${file} is for the checks alone`);
   }
   for (const excluded of ['sw.js', 'package.json', 'README.txt', 'cover.jpg', 'cover-640.jpg']) {
     assert.ok(!files.includes(excluded), `${excluded} is not listed`);
