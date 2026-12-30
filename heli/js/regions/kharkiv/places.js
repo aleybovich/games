@@ -106,7 +106,7 @@ const STORE = ['depot', 40, 430], IGLA = ['manpads', -560, -420], ZU = ['zu23', 
  */
 export const LAUNCH_SITES = [
   { id: 'grayvoron', name: 'Grayvoron', km: 12, at: [50.5187, 35.7158], units: [...TWO, STORE, IGLA, ZU], built: [['shed', -90, 190, 20], ['command', 70, 150, 75]] },
-  { id: 'borisovka', name: 'Borisovka', km: 26, at: [50.6883, 36.0837], units: [...THREE, STORE, IGLA, ZU, ['tor', -240, 300]], built: [['shed', -100, 210, 25], ['command', 110, 170, 80]] },
+  { id: 'tomarovka', name: 'Tomarovka', km: 27, at: [50.6550, 36.3000], units: [...THREE, STORE, IGLA, ZU, ['tor', -240, 300]], built: [['shed', -100, 210, 25], ['command', 110, 170, 80]] },
   { id: 'zhuravlyovka', name: 'Zhuravlyovka', km: 11, at: [50.4079, 36.3790], units: [...TWO, STORE, IGLA, ZU], built: [['shed', 70, 200, 340], ['command', -60, 150, 290]] },
   { id: 'shebekino', name: 'Shebekino', km: 14, at: [50.4754, 37.0516], units: [...THREE, STORE, IGLA, ZU, ['strela', -330, -560]], built: [['shed', 90, 220, 350], ['command', -80, 180, 265]] },
   { id: 'korocha', name: 'Korocha', km: 38, at: [50.7686, 37.1858], units: [...TWO, STORE, IGLA, ZU, ['tor', -240, 300]], built: [['shed', 60, 180, 10], ['command', 150, 210, 300]] },
@@ -116,12 +116,12 @@ export const LAUNCH_SITES = [
 ];
 /** A radar: every place in `covers` is its area. A dump: lorries take drones from it to the sites in `feeds`. */
 export const RADARS = [
-  { id: 'west-radar', name: 'West radar', km: 14, at: [50.5522, 36.2070], covers: ['west-dump', 'grayvoron', 'borisovka', 'zhuravlyovka'], units: [['radar', 0, 0], ['manpads', -480, -420], ['zu23', 300, 260]] },
+  { id: 'west-radar', name: 'West radar', km: 14, at: [50.5522, 36.2070], covers: ['west-dump', 'grayvoron', 'tomarovka', 'zhuravlyovka'], units: [['radar', 0, 0], ['manpads', -480, -420], ['zu23', 300, 260]] },
   { id: 'north-radar', name: 'North radar', km: 18, at: [50.6008, 37.3549], covers: ['north-dump', 'shebekino', 'korocha', 'volokonovka'], units: [['radar', 0, 0], ['manpads', -480, -420], ['zu23', 300, 260]] },
   { id: 'east-radar', name: 'East radar', km: 20, at: [50.0296, 38.0507], covers: ['east-dump', 'valuyki', 'troitske'], units: [['radar', 0, 0], ['manpads', -480, -420], ['strela', 360, 300]] },
 ];
 export const DUMPS = [
-  { id: 'west-dump', name: 'West dump', km: 20, at: [50.6196, 35.8717], feeds: ['grayvoron', 'borisovka', 'zhuravlyovka'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['zu23', 330, -300], ['tor', -900, -700]], built: [['bunker', 60, -60, 200], ['bunker', 110, 150, 340]] },
+  { id: 'west-dump', name: 'West dump', km: 15, at: [50.5883, 36.0715], feeds: ['grayvoron', 'tomarovka', 'zhuravlyovka'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['zu23', 330, -300], ['tor', -900, -700]], built: [['bunker', 60, -60, 200], ['bunker', 110, 150, 340]] },
   { id: 'north-dump', name: 'North dump', km: 26, at: [50.6760, 37.4091], feeds: ['shebekino', 'korocha', 'volokonovka'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['zu23', 330, -300], ['tor', -900, -700]], built: [['bunker', -90, 20, 95], ['bunker', 90, 150, 355]] },
   { id: 'east-dump', name: 'East dump', km: 35, at: [50.0347, 38.2744], feeds: ['valuyki', 'troitske'], units: [['depot', 0, 0], ['depot', 170, 90], ['manpads', -520, -430], ['strela', 330, -300], ['tor', 900, -700]], built: [['bunker', 80, -50, 190], ['bunker', 80, 160, 20]] },
 ];

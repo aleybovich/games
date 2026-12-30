@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the hand-placed things of the Kharkiv region (js/regions/kharkiv/places.js and guards.js) on its baked map
 // (data/kharkiv): that everything of ours and of theirs stands on level, dry, open ground on its own side, clear of houses and
-// roads, and that all the distances are those the game is made for. A development tool: run it after moving
+// roads, that lorries can get from the dumps to the launch sites, and that all the distances are those the game is made for. A development tool: run it after moving
 // anything or after baking the map anew:  node tools/check-places-kharkiv.mjs [-v]
 // It has the region's own box, so it does not ask js/model/geo.js; heights and shares are read between the cells just as
 // js/model/mapdata.js reads them. It prints every fault, and ends with 1 if there is one.
@@ -116,7 +116,23 @@ export function loadLand() {
     const wall = house(x, z, RULE.HOUSE_M);
     return wall < RULE.HOUSE_M ? 'a house ' + Math.round(wall) + ' m away' : '';
   }
-  return { heightAt, wet, theirs, wood, house, road, line, steepest, ground, towns, lines };
+  /** Which part of their land each cell is in: cells a lorry can drive between, over dry ground of theirs or along a main road. */
+  function parts() {
+    const open = new Uint8Array(n), part = new Int32Array(n);
+    for (let i = 0; i < n; i++) if (ru[i] > 127 && water[i] <= 127) open[i] = 1;
+    for (const line of lines.roads) for (let k = 1; k < line.length; k++) {
+      const a = toXZ([line[k - 1][1], line[k - 1][0]]), b = toXZ([line[k][1], line[k][0]]), steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 40);
+      for (let q = 0; q <= steps; q++) { const i = Math.floor((a.x + (b.x - a.x) * q / steps + W / 2) / CELL_X), j = Math.floor((a.z + (b.z - a.z) * q / steps + H / 2) / CELL_Z); if (i >= 0 && j >= 0 && i < GW && j < GH && ru[j * GW + i] > 127) open[j * GW + i] = 1; }
+    }
+    let count = 0;
+    for (let c = 0; c < n; c++) {
+      if (!open[c] || part[c]) continue;
+      part[c] = ++count;
+      for (const todo = [c]; todo.length;) { const a = todo.pop(), col = a % GW; for (const d of [-1, 1, -GW, GW]) { const b = a + d; if (b < 0 || b >= n || Math.abs(b % GW - col) > 1 || !open[b] || part[b]) continue; part[b] = count; todo.push(b); } }
+    }
+    return (x, z) => part[Math.floor((z + H / 2) / CELL_Z) * GW + Math.floor((x + W / 2) / CELL_X)];
+  }
+  return { heightAt, wet, theirs, wood, house, road, line, steepest, ground, parts, towns, lines };
 }
 
 // ---- the checks
@@ -200,6 +216,9 @@ export async function check(land, say = () => {}) {
   }
   for (const a of ASSETS) if (!LAUNCH_SITES.some(s => within(km(xz(s), xz(a)), RULE.ASSET_KM))) bad(a.id, 'no launch site reaches it');
   for (const d of DUMPS) { if (RADARS.filter(r => r.covers.includes(d.id)).length !== 1) bad(d.id, 'not covered by exactly one radar'); for (const id of d.feeds) if (!LAUNCH_SITES.some(s => s.id === id)) bad(d.id, 'feeds nobody called ' + id); }
+  // the lorries: the rivers here have no break in them, so a dump and its sites must be on one side, or have a bridge
+  const part = land.parts();
+  for (const d of DUMPS) for (const s of LAUNCH_SITES.filter(one => d.feeds.includes(one.id))) { const a = xz(d), b = xz(s); if (part(a.x, a.z) !== part(b.x, b.z)) bad(d.id, 'no way for a lorry to ' + s.id); }
   for (const r of RADARS) for (const id of r.covers) if (![...LAUNCH_SITES, ...DUMPS].some(s => s.id === id)) bad(r.id, 'covers nobody called ' + id);
   for (const b of BATTERIES) {
     const base = farps.find(f => f.id === b.shells);
