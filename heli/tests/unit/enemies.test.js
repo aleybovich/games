@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AIR, DRONE, GROUND, SAM, KA52, HELI } from '../../js/model/config.js';
 import { threatRings, interceptPoint, bearingDeg } from '../../js/model/sim.js';
+import { stepGround } from '../../js/model/ground-ai.js';
 import { fakeMap, emptySim, airborne, addEnemy, run, ofType } from './sim-helpers.mjs';
 
 const flat = fakeMap();
@@ -81,6 +82,26 @@ test('a Tor hits a helicopter that stays high, and tells it first', () => {
   const kinds = ofType(events, 'warn').map(event => event.kind);
   assert.ok(kinds.indexOf('radar') >= 0 && kinds.indexOf('radar') < kinds.indexOf('missile'));
   assert.ok(heli.hp < HELI.HP);
+});
+test('the warning points at the radar that sees the helicopter: the one that tracks it, then the nearest, and a missile first', () => {
+  const lookers = (...at) => {
+    const state = emptySim(flat), heli = airborne(state, flat, { x: 0, z: 0, agl: 300, yaw: 1, speed: 0 });
+    for (const [x, z] of at) addEnemy(state, flat, 'tor', x, z);
+    return { state, warn: heli.warn };
+  };
+  const { rangeM, radarM } = GROUND.tor, seen = (rangeM + radarM) / 2, near = rangeM * 0.8, east = Math.PI / 2;
+  const points = (warn, radar, bearing) => { assert.equal(warn.radar, radar); assert.ok(Math.abs(warn.bearing - bearing) < 0.05, `${warn.bearing} for ${bearing}`); };
+  const first = at => { const { state, warn } = lookers(...at); run(state, flat, 0.1); return warn; };
+  points(first([[seen, 0]]), 1, east);
+  points(first([[0, seen + 200], [seen, 0]]), 1, east);
+  points(first([[0, -seen], [near, 0]]), 2, east);
+  points(first([[near, 0], [0, -seen]]), 2, east);
+  const { state, warn } = lookers([near, 0], [0, -seen]);
+  run(state, flat, 0.1);
+  warn.missiles = 1;
+  warn.bearing = -2;
+  stepGround(state, flat, 0.05);
+  points(warn, 2, -2);
 });
 test('flying low a Tor never sees the helicopter', () => {
   const { heli, events } = underTor(flat, 15, 40);
