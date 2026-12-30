@@ -111,7 +111,7 @@ export const LAUNCH_SITES = [
   { id: 'shebekino', name: 'Shebekino', km: 14, at: [50.4754, 37.0516], units: [...THREE, STORE, IGLA, ZU, ['strela', -330, -560]], built: [['shed', 90, 220, 350], ['command', -80, 180, 265]] },
   { id: 'korocha', name: 'Korocha', km: 38, at: [50.7686, 37.1858], units: [...TWO, STORE, IGLA, ZU, ['tor', -240, 300]], built: [['shed', 60, 180, 10], ['command', 150, 210, 300]] },
   { id: 'volokonovka', name: 'Volokonovka', km: 21, at: [50.4888, 37.7339], units: [...TWO, STORE, IGLA, ['strela', -330, -560], ['pantsir', -240, 300]], built: [['shed', 80, 170, 330], ['command', 0, 250, 250]] },
-  { id: 'valuyki', name: 'Valuyki', km: 20, at: [50.1700, 37.9937], units: [...THREE, STORE, IGLA, ZU, ['pantsir', -240, 300]], built: [['shed', -70, 240, 15], ['command', 100, 150, 110]] },
+  { id: 'valuyki', name: 'Valuyki', km: 26, at: [50.0996, 38.1307], units: [...THREE, STORE, IGLA, ZU, ['pantsir', -240, 300]], built: [['shed', -70, 240, 15], ['command', 100, 150, 110]] },
   { id: 'troitske', name: 'Troitske', km: 22, at: [49.8346, 38.0600], units: [...TWO, STORE, IGLA, ZU], built: [['shed', -120, 150, 35], ['command', 60, 210, 100]] },
 ];
 /** A radar: every place in `covers` is its area. A dump: lorries take drones from it to the sites in `feeds`. */
