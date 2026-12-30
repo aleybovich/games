@@ -152,8 +152,11 @@ function layOut(site, crew, way, holds) {
     const first = outOf(who), from = first.length ? first[first.length - 1] : { ...people[who].at };
     return people[who].go([...first, ...wayRound(from, target, pose, cartThere).slice(1)], name);
   };
+  // (a helicopter that stands on their shelter: they stay on the open side of the sandbags)
+  const taken = Boolean(pose) && home.some(place => inHull(pose, place.x, place.z));
   const homeward = (who, name) => {
     const { at } = people[who];
+    if (taken) { if (!near(at, corner, 2)) to(who, { x: corner.x + (who - 1) * 0.9, z: corner.z }, name); return people[who]; }
     if (between(who)) people[who].go([...(near(at, exit, 0.8) ? [] : [exit]), lane[who], home[who]], name);
     else if (behind(who)) { if (!near(at, home[who], 0.03)) people[who].go([...(near(at, home[who], 1.6) || near(at, lane[who], 0.8) ? [] : [lane[who]]), home[who]], name); }
     else {

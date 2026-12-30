@@ -90,7 +90,7 @@ export function stepCrew(state, map, dt = STEP_S) {
   if (stage === 'meet') {
     crewAct(site, crew, heli, state.t, map, act);
     const boy = act.people[0], under = heli.agl < LOW_M && Math.hypot(heli.x - boy.x, heli.z - boy.z) < TOO_NEAR_M;
-    if (under || !heli.alive || far > LOST_M || (heli.vs > AWAY_VS && !heli.landing) || !open) begin(state, map, site, base, 'clear');
+    if (under || heli.landed || !heli.alive || far > LOST_M || (heli.vs > AWAY_VS && !heli.landing) || !open) begin(state, map, site, base, 'clear');
     return;
   }
   if (over && open && heli.alive && !heli.landed && far < MEET_M && heli.agl < MEET_AGL_M && Math.abs(heli.speed) < MEET_MS && heli.vs < LEAVES_VS && (heli.landing ? heli.landBaseId === base.id : closing(heli, base) > CLOSES_MS)) {

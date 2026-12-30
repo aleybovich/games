@@ -68,20 +68,37 @@ export function wayAt(way, m, out = spot) {
 
 /** Marks what stands near the helicopter on the square: everything a truck would touch. */
 function survey(state, map) {
-  const heli = state.heli, x0 = heli.x - HALF_M, z0 = heli.z - HALF_M;
+  const heli = state.heli;
   cells.fill(FREE);
   worldOf(map).near(state, heli.x, heli.z, HALF_M, solids, true);
   for (const solid of solids) {
     const ground = map.heightAt(solid.x, solid.z);
     if (solid.y0 > ground + ROOF_M || solid.y1 < ground + 0.3) continue;
-    const mark = solid.soft === CROWN ? LEAVES : WALL, reach = solid.r + WIDE_M;
-    const i0 = Math.max(0, Math.floor((solid.x - reach - x0) / CELL_M)), i1 = Math.min(SIDE - 1, Math.floor((solid.x + reach - x0) / CELL_M));
-    const j0 = Math.max(0, Math.floor((solid.z - reach - z0) / CELL_M)), j1 = Math.min(SIDE - 1, Math.floor((solid.z + reach - z0) / CELL_M));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const at = j * SIDE + i;
-      if (cells[at] >= mark || planDistance(solid, x0 + (i + 0.5) * CELL_M, z0 + (j + 0.5) * CELL_M) > WIDE_M + CELL_M / 2) continue;
-      cells[at] = mark;
-    }
+    stamp(heli, solid, solid.r, solid.soft === CROWN ? LEAVES : WALL, planDistance);
+  }
+  // what a wheel of the helicopter may touch on a forward base, and the truck may not: fuel bladders, sandbags, the crew's places
+  for (const site of worldOf(map).sites.bases) {
+    if (site.kind !== 'farp' || Math.hypot(site.x - heli.x, site.z - heli.z) > HALF_M + 60) continue;
+    for (const item of site.items) if (LOW[item.type]) stamp(heli, item, Math.hypot(...LOW[item.type]), WALL, fromLow);
+    for (const place of [...site.crew.home, site.crew.cart]) stamp(heli, place, CREW_M, WALL, fromCrew);
+  }
+}
+/** Half the width and the depth of the low things of a forward base (farps.js, KIT). */
+const LOW = { bladder: [2.6, 2.8], sandbags: [2.8, 0.4] }, CREW_M = 0.8;
+const fromCrew = (place, x, z) => Math.hypot(place.x - x, place.z - z) - CREW_M;
+function fromLow(item, x, z) {
+  const dx = x - item.x, dz = z - item.z, cos = Math.cos(item.heading), sin = Math.sin(item.heading), [wide, deep] = LOW[item.type];
+  return Math.hypot(Math.max(0, Math.abs(dx * cos + dz * sin) - wide), Math.max(0, Math.abs(-dx * sin + dz * cos) - deep));
+}
+/** Marks the cells where the truck would touch something about `thing`; distance(thing, x, z) is how far a point is from it. */
+function stamp(heli, thing, sizeM, mark, distance) {
+  const x0 = heli.x - HALF_M, z0 = heli.z - HALF_M, reach = sizeM + WIDE_M;
+  const i0 = Math.max(0, Math.floor((thing.x - reach - x0) / CELL_M)), i1 = Math.min(SIDE - 1, Math.floor((thing.x + reach - x0) / CELL_M));
+  const j0 = Math.max(0, Math.floor((thing.z - reach - z0) / CELL_M)), j1 = Math.min(SIDE - 1, Math.floor((thing.z + reach - z0) / CELL_M));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const at = j * SIDE + i;
+    if (cells[at] >= mark || distance(thing, x0 + (i + 0.5) * CELL_M, z0 + (j + 0.5) * CELL_M) > WIDE_M + CELL_M / 2) continue;
+    cells[at] = mark;
   }
 }
 /** What standing on a point costs the truck: nothing on clear, level, dry ground. */

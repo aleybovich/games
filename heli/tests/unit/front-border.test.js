@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { realMap } from './real-map.mjs';
 import { ofType, run } from './sim-helpers.mjs';
 import { createSim } from '../../js/model/sim.js';
-import { WORLD, DEFENCE, SAM } from '../../js/model/config.js';
+import { WORLD, DEFENCE, HELI, SAM } from '../../js/model/config.js';
 import { LAUNCH_SITES } from '../../js/model/places.js';
+import { CRASH, heliContact } from '../../js/model/obstacles.js';
 import { flyThere } from '../../js/model/autopilot.js';
 import { waitFor } from '../../js/model/front-border.js';
 import { launchAtHeli } from '../../js/model/weapons.js';
@@ -104,4 +105,19 @@ test('what shot the helicopter down is known: from the ground, or their Ka-52', 
   launchAtHeli(state, 'samIr', ent, 0);
   run(state, map, 4);
   assert.equal(state.heli.cause, 'ka52');
+});
+test('a helicopter kept standing where there is a tent now goes on from the pad, and can lift off', () => {
+  const state = begin(), base = state.bases.find(one => one.id === 'farp-koblevo');
+  quiet(state);
+  let bad = null;
+  for (let a = 0; a < 360 && !bad; a += 5) {
+    const x = base.x + Math.sin(a * Math.PI / 180) * 32, z = base.z + Math.cos(a * Math.PI / 180) * 32;
+    Object.assign(state.heli, { x, z, y: map.heightAt(x, z) + HELI.GEAR_HEIGHT_M, agl: 0, landed: true, baseId: base.id });
+    if (heliContact(state, map).what === CRASH) bad = { x, z };
+  }
+  assert.ok(bad);
+  const again = resumeWorld(map, JSON.parse(packWorld(state)), { fuel: 'off' });
+  assert.ok(Math.hypot(again.heli.x - base.x, again.heli.z - base.z) < 1);
+  run(again, map, 8, input => { input.lift = 1; });
+  assert.ok(again.heli.alive && again.heli.agl > 5);
 });

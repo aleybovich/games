@@ -2,7 +2,8 @@
 // moment, and what lasts of it (the ledger, the places, the store, the hour), which is enough to go on from a base when
 // the state is from a version of the game that had it otherwise. Pure: the storage is passed in.
 import { newBorder } from './front-border.js';
-import { STEP_S, WORLD } from './config.js';
+import { HELI, STEP_S, WORLD } from './config.js';
+import { CRASH, heliContact } from './obstacles.js';
 import { ASSETS, BASES, LAUNCH_SITES } from './places.js';
 import { newHeli, newState } from './state.js';
 import { createSim, stepSim } from './sim.js';
@@ -89,6 +90,15 @@ function tried(map, state) {
   for (let i = 0; i < 70; i++) stepSim(copy, map, input, STEP_S);
   return Number.isFinite(copy.heli.x + copy.heli.y + copy.heli.z);
 }
+/** A helicopter that was left standing where a later version of the game has put something goes to the middle of the nearest pad. */
+function offWhatIsNew(state, map) {
+  const { heli } = state;
+  if (!heli.landed || heliContact(state, map).what !== CRASH) return;
+  const base = nearestBase(state, heli.x, heli.z, true) || state.bases[0];
+  Object.assign(heli, { x: base.x, z: base.z, y: base.y + HELI.GEAR_HEIGHT_M, yaw: base.headingDeg * Math.PI / 180, baseId: base.id });
+  state.tanker = null;
+  state.crew = null;
+}
 /** The state to go on with, from what readWorld gave. options: as createSim's. A helicopter that was lost is replaced. */
 export function resumeWorld(map, saved, options = {}) {
   let state = null;
@@ -103,7 +113,7 @@ export function resumeWorld(map, saved, options = {}) {
   for (const key of ['threats', 'fuel', 'aim', 'raids']) if (options[key]) state.options[key] = options[key];
   state.events = [];
   state.heli.auto = null;
-  if (state.heli.alive && !(state.heli.crashT > 0) && !state.front.down) return state;
+  if (state.heli.alive && !(state.heli.crashT > 0) && !state.front.down) { offWhatIsNew(state, map); return state; }
   if (!state.front.down) state.front.lost += 1;
   newHelicopter(state, map);
   return state;
