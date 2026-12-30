@@ -38,8 +38,9 @@ export function drawGuards(pose, map, eye, pixels, dt, viewOf) {
   drawGuardCrew(crewed, least, crewed && guard.units[crewed.post], swung, pose.t, dt, map);
   missiles.length = 0;
   turn.aims = false;
+  if (guard.f16 && guard.f16.on) drawFighter(guard.f16, eye, pixels, dt, viewOf);
   for (const one of guard.air) {
-    const distance = Math.hypot(one.x - eye.x, one.y - eye.y, one.z - eye.z), missile = one.kind === 'irist';
+    const distance = Math.hypot(one.x - eye.x, one.y - eye.y, one.z - eye.z), missile = one.kind !== 'interceptor';
     if (distance > ONE_SEEN_M) continue;
     if (missile) missiles.push({ ...one, kind: 'samRadar' });
     const { group } = viewOf(one.id, missile ? 'samRadar' : 'interceptor', false);
@@ -51,6 +52,15 @@ export function drawGuards(pose, map, eye, pixels, dt, viewOf) {
     lampHalo(one.x, one.y, one.z, Math.max(LAMP_LEAST_M, distance * LAMP_SHARE), ...LAMP);
   }
   if (dt > 0 && missiles.length) trailShots(missiles, dt);
+}
+function drawFighter(f16, eye, pixels, dt, viewOf) {
+  const distance = Math.hypot(f16.x - eye.x, f16.y - eye.y, f16.z - eye.z);
+  if (distance > ONE_SEEN_M) return;
+  const { group } = viewOf('f16', 'f16', false);
+  group.position.set(f16.x, f16.y, f16.z);
+  group.rotation.set(0, -f16.yaw, -f16.roll, 'YXZ');
+  turn.px = pixels / Math.max(1, distance);
+  poseUnit(group, dt, turn);
 }
 /** The drones that wait on their pads, nose up, each with its tail on the middle of its pad. */
 function drawPads(at, unit, px, viewOf) {

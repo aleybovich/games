@@ -479,7 +479,11 @@ export const GUARD = {
   gepard: { REACH_M: 3500, MAG: 640, STORE: 640, SHOT: 20, BURST_S: 1.1, REST_S: 1.4, EVERY_S: 0.1, HIT: 0.3, LOAD_N: 20, LOAD_S: 22, SUPPLY_H: 4 },
   // (a slow drone gets a missile only from INNER_M on: farther out it is for the guns and the interceptors)
   battery: { REACH_M: 40000, INNER_M: 15000, LEAST_M: 1000, MAG: 8, STORE: 8, SHOT: 1, REST_S: 4, HIT: 0.85, LOAD_N: 1, LOAD_S: 100, SUPPLY_H: 12, OFF_MS: 30, UP_S: 0.9, ACCEL_MS2: 300, TOP_MS: 850, TURN: 5, FUZE_M: 14, LIFE_S: 70, TRIES: 1 },
-  team: { REACH_M: 12000, MAG: 3, STORE: 9, SHOT: 1, REST_S: 5, HIT: 0.4, LOAD_N: 1, LOAD_S: 60, SUPPLY_H: 4, OFF_MS: 2, UP_S: 1.6, ACCEL_MS2: 11, TOP_MS: 78, TURN: 2.2, FUZE_M: 3, LIFE_S: 400, TRIES: 2, ARM_S: 4 },
+  team: { REACH_M: 18000, MAG: 3, STORE: 9, SHOT: 1, REST_S: 5, HIT: 0.4, LOAD_N: 1, LOAD_S: 60, SUPPLY_H: 4, OFF_MS: 2, UP_S: 1.6, ACCEL_MS2: 12, TOP_MS: 86, TURN: 2.5, FUZE_M: 3, LIFE_S: 400, TRIES: 2, ARM_S: 4,
+    AHEAD_COS: 0.94, AHEAD_M: 5000, FAST_HIT: 0.15 },      // a jet only while it comes nearly straight at them from farther than this, with one pass at it
+  // the F-16 (fighter.js). COMES: how often one is up when jets are seen. READY_H: hours until the next
+  f16: { COMES: 0.7, READY_H: 3, MAG: 4, ALT_M: 3800, FLIES_MS: 270, TURN_RAD_S: 0.1, BANK_RAD: 1.1, REACH_M: 30000, LEAST_M: 3000, CONE_RAD: 0.8, REST_S: 5, FAR_M: 4000,
+    HIT: 0.6, UP_S: 0.8, ACCEL_MS2: 160, TOP_MS: 1000, TURN: 3, FUZE_M: 14, LIFE_S: 60, TRIES: 1 },
   TUBES_RAD: -Math.PI / 2, CLEAR_M: 25, SINK_MS: 7, DOWN_S: 300, ROUND_AGAIN_S: 5,
 };
 /**
@@ -525,7 +529,8 @@ export const WORLD = {
   WATCHED_M: 42000,              // a convoy this near a forward base of ours is known to Control
   // the raids
   // (what the setting "Drones at the front" makes of the numbers after it: the size of a raid, the time between them, how many may be in the air)
-  PACE: { few: { size: 0.75, gap: 1.7, air: 0.5 }, normal: { size: 1, gap: 1, air: 1 }, many: { size: 1.7, gap: 0.55, air: 2.4 } },
+  // (and beyond: how many of the raids come from outside the map while every site stands; jets: how many of those are jets)
+  PACE: { few: { size: 0.75, gap: 1.7, air: 0.5, beyond: 0.18, jets: 0.25 }, normal: { size: 1, gap: 1, air: 1, beyond: 0.3, jets: 0.6 }, many: { size: 1.7, gap: 0.55, air: 2.4, beyond: 0.32, jets: 0.65 } },
   FIRST_RAID_S: 30,
   GAP_S: 560, GAP_LESS_S: 35,    // between raids: so long with every site out, and so much less for each that stands
   GAP_VARY: 0.25, QUIET_S: 90,   // with the sky empty and the player up on our side, the next one is this near
@@ -539,9 +544,8 @@ export const WORLD = {
   LEAST_KM: 25, MOST_KM: 110, ASIDE_M: 9000, ALT_M: [90, 420],
   HIGH_SHARE: 0.33, HIGH_ALT_M: [1900, 2400],    // so many raids come up here instead, over the reach of the gun trucks
   NIGHT_H: [20, 6], NIGHT: { gap: 0.55, air: 1.35 }, DAY: { gap: 1.6, air: 0.8 },      // most come at night: the time between raids and how many may be in the air, times this
-  BEYOND: 0.18,                  // share of the raids that come from beyond the map while every site stands
   BEYOND_KM: 48, BEYOND_CLEAR_M: 16000,
-  ARMED_AFTER_H: 3, JETS_AFTER_H: 4, JETS_SHARE: 0.25,
+  ARMED_AFTER_H: 3, JETS_AFTER_H: 4,
   // the line (model/front-border.js): so many seconds of flight before it a word, not oftener than this, the long one so many times; where one waits for a drone behind it
   BORDER_S: 28, BORDER_AGAIN_S: 120, BORDER_LONG: 4, WAIT_BEHIND_M: 2500, LEAVE_M: 2500,
   // our side

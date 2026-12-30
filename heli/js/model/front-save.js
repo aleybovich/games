@@ -2,6 +2,7 @@
 // moment, and what lasts of it (the ledger, the places, the store, the hour), which is enough to go on from a base when
 // the state is from a version of the game that had it otherwise. Pure: the storage is passed in.
 import { newBorder } from './front-border.js';
+import { newFighter } from './fighter.js';
 import { mendGuard } from './guard.js';
 import { GUARDS } from './guard-posts.js';
 import { HELI, STEP_S, WORLD } from './config.js';
@@ -54,6 +55,7 @@ function upgrade(saved, map) {
   if (saved.v === 2) fromSecond(saved, front, newLedger());
   if (saved.v === 3 && !front.border) front.border = newBorder();
   if (saved.v === 3 && !(front.guard && front.guard.units.length === GUARDS.length && front.guard.units.every((unit, n) => unit.id === GUARDS[n].id))) front.guard = mendGuard(front.guard, front.hours);
+  if (front.guard && !front.guard.f16) front.guard.f16 = newFighter();
   withNewBases(saved.state, map);
   if (saved.state.crew === undefined) saved.state.crew = null;       // (the crews of the bases came later, and need nothing of the past)
 }

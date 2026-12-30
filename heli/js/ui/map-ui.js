@@ -859,6 +859,15 @@ function paintContacts(ctx, v, state, time) {
       addTaken(P.x, P.y, r + 1);
     }
   }
+  const f16 = state.front && state.front.guard.f16;
+  if (f16 && f16.on) {
+    worldToScreen(v, f16.x, f16.z, P);
+    if (onScreen(v, P, 20)) {
+      wingMark(ctx, P.x, P.y, f16.yaw, r);
+      addLabel('F-16', f16.x, f16.z, 6, 10, r + 5, C.blue, 600);
+      addTaken(P.x, P.y, r + 1);
+    }
+  }
   // the tags, once every mark is down so that no tag covers a mark: the picked contact and the target first
   const tags = v.mPerPx < TAG_ZOOM;
   for (let pass = 0; pass < 2; pass++) {

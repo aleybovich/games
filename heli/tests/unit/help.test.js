@@ -26,7 +26,7 @@ const distanceTo = (heli, thing) => Math.hypot(thing.x - heli.x, thing.y - heli.
 const PHONE = layoutOf(SHAPES[0]);
 
 // what may hold a digit: a figure's own name between braces, and the names of things (not figures)
-const NAMES = [/\{\w+\}/g, /R-60/g, /×[48]/g];
+const NAMES = ['F-16', /\{\w+\}/g, /R-60/g, /×[48]/g];
 const withoutNames = text => NAMES.reduce((rest, name) => rest.replace(name, ''), text);
 
 test('no figure is typed into the help: every number comes from a constant', () => {

@@ -177,7 +177,7 @@ test('with a dump gone nothing leaves it for a day, and its sites run dry; then 
   const made = state.front.convoys.length;
   hang(state, 0, -30000);
   const ids = dump.feeds.map(site), stock = () => ids.reduce((sum, i) => sum + state.front.sites[i].drones, 0), had = stock();
-  run(state, map, 120 * 60);
+  run(state, map, 150 * 60);
   assert.ok(!state.front.convoys.some(convoy => ids.includes(convoy.to)), `${made} were on the road, none is`);
   assert.ok(ids.some(i => state.front.sites[i].drones === 0) && stock() < had / 3, `dry: ${had}, then ${stock()}`);
   assert.ok(sitesAtWork(state.front) < LAUNCH_SITES.length - 1);

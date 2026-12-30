@@ -248,7 +248,7 @@ const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eig
 function raidFromBeyond(state, map, standing) {
   const from = oneOf(state, Object.values(ENTRIES)), goal = pickGoal(state, from);
   if (!goal) return false;
-  const jets = state.front.hours > WORLD.JETS_AFTER_H && nextRandom(state) < WORLD.JETS_SHARE;
+  const jets = state.front.hours > WORLD.JETS_AFTER_H && nextRandom(state) < paceOf(state).jets;
   const kinds = jets ? ['geran3', 'geran3'] : kindsOf(state, sizeOf(state, standing));
   const whole = away(from, goal) / KM, near = Math.min(whole, WORLD.BEYOND_KM), share = near / whole;
   const start = { x: goal.x + (from.x - goal.x) * share, z: goal.z + (from.z - goal.z) * share };
@@ -301,7 +301,7 @@ function tickRaids(state, map) {
   const standing = sitesAtWork(front), all = front.sites.length, pace = paceOf(state), now = paceAt(state.hour), slow = pace.gap * now.gap, quiet = WORLD.QUIET_S * slow + (all - standing) * WORLD.QUIET_MORE_S;
   if (!inAir && !front.raids.length && !heli.landed && !map.isOccupied(heli.x, heli.z)) front.raidT = Math.min(front.raidT, Math.max(state.t + quiet, front.calmT));
   if (state.t < front.raidT || inAir >= WORLD.AIR_LEAST + standing * WORLD.AIR_MORE * pace.air * now.air) return;
-  const beyond = nextRandom(state) < 1 - (1 - WORLD.BEYOND) * standing / all && front.hours > 1;
+  const beyond = nextRandom(state) < 1 - (1 - pace.beyond) * standing / all && front.hours > 1;
   let gone = false;
   if (!beyond) {
     // the nearer a site is to the helicopter the likelier it is the next, so that what comes can be met

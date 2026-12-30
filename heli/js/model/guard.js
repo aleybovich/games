@@ -8,11 +8,12 @@
 //             entity's id, or 0), lookT (when it looks round again), fireT (when it may fire), burst (seconds left of the
 //             burst), said (a burst's shot was heard at), shotAt, wonAt (when it last fired, and last brought one down),
 //             armAt (a team readies a drone since then, or 0), outH and wreck (guard-hunt.js) }
-//     air     missiles and interceptors on their way: { id, kind: 'irist' | 'interceptor', post, target, x, y, z, vx, vy, vz, v
+//     air     missiles and interceptors on their way: { id, kind: 'irist' | 'aim120' | 'interceptor', post (-1: the F-16), target, x, y, z, vx, vy, vz, v
 //             (its speed), t, tries, next (the time of its next pass) }
 //     saidT   when Control last had a word about them. stopped: how many they have brought down
-//     jammed  how many have lost their way (jam.js). tickT: what is done once a second is done again then. hunt: guard-hunt.js
+//     jammed  how many have lost their way (jam.js). tickT: what is done once a second is done again then. hunt: guard-hunt.js. f16: fighter.js
 import { AIR, GUARD, JAM, WORLD } from './config.js';
+import { askFighter, landFighter, newFighter, stepFighter } from './fighter.js';
 import { isOut, newHunt, stepHunt } from './guard-hunt.js';
 import { GUARDS, shootersOf } from './guard-posts.js';
 import { isJammable, jamPerS, loseWay } from './jam.js';
@@ -25,12 +26,13 @@ import * as STAND from './actors/interceptor-stand.js';
 import { killEntity } from './weapons.js';
 
 const newPost = post => ({ id: post.id, left: GUARD[post.kind].MAG, store: GUARD[post.kind].STORE, loadT: 0, doneS: 0, dueH: 0, target: 0, lookT: 0, fireT: 0, burst: 0, said: 0, shotAt: -1e6, wonAt: -1e6, armAt: 0, outH: 0, wreck: false });
-export const newGuard = (hours = 0) => ({ units: GUARDS.map(newPost), air: [], saidT: -1e6, stopped: 0, jammed: 0, tickT: 0, hunt: newHunt(hours) });
+export const newGuard = (hours = 0) => ({ units: GUARDS.map(newPost), air: [], saidT: -1e6, stopped: 0, jammed: 0, tickT: 0, hunt: newHunt(hours), f16: newFighter() });
 /** What was saved, by this version or one with other posts: nothing in the air, and every post with the ammunition it had, one that is not known as new. */
 export function mendGuard(saved, hours = 0) {
   const guard = newGuard(hours);
   if (!saved || !Array.isArray(saved.units)) return guard;
   guard.stopped = Number.isFinite(saved.stopped) ? saved.stopped : 0;
+  if (saved.f16 && Number.isFinite(saved.f16.dueH)) guard.f16.dueH = saved.f16.dueH;
   guard.units.forEach((unit, n) => {
     const had = saved.units.find(one => one && one.id === unit.id), spec = GUARD[GUARDS[n].kind];
     if (!had || ![had.left, had.store, had.dueH].every(Number.isFinite)) return;
@@ -52,22 +54,25 @@ const isFast = ent => AIR[ent.kind].speedMs >= GUARD.FAST_MS;
 /** Whether something is on the way to it, or another team is about to send something. */
 const isTaken = (guard, ent, mine) => guard.air.some(one => one.target === ent.id) || guard.units.some(unit => unit !== mine && unit.armAt && unit.target === ent.id);
 
+/** A jet that comes nearly straight at a team: the one moment in which their drones can meet it. A cruise missile is too fast even so. */
+const comesAt = (at, ent, range, spec) => ent.kind === 'geran3' && range > spec.AHEAD_M
+  && (at.x - ent.x) * ent.vx + (at.z - ent.z) * ent.vz > spec.AHEAD_COS * Math.hypot(at.x - ent.x, at.z - ent.z) * Math.hypot(ent.vx, ent.vz);
 /** How far off a post has this one in its reach; Infinity when it cannot shoot at it. */
 function reachTo(state, map, unit, post, at, ent) {
   const spec = GUARD[post.kind], { guard } = state.front, range = apart(at, ent);
   if (range > spec.REACH_M) return Infinity;
-  if (post.kind === 'team') return isFast(ent) || isTaken(guard, ent, unit) ? Infinity : range;
+  if (post.kind === 'team') return (isFast(ent) && ((ent.ai.tried || []).includes(post.id) || !comesAt(at, ent, range, spec))) || isTaken(guard, ent, unit) ? Infinity : range;
   if (post.kind === 'battery') return range < spec.LEAST_M || (!isFast(ent) && range > spec.INNER_M) || isTaken(guard, ent, unit) ? Infinity : range;
   return clearSight(state, map, at.x, at.y + GUARD.EYE_M, at.z, ent.x, ent.y, ent.z) ? range : Infinity;
 }
-/** The nearest it can reach, a fast one before any other; the one it has is kept while it can. */
+/** The nearest it can reach, a fast one before any other (a team: after any other); the one it has is kept while it can. */
 function look(state, map, unit, post, at) {
   const had = unit.target ? byId(state, unit.target) : null;
   if (had && isRaider(had) && reachTo(state, map, unit, post, at, had) < Infinity) return had;
   let best = null, least = Infinity;
   for (const ent of state.ents) {
     if (!isRaider(ent)) continue;
-    const range = reachTo(state, map, unit, post, at, ent) + (isFast(ent) ? 0 : SLOW_LAST_M);
+    const range = reachTo(state, map, unit, post, at, ent) + (isFast(ent) === (post.kind === 'team') ? SLOW_LAST_M : 0);
     if (range < least) { least = range; best = ent; }
   }
   return best;
@@ -118,7 +123,8 @@ function word(state, text) {
   guard.saidT = state.t;
   radio(state, text);
 }
-const WON = { truck: 'have shot one down', gepard: 'has shot one down', battery: 'has hit one', team: 'has rammed one' };
+const WON = { truck: 'have shot one down', gepard: 'has shot one down', battery: 'has hit one', team: 'has rammed one', f16: 'has shot one down' };
+const F16 = { kind: 'f16', name: 'F-16' };
 
 // ---- missiles and interceptor drones ----------------------------------------------------------------------------
 
@@ -131,6 +137,7 @@ function letGo(state, unit, post, at, ent) {
   const spec = GUARD[post.kind], missile = post.kind === 'battery', one = { id: state.nextId++, kind: missile ? 'irist' : 'interceptor', post: GUARDS.indexOf(post), target: ent.id, x: 0, y: 0, z: 0, vx: 0, vy: spec.OFF_MS, vz: 0, v: spec.OFF_MS, t: 0, tries: 0, next: 0 };
   berthOf(at, post.kind, unit.left, one);
   state.front.guard.air.push(one);
+  if (!missile && isFast(ent)) ent.ai.tried = [...(ent.ai.tried || []), post.id];             // once, each team
   unit.shotAt = state.t;
   unit.armAt = 0;
   unit.left -= 1;
@@ -140,9 +147,11 @@ function letGo(state, unit, post, at, ent) {
 }
 /** One of them flies on. False when it is over. */
 function fly(state, map, one, dt) {
-  const { guard } = state.front, missile = one.kind === 'irist', post = GUARDS[one.post], spec = GUARD[post.kind], ent = one.target ? byId(state, one.target) : null;
+  const { guard } = state.front, missile = one.kind !== 'interceptor', post = one.post < 0 ? F16 : GUARDS[one.post], spec = GUARD[post.kind], ent = one.target ? byId(state, one.target) : null;
   one.t += dt;
-  const after = ent && isRaider(ent) && one.t < spec.LIFE_S && one.tries < spec.TRIES;
+  const fast = !missile && ent && isFast(ent), nears = fast ? ((one.x - ent.x) * ent.vx + (one.y - ent.y) * ent.vy + (one.z - ent.z) * ent.vz) / (apart(one, ent) || 1) : 0;
+  // (a jet that has gone past is not caught up with)
+  const after = ent && isRaider(ent) && one.t < spec.LIFE_S && one.tries < (fast ? 1 : spec.TRIES) && (!fast || nears > 0);
   if (!after) one.target = 0;                                       // (somebody else may have it now)
   if (!after && missile) return false;
   if (!after) {
@@ -155,7 +164,7 @@ function fly(state, map, one, dt) {
   }
   let wx = one.vx, wy = one.vy, wz = one.vz;
   if (one.t > spec.UP_S) {
-    const time = Math.min(6, apart(one, ent) / spec.TOP_MS), low = map.heightAt(one.x, one.z) + GUARD.CLEAR_M;
+    const time = fast ? apart(one, ent) / (spec.TOP_MS + nears) : Math.min(6, apart(one, ent) / spec.TOP_MS), low = map.heightAt(one.x, one.z) + GUARD.CLEAR_M;
     wx = ent.x + ent.vx * time - one.x; wy = Math.max(ent.y + ent.vy * time, low) - one.y; wz = ent.z + ent.vz * time - one.z;
   }
   one.v = Math.min(spec.TOP_MS, one.v + spec.ACCEL_MS2 * dt);
@@ -171,7 +180,7 @@ function fly(state, map, one, dt) {
   if (one.t > spec.UP_S && one.y < map.heightAt(one.x, one.z)) return false;
   if (one.t < one.next || range > spec.FUZE_M) return true;
   one.tries += 1;
-  if (nextRandom(state) < spec.HIT) { won(state, guard.units[one.post], post, ent); return false; }
+  if (nextRandom(state) < (fast ? spec.FAST_HIT : spec.HIT)) { won(state, one.post < 0 ? guard.f16 : guard.units[one.post], post, ent); return false; }
   if (missile) { state.events.push({ type: 'explode', x: one.x, y: one.y, z: one.z, size: 6, kind: 'air' }); return false; }
   one.next = one.t + GUARD.ROUND_AGAIN_S;
   return true;
@@ -228,8 +237,10 @@ function jam(state, map) {
 }
 export function stepGuard(state, map, dt) {
   const { front } = state, { guard } = front, places = shootersOf(map), { t } = state;
+  const fast = guard.f16.on || t >= guard.tickT ? state.ents.filter(ent => isRaider(ent) && isFast(ent) && ent.seen) : [];
   if (t >= guard.tickT) {
     guard.tickT = t + JAM.EVERY_S;
+    askFighter(state, fast);
     jam(state, map);
     stepHunt(state, map);
   }
@@ -260,11 +271,16 @@ export function stepGuard(state, map, dt) {
     }
     letGo(state, unit, post, at, ent);
   }
+  stepFighter(state, fast, dt, ent => isTaken(guard, ent, null), ent => {
+    const { f16 } = guard;
+    guard.air.push({ id: state.nextId++, kind: 'aim120', post: -1, target: ent.id, x: f16.x, y: f16.y - 2, z: f16.z, vx: f16.vx, vy: 0, vz: f16.vz, v: GUARD.f16.FLIES_MS, t: 0, tries: 0, next: 0 });
+  });
   if (guard.air.length) guard.air = guard.air.filter(one => fly(state, map, one, dt));
 }
 /** The clock is about to go on by some hours in which nobody flies: what is in the air is over, and nobody has a target. */
 export function passGuard(front) {
   front.guard.air = [];
+  landFighter(front);
   for (const unit of front.guard.units) unit.target = unit.burst = unit.armAt = unit.loadT = unit.doneS = 0;
 }
 /** ... and some of those hours: the lorries come, and what they bring is loaded as fast as ever. */

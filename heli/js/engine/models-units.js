@@ -19,6 +19,7 @@ import * as GEPARD from '../model/actors/gepard.js';
 import * as SAM_LAUNCHER from '../model/actors/sam-launcher.js';
 import * as SAM_RADAR from '../model/actors/sam-radar.js';
 import * as JAMMER from '../model/actors/jammer.js';
+import * as F16 from '../model/actors/f16.js';
 import * as INTERCEPTOR from '../model/actors/interceptor.js';
 import * as STAND from '../model/actors/interceptor-stand.js';
 import { GUARD } from '../model/config.js';
@@ -51,6 +52,7 @@ const KINDS = {
   samlauncher: { module: SAM_LAUNCHER, looks: [0], burnt: 1, spin: null, reachM: 10, rest: { canisters: GUARD.TUBES_RAD } },
   samradar: { module: SAM_RADAR, looks: [0], burnt: 1, spin: ['aerial', 1.6], reachM: 10 },
   interceptor: { module: INTERCEPTOR, looks: [0], spin: ['prop1', 60], also: ['prop2', 'prop3', 'prop4'], axis: 'z', reachM: 2, px: 30 },
+  f16: { module: F16, looks: [0], spin: null, reachM: 9 },
   jammer: { module: JAMMER, looks: [0], burnt: 1, spin: null, reachM: 7 },
   stand: { module: STAND, looks: [0], burnt: 1, spin: null, reachM: 4 },
 };

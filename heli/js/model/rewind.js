@@ -93,7 +93,9 @@ function shotPose(a, b, share, ahead) {
 }
 /** Our air defence: what it does is times, what it has in the air moves as shots do. */
 function guardPose(a, b, share, ahead) {
-  return { units: a.units, air: a.air.map(one => ({ ...shotPose(one, b && b.air.find(other => other.id === one.id), share, ahead), t: one.t + ahead })) };
+  const { f16 } = a, then = b && b.f16 && b.f16.on ? b.f16 : null;
+  const plane = f16 && f16.on ? { ...f16, ...shotPose(f16, then, share, ahead), yaw: turn(f16.yaw, (then || f16).yaw, share), roll: lerp(f16.roll, (then || f16).roll, share) } : null;
+  return { units: a.units, f16: plane, air: a.air.map(one => ({ ...shotPose(one, b && b.air.find(other => other.id === one.id), share, ahead), t: one.t + ahead })) };
 }
 /** The fuel truck's visit is a clock (tanker-act.js): its moment is the snapshot's and the time since. */
 function tankerPose(a, b, ahead) {

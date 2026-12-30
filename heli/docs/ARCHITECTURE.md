@@ -69,6 +69,7 @@ heli/
     guard-posts.js         our own air defence: where it stands, its solids
     guard.js               what it does: whom it shoots at, how often it hits, its ammunition
     jam.js                 jamming: which drones lose their way, how likely, and what they do then
+    fighter.js             the F-16 that comes for jets: when, where it flies, when it fires
     guard-hunt.js          how the enemy gets at it: a spotter, then Lancets or a missile; what is hit and when it is back
     target-near.js         a target the player knows of has come within three miles: fast time ends
     chatter.js             the small talk on the radio: written lines, picked by what happens (state.talk)
@@ -453,6 +454,10 @@ come without a show. In the designer's `crew-moves.js` `travel` is metres a seco
   the guns and interceptors get those first. A team's one pilot flies one drone at a time. Their
   walls are filed with those of `field.js`, and `world.near` leaves them out for a state without a front. `game/guard-view.js` draws them, `engine/guard-crew.js` the
   people of the nearest post. Moving a post: the test says whether the ground is good.
+- *Jets and the F-16* (`fighter.js`, `GUARD.f16`). How many raids come from beyond the map, and how many of those are jets,
+  is in `WORLD.PACE` with the setting. When something fast is seen the dice are thrown once for its group whether an F-16
+  comes; it flies in from the north, its missiles are in `guard.air` with `post: -1`, and it flies home. A team tries a jet
+  only while it comes straight at them, once.
 - *Jamming* (`jam.js`, `JAM`). The posts of kind 'jammer' shoot at nothing: once a second `guard.js: jam` throws the dice for
   each drone in their reach and sight. Only kinds in `JAM.KINDS` can lose their way, those that fly by satellites or by a radio
   link: no jets, no cruise missile. `loseWay` moves the mark of a drone aside and takes its goal from it (`ai.lost`), and it
