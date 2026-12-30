@@ -75,9 +75,14 @@ function blank(count) {
   for (let i = 0; i < count; i++) weight.setX(i, 1);
   return geometry;
 }
-function geometryOf(module, options, order, turning) {
+/** What a module builds: every flat face as { colour, tag, joint (0: fixed, else 1 + its place in `order`), points }, in the module's own space (+z the front). */
+export function facesOf(module, options, order = Object.keys(module.JOINTS)) {
   const faces = [];
   module.build(recorder(order, faces), options);
+  return faces;
+}
+function geometryOf(module, options, order, turning) {
+  const faces = facesOf(module, options, order);
   let count = 0;
   for (const face of faces) count += (face.points.length - 2) * 3;
   const geometry = blank(count), { position, normal, color, aLook, skinIndex } = geometry.attributes;
