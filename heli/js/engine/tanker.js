@@ -42,13 +42,13 @@ export function initTanker() {
   for (const one of [truck, person, nozzle, hose, feet]) gfx.scene.add(one.mesh);
 }
 /** The sun's shadow picture is too coarse for the last hand's breadth over the ground: a soft dark spot under each boot stands in for it. */
-function shadeUnderFoot() {
+export function shadeUnderFoot(boots = 2, reachM = 1.5) {
   const geometry = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2), count = geometry.attributes.position.count;
   const colour = new Float32Array(count * 4);
   colour[3] = 1;                                 // (dark in the middle, nothing at the rim)
   geometry.setAttribute('color', new THREE.BufferAttribute(colour, 4));
-  const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), 2);
-  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.5);
+  const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), boots);
+  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), reachM);
   mesh.visible = false;
   return mesh;
 }

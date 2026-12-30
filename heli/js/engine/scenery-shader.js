@@ -240,7 +240,7 @@ uniform vec4 uLook;        // x: how far the light wraps round a shape (leaves),
 varying vec2 vUv;
 #endif
 #ifdef APRON
-uniform vec4 uApron;       // half width, half length (metres), 1 for steel planking, radius of the pad's ring
+uniform vec4 uApron;       // half width, half length (metres), 1 for a forward base's bare ground, radius of the pad's ring
 #endif
 varying vec3 vWorld;
 varying vec3 vNormal;
@@ -317,16 +317,18 @@ ${TOWN_FRAGMENT_BODY}
       float taxi=line(q.x,0.10,px)*step(q.y,-uApron.w-2.0);
       base=mix(base,vec3(0.70,0.50,0.05),taxi*0.8);
     }else{
-      // steel planking: long plates laid in courses, each a little different, rust at the laps
-      vec2 plank=vec2(floor(q.x/3.0+0.5*mod(floor(q.y/0.45),2.0)),floor(q.y/0.45));
-      base*=0.80+0.30*cellRand(plank,0.0);
-      float lap=line(fract(q.y/0.45)-0.5,0.42,px/0.45);
-      base=mix(base*vec3(0.55,0.42,0.34),base,mix(lap,0.9,far));
-      float r=length(q);
-      float paint=line(r-uApron.w,0.30,px);
-      paint=max(paint,line(abs(q.x)-2.0,0.35,px)*step(abs(q.y),3.5));
-      paint=max(paint,line(q.y,0.35,px)*step(abs(q.x),2.0));
-      base=mix(base,vec3(0.70,0.62,0.20),paint*0.8);
+      // a forward base's ground: worn bare round the pad, in tracks between the tents, and grown over toward a ragged edge
+      vec2 e=abs(q)/uApron.xy;
+      float worn=1.0-length(e*e)*1.15;
+      float rough=texture2D(tNoise,q/61.0).r*0.6+texture2D(tNoise,q/17.0).g*0.4;
+      worn+=(rough-0.5)*0.9;
+      if(worn<0.12)discard;
+      float fine=mix(texture2D(tNoise,q/2.3).r,0.5,far);
+      base*=0.62+0.5*rough+0.3*(fine-0.5);
+      // wheel tracks: a loop past the stores and the tents, two ruts wide
+      float loop=length(q*vec2(0.78,1.0)+vec2(0.0,2.0)*rough)-19.0;
+      base*=1.0-0.24*line(abs(loop)-0.95,0.32,px+0.12);
+      base=mix(vec3(0.115,0.155,0.045)*(0.6+0.8*rough),base,smoothstep(0.14,0.42,worn));
     }
   }
 #endif
@@ -359,7 +361,7 @@ ${TOWN_FRAGMENT_GILT}
 
 /**
  * A scenery material. options: { facade, apron, doubleSided, fade: [in0, in1, out0, out1] metres, sinkOnly,
- * swayM, wrap, litShare, litPower, polygonOffset, apronBox: [halfW, halfL, steel, ring], town (the instances are
+ * swayM, wrap, litShare, litPower, polygonOffset, apronBox: [halfW, halfL, bare ground, ring], town (the instances are
  * town buildings: scenery-facade.js), skyline (they are the far view's plain boxes), bodies (with skyline: the geometry is
  * scenery-bodies.js's and instances may be plain bodies), parts (the geometry is a
  * building model: scenery-parts.js; with look: its shapeLook, and depth: the shadow material of another such

@@ -213,7 +213,7 @@ function stepFalling(state, map, dt) {
 
 /** The R-60 it can be given: all of them, or in the campaign what the store still has. */
 const fullAam = state => (state.store === null ? LOAD.AAM : Math.min(LOAD.AAM, state.heli.aam + state.store));
-function loadIsFull(state) {
+export function loadIsFull(state) {
   const heli = state.heli;
   return heli.gun >= LOAD.GUN_ROUNDS && heli.aam >= fullAam(state) && heli.atgm >= LOAD.ATGM
     && heli.rockets >= LOAD.ROCKETS && heli.flares >= LOAD.FLARES;

@@ -50,6 +50,7 @@ function upgrade(saved) {
   if (saved.v === 1) fromFirst(saved, front, newLedger());
   if (saved.v === 2) fromSecond(saved, front, newLedger());
   if (saved.v === 3 && !front.border) front.border = newBorder();
+  if (saved.state.crew === undefined) saved.state.crew = null;       // (the crews of the bases came later, and need nothing of the past)
 }
 /** Version 1 had no radars, dumps and convoys. */
 function fromFirst(saved, front, fresh) {

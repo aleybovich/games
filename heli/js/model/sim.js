@@ -14,6 +14,7 @@ import { stepAir } from './air-ai.js';
 import { stepGround, isAirDefence, defenceRangeM, threatRings } from './ground-ai.js';
 import { newWing, stepWing } from './wingman.js';
 import { stepTanker, awaitsFuel } from './tanker.js';
+import { stepCrew } from './crew.js';
 import { meetOnRoute, straightMeet } from './autopilot.js';
 import { newTalk, stepChatter } from './chatter.js';
 import { stepRadar, sweepAll, bearingDeg, altitudeBand } from './radar.js';
@@ -128,7 +129,7 @@ export function readySortie(map, missionId, pieces = Infinity, night = null) {
 /**
  * One step of everything. input: { sx, sy, lift, fireGun, cmd: [] } (game.input); the commands are emptied.
  * Order: the mission's script, the helicopter, the fuel truck, its weapons, everything in flight, enemy aircraft, the second
- * helicopter, ground and sea units, the radar picture, wrecks, and what is said about it all.
+ * helicopter, ground and sea units, the radar picture, wrecks, the ground crew of a base, and what is said about it all.
  */
 export function stepSim(state, map, input, dt) {
   const from = state.events.length;
@@ -144,6 +145,7 @@ export function stepSim(state, map, input, dt) {
   stepGround(state, map, dt);
   stepRadar(state, map, dt);
   stepWrecks(state, map, dt);
+  stepCrew(state, map, dt);
   stepChatter(state, from, dt);
   input.cmd.length = 0;
 }

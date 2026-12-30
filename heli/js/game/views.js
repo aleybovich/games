@@ -8,6 +8,7 @@ import { trailShots, trailWreck, burnAt, smoulderAt, damageSmoke, rotorWash, lam
 import { setWaterWash } from '../engine/water.js';
 import { boatWake } from '../engine/wake.js';
 import { drawTanker } from '../engine/tanker.js';
+import { drawBaseLife } from '../engine/base-life.js';
 import { totalKills } from '../model/career.js';
 import { GROUND } from '../model/config.js';
 import { AIMS, aimAt, onRack } from '../model/unit-rig.js';
@@ -255,6 +256,7 @@ export function updateViews(pose, dt, time) {
   drawField(pose, eye);
   if (pose.wing) drawWing(pose.wing, dt, eye);
   drawTanker(pose.heli, pose.tanker, game.map, eye, dt, time);
+  drawBaseLife(pose, game.map, eye, dt, time);
   for (const shot of pose.shots) drawShot(shot, dt);
   if (moving) trailShots(pose.shots, dt);
   for (const [id, view] of live) {

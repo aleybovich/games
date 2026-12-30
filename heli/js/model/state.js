@@ -107,6 +107,7 @@ export function newState(seed = 1) {
     wing: null,         // the second helicopter (model/wingman.js), where a mission has one
     talk: null,         // who has said what on the radio (model/chatter.js)
     tanker: null,       // the fuel truck that comes to a helicopter with dry tanks (model/tanker.js), or null
+    crew: null,         // what the ground crew of the forward base near the helicopter is at (model/crew.js), or null: they are at home
     front: null,        // the endless world's ledger (model/front.js), or null in a mission
     leaks: 0,           // drones that reached what they came for
     // what the fighting has changed on the ground (model/obstacles.js: wreck). Each is { mark, list }: the mark

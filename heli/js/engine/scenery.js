@@ -716,7 +716,10 @@ function showSites(x, z) {
   for (let i = 0; i < sites.length; i++) {
     const site = sites[i];
     const d = Math.hypot(site.x - x, site.z - z);
-    for (let k = 0; k < site.solid.length; k++) site.solid[k].visible = d < (site.rangeM || SITE_RANGE_M);
+    for (let k = 0; k < site.solid.length; k++) {
+      const { fromM = 0, toM = site.rangeM || SITE_RANGE_M } = site.solid[k].userData;
+      site.solid[k].visible = d >= fromM && d < toM;
+    }
     if (site.lamps) site.lamps.visible = d < LAMP_RANGE_M;
   }
 }
