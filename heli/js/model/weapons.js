@@ -421,13 +421,14 @@ function airShot(state, ent, map, out) {
 }
 /**
  * Where a rocket salvo leaves along: the nose, and with full aim help the pilot who has pointed the nose nearly at
- * the marked target is helped the rest of the way. On a ground or sea target: the elevation that drops the rockets
- * on it. On an aircraft: the lead, while the shot is on (airShot).
+ * the marked target is helped the rest of the way. On a ground or sea target: onto it, and close together there
+ * (spreadYaw, spreadPitch). On an aircraft: the lead, while the shot is on (airShot).
  */
 function rocketAim(state, map, out) {
   const heli = state.heli;
   out.yaw = heli.yaw;
   out.pitch = heli.pitch;
+  out.spreadYaw = out.spreadPitch = ROCKET.DISPERSION_RAD;
   if (state.options.aim !== 'full' || !heli.targetId) return;
   const ent = entityById(state, heli.targetId);
   if (!ent) return;
@@ -443,10 +444,15 @@ function rocketAim(state, map, out) {
   const dx = ent.x + ent.vx * time - heli.x, dz = ent.z + ent.vz * time - heli.z;
   const flat = Math.hypot(dx, dz);
   if (flat < MISSILE.ROCKET_ASSIST_MIN_M || flat > MISSILE.ROCKET_ASSIST_MAX_M) return;
-  if (Math.abs(angleDelta(heli.yaw, headingOf(dx, dz))) > MISSILE.ROCKET_ASSIST_CONE_RAD) return;
+  const yaw = headingOf(dx, dz);
+  if (Math.abs(angleDelta(heli.yaw, yaw)) > MISSILE.ROCKET_ASSIST_CONE_RAD) return;
+  out.yaw = yaw;
   const drop = 0.5 * ROCKET.GRAVITY_MS2 * time * time;
   const pitch = Math.atan2(ent.y - (heli.y - MISSILE.LAUNCH_DROP_M) + drop, flat);
   out.pitch = clamp(pitch, heli.pitch - MISSILE.ROCKET_ASSIST_ELEV_RAD, heli.pitch + MISSILE.ROCKET_ASSIST_ELEV_RAD);
+  const near = MISSILE.ROCKET_ASSIST_SPREAD_M / flat, steep = Math.max(0.02, (heli.y - ent.y + drop) / flat);
+  out.spreadYaw = Math.min(ROCKET.DISPERSION_RAD, near);
+  out.spreadPitch = Math.min(ROCKET.DISPERSION_RAD, near * steep);
 }
 /**
  * The rocket shot at the marked aircraft, for the HUD: { x, y, z, ok }. ok while a salvo fired now would be led
@@ -474,8 +480,8 @@ function fireRockets(state, map) {
   const speed = ROCKET.SPEED_MS + Math.max(heli.speed, 0);
   const rightX = Math.cos(heli.yaw), rightZ = Math.sin(heli.yaw);
   for (let i = 0; i < count; i++) {
-    const yaw = aim.yaw + (nextRandom(state) - 0.5) * 2 * ROCKET.DISPERSION_RAD;
-    const pitch = aim.pitch + (nextRandom(state) - 0.5) * 2 * ROCKET.DISPERSION_RAD;
+    const yaw = aim.yaw + (nextRandom(state) - 0.5) * 2 * aim.spreadYaw;
+    const pitch = aim.pitch + (nextRandom(state) - 0.5) * 2 * aim.spreadPitch;
     const side = i % 2 ? 2.4 : -2.4;
     const flat = Math.cos(pitch);
     addShot(state, 's8', -1, heli.x + rightX * side, heli.y - MISSILE.LAUNCH_DROP_M, heli.z + rightZ * side,
@@ -532,6 +538,25 @@ export function rocketImpactPoint(state, map) {
   pipper.y = y;
   pipper.z = z;
   return pipper;
+}
+
+const onGround = { ok: false, why: '' };
+/**
+ * Whether a salvo fired now comes down on the marked target on the ground or the water, for the HUD: { ok, why }.
+ * why: 'far' 'near' 'turn' (the nose is not on it) or 'blocked' (something stands in the way, or it is too steep).
+ */
+export function rocketGroundShot(state, map) {
+  const heli = state.heli, ent = heli.targetId ? entityById(state, heli.targetId) : null;
+  onGround.ok = false;
+  onGround.why = '';
+  if (!ent || !ent.alive || ent.cls === 'air' || heli.landed || !heli.alive || heli.crashT > 0) return onGround;
+  const at = rocketImpactPoint(state, map), flat = Math.hypot(ent.x - heli.x, ent.z - heli.z), time = flat / (ROCKET.SPEED_MS + Math.max(heli.speed, 0));
+  const x = ent.x + ent.vx * time, z = ent.z + ent.vz * time;
+  onGround.ok = at.ok && Math.hypot(at.x - x, at.z - z) < MISSILE.ROCKET_ASSIST_ON_M;
+  if (onGround.ok) return onGround;
+  const off = Math.abs(angleDelta(heli.yaw, headingOf(x - heli.x, z - heli.z)));
+  onGround.why = flat > MISSILE.ROCKET_ASSIST_MAX_M ? 'far' : flat < MISSILE.ROCKET_ASSIST_MIN_M ? 'near' : off > (state.options.aim === 'full' ? MISSILE.ROCKET_ASSIST_CONE_RAD : 0.02) ? 'turn' : 'blocked';
+  return onGround;
 }
 
 /** Throws `count` flares from a point moving at (vx, vy, vz), alternately left and right of the heading `yaw`. */

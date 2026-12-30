@@ -254,41 +254,35 @@ test('the front seat keeps the flight-path marker', () => {
   assert.equal(marks.length, 2, 'and nothing else: no rocket ring over open country here either');
 });
 
-test('the rockets\' ring comes up when there is something for it', () => {
+test('the rockets\' ring comes up only for a marked target in reach ahead', () => {
   const screen = { W: 402, H: 750, touch: true };
-  // an enemy vehicle seen ahead and in reach, not marked
+  const anyRing = noted => marksIn(noted.rings).some(ring => ring.r === PIPPER_R);
+  const marked = (distance, offDeg) => {
+    const scene = cruise(screen);
+    scene.heli.targetId = truck(scene.sim, around(scene.heli, distance, offDeg, 0)).id;
+    return scene;
+  };
+  // nothing marked: no ring, not for an enemy ahead either, nor after a salvo
   let scene = cruise(screen);
-  truck(scene.sim, around(scene.heli, 1500, 12, 0));
-  assert.ok(hasRocketRing(paint(scene)), 'a truck ahead brings the ring');
-  // too far for rockets, or behind: nothing
-  for (const [distance, offDeg] of [[6000, 5], [1500, 150], [1500, -90]]) {
-    scene = cruise(screen);
-    truck(scene.sim, around(scene.heli, distance, offDeg, 0));
-    assert.ok(!hasRocketRing(paint(scene)), `a truck ${distance} m away, ${offDeg} degrees off the nose, brings none`);
-  }
-  // an unseen one, and a drone in the air, bring none either
-  scene = cruise(screen);
-  truck(scene.sim, around(scene.heli, 1500, 12, 0)).seen = false;
-  drone(scene.sim, 'geran2', around(scene.heli, 1500, 5, 40));
-  assert.ok(!hasRocketRing(paint(scene)));
-  // a marked target on the ground has the ring wherever it is
-  scene = cruise(screen);
-  scene.heli.targetId = truck(scene.sim, around(scene.heli, 4000, 70, 0)).id;
-  assert.ok(hasRocketRing(paint(scene)), 'a marked truck has the ring');
-  // and a salvo just fired shows where it went, for a few seconds of the flight
-  scene = cruise(screen);
-  assert.ok(!hasRocketRing(paint(scene)));
+  truck(scene.sim, around(scene.heli, 1500, 4, 0));
+  assert.ok(!anyRing(paint(scene)), 'an enemy that is not marked brings none');
   scene.heli.rockets -= 2;
-  assert.ok(hasRocketRing(paint(scene)), 'the ring is up after a salvo');
-  scene.sim.t += 2;
-  assert.ok(hasRocketRing(paint(scene)), 'and still two seconds later');
-  scene.sim.t += 10;
-  assert.ok(!hasRocketRing(paint(scene)), 'and gone again after that');
-  // with the pods empty there is none, whatever is ahead
-  scene = cruise(screen);
-  truck(scene.sim, around(scene.heli, 1500, 12, 0));
+  assert.ok(!anyRing(paint(scene)), 'nor does a salvo');
+  // marked, ahead and in reach: bright. Nearly: faint, with the reason
+  assert.ok(hasRocketRing(paint(marked(1500, 4))), 'a marked truck nearly ahead has the ring, bright');
+  for (const [distance, offDeg, why] of [[3000, 4, 'TOO FAR'], [1500, 25, 'TURN TO IT']]) {
+    const noted = paint(marked(distance, offDeg));
+    assert.ok(anyRing(noted) && !hasRocketRing(noted) && noted.words.some(word => word.str === why), why);
+  }
+  // marked but far, behind, or out of sight: none
+  for (const [distance, offDeg] of [[6000, 4], [1500, 150], [1500, -90]]) assert.ok(!anyRing(paint(marked(distance, offDeg))), `${distance} m, ${offDeg} degrees`);
+  scene = marked(1500, 4);
+  scene.heli.targetHidden = true;
+  assert.ok(!anyRing(paint(scene)), 'behind a wall');
+  // and with the pods empty there is none
+  scene = marked(1500, 4);
   scene.heli.rockets = 0;
-  assert.ok(!hasRocketRing(paint(scene)));
+  assert.ok(!anyRing(paint(scene)));
 });
 
 /* ---------- the gun's circle ---------- */

@@ -263,6 +263,8 @@ export const MISSILE = {
   LOST_LIFE_S: 2.5,              // a missile that lost its guidance flies on this long, then destroys itself
   SAM_ACCEL_MS2: 380, SAM_LAUNCH_SPEED_MS: 120,
   DECOY_LIFE_S: 1.6,
+  // (rockets that come in flat fall long and short: with the help they are kept so near the marked target, metres)
+  ROCKET_ASSIST_SPREAD_M: 11, ROCKET_ASSIST_ON_M: 12,
   ROCKET_ASSIST_CONE_RAD: 0.14, ROCKET_ASSIST_MIN_M: 300, ROCKET_ASSIST_MAX_M: 2600, ROCKET_ASSIST_ELEV_RAD: 0.22,
   // Rockets at an aircraft. Game: the S-8 has no such fuze. A rocket passing this close to an aircraft's wingtip
   // goes off, and its fragments do this much: the end of a Geran-2; a jet drone or a cruise missile takes both

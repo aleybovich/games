@@ -303,19 +303,19 @@ function weaponsPage(touch, facts) {
     { text: 'A {drone} that sees you closer than {weaveReach} behind it starts to weave, and the gun then needs longer, as the table says. The rounds spread, so twice as far takes four times as long. The gun overheats after {gunBurst} of fire and then stays silent for about {gunCool}. Worth holding the button: inside {gunQuick}, where a drone is down in {gunQuickTime}. Beyond {gunOneBurst} one burst is not enough. Stay more than {blast} away.' },
 
     { head: 'Rockets' },
-    { text: fire.rkt + ' fires {rocketSalvo} rockets. Nothing guides them. They have two uses, and the amber ring shows which one is on. The ring is there only when it has something to say: an enemy on the ground or the water is marked or within {rocketGroundMax} ahead, a pair would be led onto your marked drone, or you have just fired.' },
+    { text: fire.rkt + ' fires {rocketSalvo} rockets. Nothing guides them. They have two uses, and the amber ring shows which one is on. The ring is there only when you have marked something the rockets can reach: a target on the ground or the water ahead of you, or a drone a pair would be led onto. No ring, nothing to fire at.' },
     {
       picture: {
-        scene: 'rocketsGround', zoom: 2.2, tall: 0.6, press: 'rkt', label: 'The amber ring on the ground ahead, below the nose mark and short of a truck',
-        focus: [{ mark: 'ring' }, { mark: 'nose' }, { words: 'RKT' }, { thing: 'truck' }],
+        scene: 'rocketsGround', zoom: 1.6, tall: 0.6, press: 'rkt', label: 'The amber ring on a marked truck on the ground ahead',
+        focus: [{ mark: 'ring' }, { mark: 'nose' }, { words: 'RKT' }, { words: 'SUPPLY TRUCK', near: 'truck', lines: 2 }, { thing: 'truck' }],
         callouts: [
-          { at: { mark: 'ring' }, name: 'The ring on the ground', text: 'Rockets fired now fall here.' },
-          { at: { thing: 'truck' }, name: 'Something to hit', text: 'A truck, a boat or a launcher. Fly the ring onto it.' },
+          { at: { mark: 'ring' }, name: 'The ring on the ground', text: 'Bright and on the target: rockets fired now fall here.' },
+          { at: { thing: 'truck' }, name: 'Something to hit', text: 'A truck, a boat or a launcher, marked.' },
           { at: { press: true }, name: 'Fire', text: tap + ' ' + fire.rkt + '.' },
         ],
       },
     },
-    { text: 'With Full aim help (Settings), a marked target on the ground that is nearly ahead (within {rocketCone} of the nose, {rocketGroundMin} to {rocketGroundMax} away) gets help: the rockets are thrown as far as it is, and the ring jumps out to that distance. Turning the nose onto it is still yours to do. With Light aim help the ring stays where the nose throws them.' },
+    { text: 'With Full aim help (Settings), a marked target on the ground that is nearly ahead (within {rocketCone} of the nose, {rocketGroundMin} to {rocketGroundMax} away) gets help: the rockets are thrown right at it, the ring jumps onto it and turns bright amber: fire. While the ring is faint they would miss, and a word by it says why: TOO FAR, TOO CLOSE, TURN TO IT or BLOCKED. Two or three taps finish a launcher. With Light aim help the ring stays where the nose throws them.' },
     {
       picture: {
         scene: 'rocketsDrone', zoom: 2.6, tall: 0.66, press: 'rkt', label: 'A drone dead ahead with every mark on it: bracket, diamond, the gun’s circle and the amber rocket ring',

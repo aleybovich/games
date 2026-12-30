@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LOAD, AAM, ATGM, GUN, FLARE, ROCKET, MISSILE, AIR, HELI } from '../../js/model/config.js';
 import { rocketImpactPoint, entityById } from '../../js/model/sim.js';
-import { launchAtHeli, warheadReachM, rocketAirShot } from '../../js/model/weapons.js';
+import { launchAtHeli, warheadReachM, rocketAirShot, rocketGroundShot } from '../../js/model/weapons.js';
 import { newShot } from '../../js/model/state.js';
 import { fakeMap, emptySim, airborne, addEnemy, run, ofType } from './sim-helpers.mjs';
 
@@ -116,6 +116,24 @@ test('rockets fall where the sight says and destroy a truck there', () => {
   assert.ok(fired >= 8 && fired % ROCKET.SALVO === 0);
   assert.equal(truck.alive, false);
   assert.equal(ofType(events, 'kill')[0].by, 'rocket');
+});
+
+test('with full aim help rockets go to the marked target on the ground, three pairs finish a launcher, and the sight says when they would not', () => {
+  for (const range of [700, 1500, 2400]) for (const offDeg of [0, 5, -7]) {
+    const { state, ent, heli } = facing('launcher', range, { up: 0, agl: 80, heliSpeed: 0 });
+    run(state, flat, 0.1);
+    heli.yaw += offDeg * Math.PI / 180;
+    assert.ok(rocketGroundShot(state, flat).ok, `${range} m, ${offDeg} degrees`);
+    let shots = 0;
+    run(state, flat, 9, input => { if (shots < 3 && heli.rocketCd <= 0) { input.cmd.push('rockets'); shots += 1; } });
+    assert.ok(!ent.alive && LOAD.ROCKETS - heli.rockets === 6, `${range} m, ${offDeg} degrees: ${ent.hp} left after ${LOAD.ROCKETS - heli.rockets}`);
+  }
+  for (const [range, offDeg, why] of [[3200, 0, 'far'], [200, 0, 'near'], [1200, 14, 'turn']]) {
+    const { state, heli } = facing('launcher', range, { up: 0, agl: 80, heliSpeed: 0 });
+    run(state, flat, 0.1);
+    heli.yaw += offDeg * Math.PI / 180;
+    assert.deepEqual({ ...rocketGroundShot(state, flat) }, { ok: false, why });
+  }
 });
 
 test('on a marked ground target the sight still drops the salvo on it, and the air shot is off', () => {

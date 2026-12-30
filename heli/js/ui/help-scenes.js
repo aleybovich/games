@@ -88,10 +88,10 @@ export const SCENES = {
     heli: { kmh: 120, aglM: 200, gunHeat: 0.45, firing: true },
     things: [{ id: 'drone', kind: DRONE, rangeM: AAM.MIN_RANGE_M * 0.85, across: -22, above: 40, courseDeg: 90, marked: true }],
   },
-  // a truck ahead, not marked: that brings the ring up, on the ground where a salvo would fall, short of the truck
+  // a marked truck nearly ahead: the ring is on it, bright
   rocketsGround: {
     heli: { kmh: 170, aglM: 60, pitchDeg: -3.5 },
-    things: [{ id: 'truck', kind: 'truck', rangeM: 1500, across: -58 }],
+    things: [{ id: 'truck', kind: 'truck', rangeM: 1500, across: -58, marked: true }],
   },
   // dead astern of a drone and keeping pace, in the middle of the rockets' window: everything is on at once
   rocketsDrone: {

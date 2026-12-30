@@ -6,7 +6,7 @@
 // on the view (or the mouse's right button) look around instead, and steer nothing.
 import { IS_TOUCH } from '../engine/gfx.js';
 import { comesIn, nearestBase } from '../model/flight.js';
-import { rocketAirShot } from '../model/weapons.js';
+import { rocketAirShot, rocketGroundShot } from '../model/weapons.js';
 import {
   createGlass, clearGlass, besideButton, fingerDown, fingerMove, fingerUp, mouseDown, mouseMove, mouseUp,
 } from '../model/glass.js';
@@ -367,7 +367,7 @@ function showThumbs(sim) {
   showCount('rkt', heli.rockets, '#rktCount', '#btnRkt');
   showCount('flr', heli.flares, '#flrCount', '#btnFlr');
   toggleOnce('locked', heli.lock >= 1, '#btnMsl', 'locked');
-  toggleOnce('led', heli.rockets > 0 && rocketAirShot(sim, game.map).ok, '#btnRkt', 'led');       // a salvo now would be led onto the marked aircraft
+  toggleOnce('led', heli.rockets > 0 && (rocketAirShot(sim, game.map).ok || rocketGroundShot(sim, game.map).ok), '#btnRkt', 'led');       // a salvo now would meet the marked target
   toggleOnce('alarm', heli.warn.missiles > 0, '#btnFlr', 'alarm');
   toggleOnce('hot', !!heli.gunJam, '#btnGun', 'hot');
   toggleOnce('cover', heli.flareCover > 0, '#btnFlr', 'cover');

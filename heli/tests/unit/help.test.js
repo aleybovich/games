@@ -120,7 +120,7 @@ test('the staged moments are ones the rules allow', () => {
   assert.ok(distanceTo(gun.sim.heli, targetOf(gun.sim)) < GUN.RANGE_M);
   assert.equal(lockAfter('gun', AAM.LOCK_TIME_S * 2), 0);
   assert.ok(!rocketAirShot(gun.sim, STAGE_MAP).ok);
-  // the rocket pictures: the ring is on the ground with nothing marked, and on the drone when it is led
+  // the rocket pictures: the ring is on the marked truck, and on the drone when it is led
   const ground = stage(SCENES.rocketsGround, PHONE).game;
   assert.ok(rocketImpactPoint(ground.sim, STAGE_MAP).ok);
   const drone = stage(SCENES.rocketsDrone, PHONE).game;

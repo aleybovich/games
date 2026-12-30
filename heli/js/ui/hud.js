@@ -9,7 +9,7 @@ import { THREE } from '../engine/three.js';
 import { gfx, IS_TOUCH } from '../engine/gfx.js';
 import { HELI, GUN, FLARE, FLIGHT, AIR, GROUND, MISSILE } from '../model/config.js';
 import { flightLayout, arrowPlace } from '../model/hud-layout.js';
-import { rocketImpactPoint, rocketAirShot } from '../model/weapons.js';
+import { rocketImpactPoint, rocketAirShot, rocketGroundShot } from '../model/weapons.js';
 import { tankerStage, fuelShare, secondsToTruck, liftWords } from '../model/tanker.js';
 import { STICK } from '../model/stick.js';
 import { isTurned } from '../model/look.js';
@@ -19,7 +19,7 @@ import { $ } from './dom.js';
 
 const C = {
   hud: '#8dff9a', dim: 'rgba(141,255,154,.62)', faint: 'rgba(141,255,154,.3)', rung: 'rgba(141,255,154,.45)', ghost: 'rgba(141,255,154,.14)',
-  amber: '#ffc04d', red: '#ff5a4d', hot: '#ffd9d4', blue: '#9cd2ff', blueDim: 'rgba(156,210,255,.6)', ink: '#e9f7ea',
+  amber: '#ffc04d', amberDim: 'rgba(255,192,77,.6)', red: '#ff5a4d', hot: '#ffd9d4', blue: '#9cd2ff', blueDim: 'rgba(156,210,255,.6)', ink: '#e9f7ea',
   back: 'rgba(4,10,7,.56)', glass: 'rgba(4,10,7,.4)', solid: 'rgba(4,10,7,.92)', halo: 'rgba(0,0,0,.5)', outline: 'rgba(0,0,0,.72)', shade: 'rgba(0,0,0,.26)',
 };
 const DISPLAY = '"Chakra Petch","Segoe UI",system-ui,sans-serif', MONO = '"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace';
@@ -794,53 +794,31 @@ function paintIncoming(L, sim, project, time) {
 }
 
 const PIPPER_WORD_AWAY = [20, 34, 50, 68];      // px from the ring's middle: just clear of the ring, then of a bracket of each size
-const PIPPER_AFTER_SALVO_S = 4;      // the ring stays this long after a salvo: where those rockets went, and the next would
 const PIPPER_AHEAD_RAD = 40 * DEG;   // "ahead": as far off the nose as a turn of a moment brings the ring onto it
+const PIPPER_REACH = 1.25;           // and this much further than rockets are helped onto a target: nearly there
 
-// when rockets were last fired, as the HUD saw it (their count went down): the rules keep no clock for a mark
-let salvoSim = null, salvoCount = 0, salvoT = -Infinity;
-/** True for a few seconds of the flight's own clock after a rocket salvo. Asked once in every picture. */
-function salvoJustFired(sim) {
-  const count = sim.heli.rockets;
-  if (salvoSim !== sim) {
-    salvoSim = sim;
-    salvoCount = count;
-    salvoT = -Infinity;
-  }
-  if (count < salvoCount) salvoT = sim.t;
-  salvoCount = count;
-  const since = sim.t - salvoT;
-  return since >= 0 && since <= PIPPER_AFTER_SALVO_S;     // (a rewind takes the clock back before the salvo: not fired)
-}
-/** True while an enemy on the ground or the water has been seen ahead, as near as rockets are thrown onto a target. */
-function groundTargetAhead(sim) {
-  const heli = sim.heli, ents = sim.ents;
-  for (let i = 0; i < ents.length; i++) {
-    const e = ents[i];
-    if (!e.alive || !e.seen || e.side !== 'ru' || e.cls === 'air') continue;
-    const dx = e.x - heli.x, dz = e.z - heli.z;
-    if (Math.hypot(dx, dz) > MISSILE.ROCKET_ASSIST_MAX_M) continue;
-    if (Math.abs(wrapPi(Math.atan2(dx, -dz) - heli.yaw)) <= PIPPER_AHEAD_RAD) return true;
-  }
-  return false;
+/** True while the marked thing on the ground is ahead, in sight and in the rockets' reach, or nearly. */
+function groundMarkAhead(heli, e) {
+  const dx = e.x - heli.x, dz = e.z - heli.z;
+  if (heli.targetHidden || Math.hypot(dx, dz) > MISSILE.ROCKET_ASSIST_MAX_M * PIPPER_REACH) return false;
+  return Math.abs(wrapPi(Math.atan2(dx, -dz) - heli.yaw)) <= PIPPER_AHEAD_RAD;
 }
 /**
- * The rockets' pipper, only while rockets remain: where a salvo fired now would land. It is drawn only while it is
- * of use: something on the ground or the water is marked, or has been seen in reach ahead, or a salvo has just
- * gone. Over open country with nothing to shoot at there is no ring: one more mark over the helicopter that points
- * at nothing only asks to be explained. With an aircraft marked it is not on the ground at all: it comes up on the
- * aircraft (where the rockets would meet it) while a salvo would be led onto it, and is gone while one would only
- * fly along the nose.
+ * The rockets' pipper: only with a target marked, and only while it is of use. On the ground or the water: where a
+ * salvo fired now would land, while the marked target is ahead and in reach or nearly; amber while the salvo would
+ * come down on it, else faint, and a word says what is wrong. On an aircraft: where the rockets would meet it, while
+ * a salvo would be led onto it. With nothing marked there is no ring: it would point at empty country.
  */
+const PIPPER_WHY = { far: 'TOO FAR', near: 'TOO CLOSE', turn: 'TURN TO IT', blocked: 'BLOCKED' };
 function paintPipper(L, sim, map, project) {
   const heli = sim.heli;
-  const fired = salvoJustFired(sim);
   if (heli.rockets <= 0 || heli.landed) return;
   const target = targetInfo.entity;
   const air = !!target && target.cls === 'air';
-  if (!target && !fired && !groundTargetAhead(sim)) return;
+  if (!target || (!air && !groundMarkAhead(heli, target))) return;
   const at = air ? rocketAirShot(sim, map) : rocketImpact(sim, map);
   if (!at || at.ok === false) return;
+  const shot = !air ? rocketGroundShot(sim, map) : null, off = Boolean(shot) && !shot.ok;
   project(at.x, at.y, at.z, P);
   if (!onScreen(P, L, 10)) return;
   g.beginPath();
@@ -853,9 +831,9 @@ function paintPipper(L, sim, map, project) {
   g.lineTo(P.x, P.y + 17);
   g.moveTo(P.x + 1.2, P.y);
   g.arc(P.x, P.y, 1.2, 0, TAU);
-  stroke(C.amber, 1.3);
+  stroke(off ? C.amberDim : C.amber, shot && shot.ok ? 2.4 : 1.3);
   if (!air) {
-    label('RKT', P.x + 15, P.y - 9, C.amber, F.note, 'left');
+    label(off ? PIPPER_WHY[shot.why] || 'RKT' : 'RKT', P.x + 15, P.y - 9, off ? C.amberDim : C.amber, F.note, 'left');
     return;
   }
   // on an aircraft its bracket and its words stand all round the ring: RKT takes the first free place over or under them

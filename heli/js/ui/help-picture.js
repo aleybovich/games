@@ -12,7 +12,7 @@
 // thing the HUD did not draw is left out and reported (`missing`), so a check can see that a mark went away.
 import { paintHud, leadPoint } from './hud.js';
 import { flightLayout, arrowPlace } from '../model/hud-layout.js';
-import { rocketImpactPoint, rocketAirShot, entityById } from '../model/weapons.js';
+import { rocketImpactPoint, rocketAirShot, rocketGroundShot, entityById } from '../model/weapons.js';
 import { STICK } from '../model/stick.js';
 import { SCENES, INSTRUMENTS, stage, farPoint } from './help-scenes.js';
 import { shownCallouts } from './help-pages.js';
@@ -434,7 +434,7 @@ function thumbState(game) {
   return {
     gun: { word: 'GUN', count: heli.gun, hot: !!heli.gunJam, heat: clamp(heli.gunHeat, 0, 1), on: !!heli.firing },
     msl: { word: 'MSL', count: heli.lockKind === 'atgm' ? heli.atgm : heli.aam, locked: heli.lock >= 1 },
-    rkt: { word: 'RKT', count: heli.rockets, led: heli.rockets > 0 && rocketAirShot(sim, game.map).ok },
+    rkt: { word: 'RKT', count: heli.rockets, led: heli.rockets > 0 && (rocketAirShot(sim, game.map).ok || rocketGroundShot(sim, game.map).ok) },
     flr: { word: 'FLR', count: heli.flares, alarm: heli.warn.missiles > 0, cover: heli.flareCover > 0 },
     tgt: { word: 'TGT' },
   };
