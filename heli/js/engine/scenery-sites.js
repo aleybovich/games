@@ -4,6 +4,7 @@
 // its lamps), built once on the ground as it is there. Nothing here moves; the parked helicopter and the vehicles
 // that fight are someone else's.
 import { THREE } from './three.js';
+import * as DAM from '../model/buildings/dnipro-dam.js';
 import { drawWorks } from './scenery-works.js';
 import { makeShape, lin, PLAIN } from './scenery-geo.js';
 import { makeSceneryMaterial, makeLampMaterial, lampGeometry } from './scenery-shader.js';
@@ -166,19 +167,20 @@ function apronMesh(site, point, halfWidth, halfLength, bare, ringM) {
 // ---- a forward base: the designer's kit (model/actors/base-kit.js), its parts faces of the site's one mesh
 
 const kitFaces = new Map();
+const paint = colour => lin((colour >> 16 & 255) / 255, (colour >> 8 & 255) / 255, (colour & 255) / 255);
 /** The faces of one of the kit's things, turned to look along -z as an item does: [{ points, colour, info }]. What moves of it (the windsock's sleeve) is engine/base-crew.js's. */
 function facesOfKit(name, detail) {
   const key = name + detail;
   if (kitFaces.has(key)) return kitFaces.get(key);
   const faces = facesOf(BASE_KIT, { variant: KIT[name], detail }).filter(face => face.joint === 0).map(({ colour, tag, points }) => ({
-    points: points.map(([x, y, z]) => [-x, y, -z]), colour: lin((colour >> 16 & 255) / 255, (colour >> 8 & 255) / 255, (colour & 255) / 255), info: tag === 'light' ? [0, 0, KIT_GLOW] : PLAIN,
+    points: points.map(([x, y, z]) => [-x, y, -z]), colour: paint(colour), info: tag === 'light' ? [0, 0, KIT_GLOW] : PLAIN,
   }));
   kitFaces.set(key, faces);
   return faces;
 }
 const KIT_GLOW = 0.35;                // a lamp's glass shows this much of its own colour without any light on it
-function drawKit(shape, name, detail) {
-  for (const { points, colour, info } of facesOfKit(name, detail)) {
+function drawFaces(shape, faces) {
+  for (const { points, colour, info } of faces) {
     for (let i = 2; i < points.length; i += 2) shape.face(i + 1 < points.length ? [points[0], points[i - 1], points[i], points[i + 1]] : [points[0], points[i - 1], points[i]], colour, info);
   }
 }
@@ -292,6 +294,9 @@ const HALL_LOOK = {
 // ---- one drawing for each kind of item of a layout (model/sites.js), in the item's own frame
 
 const DRAW = {
+  dam(shape, item) {
+    drawFaces(shape, facesOf(DAM, item, []).map(({ points, colour }) => ({ points, colour: paint(colour) })));
+  },
   railYard: drawWorks, factory: drawWorks,
   hangar: (shape, item) => hangar(shape, item.halfWidth, item.height, item.length),
   hut(shape) {
@@ -337,7 +342,7 @@ const DRAW = {
   house: shape => shape.box(-9, -1, -6, 9, 4.2, 6, WHITE, { windows: WINDOWS, top: ASPHALT }),
   // a forward base's things; the pad has a mesh of its own (padMesh)
   ...Object.fromEntries(Object.keys(KIT).filter(name => name !== 'pad').map(name => [name, (shape, item, lampAt, wires, detail) => {
-    drawKit(shape, name, detail);
+    drawFaces(shape, facesOfKit(name, detail));
     if (name === 'floodlight') for (const x of [-0.36, 0.36]) lampAt(x, 4.81, -0.3, LAMP_FLOOD, 0.9);
     if (name === 'cabin') lampAt(-1.89, 6, 1, LAMP_RED, 0.5, 0.5);
   }])),

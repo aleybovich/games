@@ -10,6 +10,10 @@ function project(record) {
     if (key === 'at') Object.assign(result, place(...value));
     else result[key] = value;
   }
+  if (record.dam) {
+    result.x += record.dam.eastM;
+    result.z += record.dam.southM;
+  }
   return result;
 }
 

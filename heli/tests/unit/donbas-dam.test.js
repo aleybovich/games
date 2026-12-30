@@ -1,0 +1,50 @@
+// The dam on the baked Donbas map, in a process with its own region.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { useThreeInNode } from '../harness/three-cache.mjs';
+import { chooseOnce } from '../../js/model/region.js';
+import { donbas } from '../../js/regions/donbas/index.js';
+
+chooseOnce(donbas);
+useThreeInNode();
+const { realMap } = await import('./real-map.mjs');
+const { ASSETS } = await import('../../js/model/places.js');
+const { place } = await import('../../js/model/geo.js');
+const { layoutAsset } = await import('../../js/model/sites.js');
+const { siteShape } = await import('../../js/engine/scenery-sites.js');
+const { holds } = await import('../../js/model/solids.js');
+const { HULL_TOLERANCE_M } = await import('../../js/model/parts-hull.js');
+const { cornersOf, cornersOutside, brief } = await import('./solid-check.mjs');
+
+for (const ruined of [false, true]) test('Zaporizhzhia dam ' + (ruined ? 'breached' : 'whole'), async () => {
+  const map = await realMap(), asset = ASSETS.find(a => a.id === 'zaporizhzhia-dam');
+  const site = layoutAsset(map, asset, ruined), origin = place(47.8690, 35.0868);
+  assert.equal(asset.kind, 'power');
+  assert.deepEqual([asset.x, asset.z], [origin.x + 72, origin.z + 63]);
+  assert.deepEqual([site.x, site.y, site.z], [asset.x, 2.4, asset.z]);
+  const angle = 213 * Math.PI / 180, heading = site.items[0].heading;
+  assert.ok(Math.hypot(-Math.sin(heading) - Math.sin(angle), Math.cos(heading) + Math.cos(angle)) < 1e-9);
+  for (const box of site.solids) {
+    assert.ok(site.keepOut.some(k => Math.hypot(box.x - k.x, box.z - k.z) + box.r <= k.r));
+    assert.equal(box.own.asset, asset.id);
+    assert.ok(map.streets.boxClear(box.x, box.z, box.cos, box.sin, box.hx, box.hz));
+    assert.ok(map.roads.clear(box.x, box.z, box.r + 8, box.r + 6));
+  }
+  function held(x, y, z) {
+    return site.solids.some(b => holds(b, site.worldX(-x, z), site.y + y, site.worldZ(-x, z)));
+  }
+  assert.ok(held(-446.6, 25, 178.5));
+  assert.ok(held(516 * Math.sin(0.4), 25, 515 - 516 * Math.cos(0.4)));
+  assert.ok(held(8.125, 41, -60));
+  assert.equal(held(0, 35, -61), !ruined);
+  assert.equal(held(0, 44, -60), true);
+  assert.equal(held(0, 44, -75), false);
+  assert.equal(held(0, 44, -45), false);
+  const breach = -7.5 * 16.25 / 575;
+  assert.equal(held(575 * Math.sin(breach), 44, 515 - 575 * Math.cos(breach)), !ruined);
+  const geometry = siteShape(site).build(), { p, index } = cornersOf(geometry);
+  for (const attr of Object.values(geometry.attributes)) assert.ok(attr.array.every(Number.isFinite));
+  assert.ok(index.length > 0 && index.length / 3 <= 9000);
+  const outside = cornersOutside(p, site.solids, HULL_TOLERANCE_M, () => -Infinity, (x, y, z) => [site.x + x, site.y + y, site.z + z]);
+  assert.equal(outside.length, 0, brief(outside));
+});

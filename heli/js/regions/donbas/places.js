@@ -63,7 +63,7 @@ export const LANDMARKS = [
 
 /** What the drones come for: well-known civilian places. hp is how many hits it stands. 'works' plays the part the ports play in the south. */
 export const ASSETS = [
-  { id: 'zaporizhzhia-dam', name: 'Zaporizhzhia dam', kind: 'power', hp: 6, at: [47.8690, 35.0868] },
+  { id: 'zaporizhzhia-dam', name: 'Zaporizhzhia dam', kind: 'power', hp: 6, at: [47.8690, 35.0868], dam: { eastM: 72, southM: 63, headingDeg: 213, lowM: 2.4 } },
   { id: 'prydniprovska-power', name: 'Prydniprovska power station', kind: 'power', hp: 5, at: [48.4061, 35.1110] },
   { id: 'sloviansk-power', name: 'Sloviansk power station', kind: 'power', hp: 4, at: [48.8723, 37.7648] },
   // (where the roads of data/donbas/lines.json cross the Dnipro: the bridges are built on those crossings)

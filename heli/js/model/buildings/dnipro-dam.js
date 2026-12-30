@@ -3,7 +3,7 @@
 // low water below the dam; the high water behind it stands at 39 m. The dam is an arc of 47 equal bays, the newer power house
 // stands along the arc in front of its left end (+x), the old one by itself at the right bank (-x). Heights above the water,
 // colours and everything smaller than an outline are guesses.
-export function build(add) {
+export function build(add, { ruined = false, solid } = {}) {
   const concrete = 0xbdb7a9, pale = 0xcfc9ba, dark = 0x3a444c, steel = 0x55656e, road = 0x5d6062, glass = 0x41586a, tuff = 0xc9ae92, red = 0xa8503a, foam = 0xdfe6e6;
   const R = 575, BAY = 16.25, BAYS = 47, HALF = BAY * BAYS / 2, CROWN = -60;
   /** A point by the way along the arc (from its middle, to the left bank), how far upstream of it, and its height. */
@@ -23,19 +23,55 @@ export function build(add) {
     end(line, s + half, 1, colour, tag); end(line, s - half, -1, colour, tag);
   }
 
+  // One box tangent to the arc, wide enough at its outer edge.
+  function block(s, half, back, front, bottom, top) {
+    if (!solid) return;
+    const [x, , z] = at(s, (back + front) / 2, 0);
+    solid(x, z, -s / R, half * (R + back) / R, (back - front) / 2, bottom, top);
+  }
   const NEW0 = 29, PIER = [[9, 0], [9, 43], [-7, 43], [-7, 36], [-16, 27], [-27, 0]];
   const newBay = k => k >= NEW0 - 0.5;      // from here on the bays feed the newer power house
   for (let k = 0; k <= BAYS; k++) {
     // the piers, their backs to the water
     const s = k * BAY - HALF;
+    if (ruined && k > 14 && k < 18) continue;
+    block(s, 1.6, 9, -7, 0, 43);
+    block(s, 1.6, -7, -16, 0, 27);
+    block(s, 1.6, -16, -27, 0, 12);
     run(PIER, s - 1.6, s + 1.6, concrete); end(PIER, s + 1.6, 1, concrete); end(PIER, s - 1.6, -1, concrete);
     post(s, 7, 0.7, 1, 43, 50, concrete, 'open', false);
   }
   for (let k = 0; k < BAYS; k++) {
     const s = k * BAY - HALF, a = s + 1.6, b = s + BAY - 1.6, e = s + BAY;
+    const mid = s + BAY / 2;
+    if (ruined && k >= 14 && k < 18) {
+      for (let i = 0; i < 4; i++) {
+        const [x, , z] = at(s + 3 + i * 3.5, 5 - (i * 13 + k * 7) % 29, 0);
+        add.box(x, 31, z, 7, 4 + (k * 3 + i * 5) % 11, 9, i % 2 ? concrete : dark, 'body', i + k);
+      }
+      continue;
+    }
+    block(mid, BAY / 2, 5, -5, 0, 29);
+    block(mid, BAY / 2, 6, -8, 42.6, 45.6);
+    block(mid, BAY / 2, 9, 5, 43, 51.6);
+    if (k % 3 === 1) block(s, 0.2, -7.6, -8, 45.6, 53.4);
+    if (newBay(k)) {
+      block(mid, BAY / 2, -5, -10, 19, 25);
+      block(mid, BAY / 2, -5, -46, 0, 19);
+      block(mid, BAY / 2, -45, -73, 0, 30.4);
+      block(mid, BAY / 2, -72, -76, 8, 10);
+    } else {
+      block(mid, BAY / 2, -5, -11, 0, 23);
+      block(mid, BAY / 2, -11, -19, 0, 11);
+      block(mid, BAY / 2, -19, -27, 0, 4);
+      block(mid, BAY / 2, -27, -37, 0, 1.4);
+    }
     // the gate between two piers, two ribs across it, and the wall it stands on
-    run([[2, 29], [2, 40.5], [1, 40.5], [1, 29]], a, b, steel, 'open');
-    for (const y of [32.5, 36.5]) run([[1, y + 0.4], [0.3, y + 0.4], [0.3, y - 0.4]], a, b, dark, 'fine');
+    if (!ruined) {
+      block(mid, BAY / 2, 2, 0, 29, 40.5);
+      run([[2, 29], [2, 40.5], [1, 40.5], [1, 29]], a, b, steel, 'open');
+      for (const y of [32.5, 36.5]) run([[1, y + 0.4], [0.3, y + 0.4], [0.3, y - 0.4]], a, b, dark, 'fine');
+    }
     run([[5, 0], [5, 29]], a, b, concrete);
     if (newBay(k)) run([[5, 29], [-6, 29], [-14, 19], [-46, 19]], a, b, concrete);
     else {
@@ -52,10 +88,19 @@ export function build(add) {
   // the ends of the road and of the gallery, and a block with a small tower at either bank
   for (const dir of [-1, 1]) {
     const s = dir * (HALF + 9);
+    block(s, 9, 15, -27, 0, 44.6);
+    block(s, 6.2, 10, -2, 44.6, 56.2);
     post(s, -6, 9, 21, 0, 44.6, concrete, 'body'); post(s, 4, 5.5, 5, 44.6, 55, tuff, 'body'); post(s, 4, 6.2, 5.7, 55, 56.2, pale, 'open'); post(s, 4, 5.6, 2.6, 47.5, 52.5, glass, 'glass', false);
+  }
+  // The lower bank drops away under the western approach.
+  for (let i = 0; i < 5; i++) {
+    const s = -HALF - 26 - i * 16, top = 43 - i * 3.5;
+    post(s, 0, 8, 12, 0, top, concrete, 'body');
+    block(s, 8, 12, -12, 0, top);
   }
   // two cranes that lift the gates
   for (const s of [-205, 148]) {
+    block(s, 6.5, 9.6, 3, 51.6, 60.5);
     for (const u of [-5, 5]) for (const out of [8.4, 5.6]) post(s + u, out, 0.5, 0.5, 51.6, 57.5, red, 'fine', false);
     run([[9.6, 57.5], [9.6, 60.5], [3, 60.5], [3, 57.5], [9.6, 57.5]], s - 6.5, s + 6.5, red, 'open'); const l = [[9.6, 57.5], [9.6, 60.5], [3, 60.5], [3, 57.5]]; end(l, s + 6.5, 1, red, 'open'); end(l, s - 6.5, -1, red, 'open');
   }
@@ -77,10 +122,17 @@ export function build(add) {
   // the old power house at the right bank: a long hall of pinkish stone with one band of tall windows, a taller head at the dam's end
   const TURN = 0.6065, along = [Math.cos(TURN), -Math.sin(TURN)], ahead = [Math.sin(TURN), Math.cos(TURN)], X = -446.6, Z = 178.5;
   const B = (u, y, v, w, h, d, colour, tag = 'body') => add.box(X + along[0] * u + ahead[0] * v, y, Z + along[1] * u + ahead[1] * v, w, h, d, colour, tag, TURN);
-  B(0, 5, 0, 236, 10, 30, concrete); B(-9, 20, -2, 218, 20, 22, tuff); B(-9, 30.6, -2, 220, 1.2, 24, pale, 'open'); B(109, 23, -1, 18, 26, 26, tuff); B(109, 36.5, -1, 19.5, 1, 27.5, pale, 'open');
+  B(118, 21, -29, 46, 42, 32, concrete);
+  B(0, 5, 0, 236, 10, 30, concrete);
+  if (ruined) {
+    B(-9, 18, 0, 218, 16, 22, 0x302c29);
+    for (const side of [-11, 11]) B(-9, 20, side, 218, 20, 2, 0x514942);
+    for (let k = 0; k < 14; k++) B(-114 + k * 16, 30, 0, 2, 2, 23, dark);
+    B(109, 21, -1, 18, 22, 26, 0x453d38);
+    return;
+  }
+  B(-9, 20, -2, 218, 20, 22, tuff); B(-9, 30.6, -2, 220, 1.2, 24, pale, 'open'); B(109, 23, -1, 18, 26, 26, tuff); B(109, 36.5, -1, 19.5, 1, 27.5, pale, 'open');
   B(-9, 13, 13.4, 218, 6, 3, tuff, 'open'); B(-9, 21.5, 9.1, 212, 11, 0.3, glass, 'glass'); B(109, 23, 12.1, 10, 16, 0.3, glass, 'glass'); B(-9, 25, -13.1, 212, 5, 0.3, glass, 'glass');
   for (let k = 0; k <= 27; k++) B(-114 + k * 7.8, 21.5, 9.6, 1.5, 12, 1.1, tuff, 'fine');
   for (let k = 0; k < 9; k++) B(-100 + k * 25, 4, 15.1, 15, 6, 0.4, dark, 'open');
-  // the wall that holds the high water between the old power house and the dam
-  B(118, 21, -29, 46, 42, 32, concrete);
 }

@@ -4,6 +4,7 @@
 // cannot be hit and nothing can be hit that is not drawn. Also here: the circles of ground a site keeps clear of
 // trees and houses, and what is left of a place the war has destroyed. Pure: no drawing.
 import { current } from './region.js';
+import { damSite } from './dam-site.js';
 import { works } from './works-sites.js';
 import { place } from './geo.js';
 import { findCrossings } from './roads.js';
@@ -455,6 +456,7 @@ export function layoutAsset(map, asset, ruined = false) {
   const own = { asset: asset.id };
   let site = null;
   if (asset.kind === 'port') site = finish(port(map, asset, ruined), own);
+  else if (asset.dam) site = damSite(makeSite, map, asset, ruined, own);
   else if (asset.kind === 'power') site = finish(/substation/.test(asset.id) ? substation(map, asset, ruined) : powerPlant(map, asset, ruined), own);
   else if (asset.kind === 'works') {
     site = works(map, asset, ruined, makeSite);
