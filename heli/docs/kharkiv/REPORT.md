@@ -2,6 +2,9 @@
 
 30 December 2026, branch `kharkiv-land`. Parts A, B, C and D are done. Only files were added; nothing that was there before has changed.
 
+The tag `done` could not be pushed from where this was made: the server refused it (403), though it takes the branch. To set it: `git fetch origin`, then
+`git tag done origin/kharkiv-land && git push origin done`. Until then the last commit's message, which begins with "done", is the sign.
+
 ## The numbers to plug in
 
 | | |
