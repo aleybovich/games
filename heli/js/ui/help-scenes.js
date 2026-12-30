@@ -104,6 +104,11 @@ export const SCENES = {
     heli: { kmh: 190, aglM: 110 },
     shots: [{ id: 'missile', kind: 'samIr', rangeM: 1700, across: -66, above: -6 }],
   },
+  // a radar on the ground looks from ahead and to the right
+  radar: {
+    heli: { kmh: 190, aglM: 110 },
+    warn: { radar: 1, bearingDeg: 50 },
+  },
   // a thumb (or the mouse) on the stick, pushed forward and a little right
   stick: {
     heli: { kmh: 140, aglM: 90 },

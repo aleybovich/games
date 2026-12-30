@@ -354,6 +354,15 @@ function weaponsPage(touch, facts) {
     },
     { text: 'Each press throws {flareSalvo} flares. They fool a heat seeker within {flareReach} about {flareOdds}: press again if it keeps coming. Flares do nothing against a missile guided by radar.' },
     {
+      picture: {
+        scene: 'radar', zoom: 3.4, tall: 0.6, label: 'An amber piece of the dotted ring round the nose mark: a radar is looking from there',
+        focus: [{ mark: 'threat' }, { mark: 'nose' }],
+        callouts: [
+          { at: { mark: 'threat' }, name: 'The amber arc', text: 'The same ring, with RADAR written at the top of the screen: a radar sees you, and the arc and its arrow show from which side. Up is straight ahead, right is to your right, down is behind you. Nothing has been fired yet. Get low, or go round. When it turns red and blinks, the radar has locked on to you.' },
+        ],
+      },
+    },
+    {
       warnings: [
         { look: 'amber', word: 'RADAR', text: 'A radar is looking at you. Nothing is coming yet: get low, or go round.' },
         { look: 'red', word: 'RADAR LOCK', text: 'It is tracking you and will fire in a few seconds. Get down below {radarDuck}, or put a hill, a block of flats or a belt of trees between you: its missile loses you there too.' },

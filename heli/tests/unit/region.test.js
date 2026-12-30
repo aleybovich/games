@@ -96,7 +96,7 @@ test('the south says what it always said: help, briefing and help pictures', asy
   const { helpFacts, helpPages } = await import('../../js/ui/help-pages.js');
   const { SCENES } = await import('../../js/ui/help-scenes.js');
   const { WORLD_MISSION } = await import('../../js/model/missions.js');
-  assert.equal(digest([[true, false].map(helpPages), helpFacts(), WORLD_MISSION, SCENES]), '84b0f0a7ad6a8bb1ba044fce434670b479523d79bd703285d46799ccd69e48d0');
+  assert.equal(digest([[true, false].map(helpPages), helpFacts(), WORLD_MISSION, SCENES]), '47570269019b13a25e1247cdfe378d203b62f049c19ab4d7b21bb35b67911dc0');
 });
 
 test('a second front: the made-up region, whole and with each thing it may lack', async () => {
