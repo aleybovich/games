@@ -540,22 +540,15 @@ export function rocketImpactPoint(state, map) {
   return pipper;
 }
 
-const onGround = { ok: false, why: '' };
-/**
- * Whether a salvo fired now comes down on the marked target on the ground or the water, for the HUD: { ok, why }.
- * why: 'far' 'near' 'turn' (the nose is not on it) or 'blocked' (something stands in the way, or it is too steep).
- */
+const onGround = { ok: false };
+/** Whether a salvo fired now comes down on the marked target on the ground or the water, for the HUD: { ok }. */
 export function rocketGroundShot(state, map) {
   const heli = state.heli, ent = heli.targetId ? entityById(state, heli.targetId) : null;
   onGround.ok = false;
-  onGround.why = '';
   if (!ent || !ent.alive || ent.cls === 'air' || heli.landed || !heli.alive || heli.crashT > 0) return onGround;
-  const at = rocketImpactPoint(state, map), flat = Math.hypot(ent.x - heli.x, ent.z - heli.z), time = flat / (ROCKET.SPEED_MS + Math.max(heli.speed, 0));
-  const x = ent.x + ent.vx * time, z = ent.z + ent.vz * time;
-  onGround.ok = at.ok && Math.hypot(at.x - x, at.z - z) < MISSILE.ROCKET_ASSIST_ON_M;
-  if (onGround.ok) return onGround;
-  const off = Math.abs(angleDelta(heli.yaw, headingOf(x - heli.x, z - heli.z)));
-  onGround.why = flat > MISSILE.ROCKET_ASSIST_MAX_M ? 'far' : flat < MISSILE.ROCKET_ASSIST_MIN_M ? 'near' : off > (state.options.aim === 'full' ? MISSILE.ROCKET_ASSIST_CONE_RAD : 0.02) ? 'turn' : 'blocked';
+  const at = rocketImpactPoint(state, map);
+  const time = Math.hypot(ent.x - heli.x, ent.z - heli.z) / (ROCKET.SPEED_MS + Math.max(heli.speed, 0));
+  onGround.ok = at.ok && Math.hypot(at.x - ent.x - ent.vx * time, at.z - ent.z - ent.vz * time) < MISSILE.ROCKET_ASSIST_ON_M;
   return onGround;
 }
 

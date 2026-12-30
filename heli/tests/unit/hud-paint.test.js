@@ -268,14 +268,16 @@ test('the rockets\' ring comes up only for a marked target in reach ahead', () =
   assert.ok(!anyRing(paint(scene)), 'an enemy that is not marked brings none');
   scene.heli.rockets -= 2;
   assert.ok(!anyRing(paint(scene)), 'nor does a salvo');
-  // marked, ahead and in reach: bright. Nearly: faint, with the reason
-  assert.ok(hasRocketRing(paint(marked(1500, 4))), 'a marked truck nearly ahead has the ring, bright');
-  for (const [distance, offDeg, why] of [[3000, 4, 'TOO FAR'], [1500, 25, 'TURN TO IT']]) {
-    const noted = paint(marked(distance, offDeg));
-    assert.ok(anyRing(noted) && !hasRocketRing(noted) && noted.words.some(word => word.str === why), why);
-  }
-  // marked but far, behind, or out of sight: none
-  for (const [distance, offDeg] of [[6000, 4], [1500, 150], [1500, -90]]) assert.ok(!anyRing(paint(marked(distance, offDeg))), `${distance} m, ${offDeg} degrees`);
+  // marked, and a salvo would hit: the ring. Anything else: none
+  assert.ok(hasRocketRing(paint(marked(1500, 4))), 'a marked truck nearly ahead has the ring');
+  for (const [distance, offDeg] of [[3000, 4], [200, 4], [1500, 25], [6000, 4], [1500, 150], [1500, -90]]) assert.ok(!anyRing(paint(marked(distance, offDeg))), `${distance} m, ${offDeg} degrees`);
+  // with light aim help the pilot aims with it: there in reach, faint until it is on the target
+  scene = marked(1500, 25);
+  scene.sim.options.aim = 'light';
+  assert.ok(anyRing(paint(scene)) && !hasRocketRing(paint(scene)), 'light aim help: a faint ring to aim with');
+  scene = marked(3000, 4);
+  scene.sim.options.aim = 'light';
+  assert.ok(!anyRing(paint(scene)), 'but not out of reach');
   scene = marked(1500, 4);
   scene.heli.targetHidden = true;
   assert.ok(!anyRing(paint(scene)), 'behind a wall');

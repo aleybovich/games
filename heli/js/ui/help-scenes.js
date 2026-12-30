@@ -91,7 +91,7 @@ export const SCENES = {
   // a marked truck nearly ahead: the ring is on it, bright
   rocketsGround: {
     heli: { kmh: 170, aglM: 60, pitchDeg: -3.5 },
-    things: [{ id: 'truck', kind: 'truck', rangeM: 1500, across: -58, marked: true }],
+    things: [{ id: 'truck', kind: 'truck', rangeM: 1500, across: -44, marked: true }],
   },
   // dead astern of a drone and keeping pace, in the middle of the rockets' window: everything is on at once
   rocketsDrone: {

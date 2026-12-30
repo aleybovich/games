@@ -128,11 +128,11 @@ test('with full aim help rockets go to the marked target on the ground, three pa
     run(state, flat, 9, input => { if (shots < 3 && heli.rocketCd <= 0) { input.cmd.push('rockets'); shots += 1; } });
     assert.ok(!ent.alive && LOAD.ROCKETS - heli.rockets === 6, `${range} m, ${offDeg} degrees: ${ent.hp} left after ${LOAD.ROCKETS - heli.rockets}`);
   }
-  for (const [range, offDeg, why] of [[3200, 0, 'far'], [200, 0, 'near'], [1200, 14, 'turn']]) {
+  for (const [range, offDeg] of [[3200, 0], [200, 0], [1200, 14]]) {
     const { state, heli } = facing('launcher', range, { up: 0, agl: 80, heliSpeed: 0 });
     run(state, flat, 0.1);
     heli.yaw += offDeg * Math.PI / 180;
-    assert.deepEqual({ ...rocketGroundShot(state, flat) }, { ok: false, why });
+    assert.equal(rocketGroundShot(state, flat).ok, false, `${range} m, ${offDeg} degrees`);
   }
 });
 

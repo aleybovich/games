@@ -309,13 +309,13 @@ function weaponsPage(touch, facts) {
         scene: 'rocketsGround', zoom: 1.6, tall: 0.6, press: 'rkt', label: 'The amber ring on a marked truck on the ground ahead',
         focus: [{ mark: 'ring' }, { mark: 'nose' }, { words: 'RKT' }, { words: 'SUPPLY TRUCK', near: 'truck', lines: 2 }, { thing: 'truck' }],
         callouts: [
-          { at: { mark: 'ring' }, name: 'The ring on the ground', text: 'Bright and on the target: rockets fired now fall here.' },
+          { at: { mark: 'ring' }, name: 'The ring on the ground', text: 'The ring on the target: rockets fired now fall here.' },
           { at: { thing: 'truck' }, name: 'Something to hit', text: 'A truck, a boat or a launcher, marked.' },
           { at: { press: true }, name: 'Fire', text: tap + ' ' + fire.rkt + '.' },
         ],
       },
     },
-    { text: 'With Full aim help (Settings), a marked target on the ground that is nearly ahead (within {rocketCone} of the nose, {rocketGroundMin} to {rocketGroundMax} away) gets help: the rockets are thrown right at it, the ring jumps onto it and turns bright amber: fire. While the ring is faint they would miss, and a word by it says why: TOO FAR, TOO CLOSE, TURN TO IT or BLOCKED. Two or three taps finish a launcher. With Light aim help the ring stays where the nose throws them.' },
+    { text: 'With Full aim help (Settings), a marked target on the ground that is nearly ahead (within {rocketCone} of the nose, {rocketGroundMin} to {rocketGroundMax} away) gets help: the rockets are thrown right at it, and the ring comes up on it: fire. No ring means they would miss: get nearer, or turn the nose onto it. Two or three taps finish a launcher. With Light aim help you aim yourself: the ring shows where the nose throws them, faint until it is on the target.' },
     {
       picture: {
         scene: 'rocketsDrone', zoom: 2.6, tall: 0.66, press: 'rkt', label: 'A drone dead ahead with every mark on it: bracket, diamond, the gun’s circle and the amber rocket ring',

@@ -795,21 +795,18 @@ function paintIncoming(L, sim, project, time) {
 
 const PIPPER_WORD_AWAY = [20, 34, 50, 68];      // px from the ring's middle: just clear of the ring, then of a bracket of each size
 const PIPPER_AHEAD_RAD = 40 * DEG;   // "ahead": as far off the nose as a turn of a moment brings the ring onto it
-const PIPPER_REACH = 1.25;           // and this much further than rockets are helped onto a target: nearly there
 
-/** True while the marked thing on the ground is ahead, in sight and in the rockets' reach, or nearly. */
+/** True while the marked thing on the ground is ahead, in sight and in the rockets' reach. */
 function groundMarkAhead(heli, e) {
-  const dx = e.x - heli.x, dz = e.z - heli.z;
-  if (heli.targetHidden || Math.hypot(dx, dz) > MISSILE.ROCKET_ASSIST_MAX_M * PIPPER_REACH) return false;
+  const dx = e.x - heli.x, dz = e.z - heli.z, flat = Math.hypot(dx, dz);
+  if (heli.targetHidden || flat > MISSILE.ROCKET_ASSIST_MAX_M || flat < MISSILE.ROCKET_ASSIST_MIN_M) return false;
   return Math.abs(wrapPi(Math.atan2(dx, -dz) - heli.yaw)) <= PIPPER_AHEAD_RAD;
 }
 /**
- * The rockets' pipper: only with a target marked, and only while it is of use. On the ground or the water: where a
- * salvo fired now would land, while the marked target is ahead and in reach or nearly; amber while the salvo would
- * come down on it, else faint, and a word says what is wrong. On an aircraft: where the rockets would meet it, while
- * a salvo would be led onto it. With nothing marked there is no ring: it would point at empty country.
+ * The rockets' pipper. With full aim help it means one thing: fire now and the marked target is hit; else it is not
+ * there. With less help the pilot aims with it, so it shows where a salvo would land while a marked target on the
+ * ground is ahead and in reach: faint, and amber once it is on the target.
  */
-const PIPPER_WHY = { far: 'TOO FAR', near: 'TOO CLOSE', turn: 'TURN TO IT', blocked: 'BLOCKED' };
 function paintPipper(L, sim, map, project) {
   const heli = sim.heli;
   if (heli.rockets <= 0 || heli.landed) return;
@@ -818,7 +815,8 @@ function paintPipper(L, sim, map, project) {
   if (!target || (!air && !groundMarkAhead(heli, target))) return;
   const at = air ? rocketAirShot(sim, map) : rocketImpact(sim, map);
   if (!at || at.ok === false) return;
-  const shot = !air ? rocketGroundShot(sim, map) : null, off = Boolean(shot) && !shot.ok;
+  const off = !air && !rocketGroundShot(sim, map).ok;
+  if (off && sim.options.aim === 'full') return;
   project(at.x, at.y, at.z, P);
   if (!onScreen(P, L, 10)) return;
   g.beginPath();
@@ -831,9 +829,9 @@ function paintPipper(L, sim, map, project) {
   g.lineTo(P.x, P.y + 17);
   g.moveTo(P.x + 1.2, P.y);
   g.arc(P.x, P.y, 1.2, 0, TAU);
-  stroke(off ? C.amberDim : C.amber, shot && shot.ok ? 2.4 : 1.3);
+  stroke(off ? C.amberDim : C.amber, !air && !off ? 2.4 : 1.3);
   if (!air) {
-    label(off ? PIPPER_WHY[shot.why] || 'RKT' : 'RKT', P.x + 15, P.y - 9, off ? C.amberDim : C.amber, F.note, 'left');
+    label('RKT', P.x + 15, P.y - 9, off ? C.amberDim : C.amber, F.note, 'left');
     return;
   }
   // on an aircraft its bracket and its words stand all round the ring: RKT takes the first free place over or under them
