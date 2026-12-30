@@ -8,6 +8,7 @@ import {
 import { newShot } from './state.js';
 import { nextRandom, clamp, angleDelta, approach } from './rng.js';
 import { clearSight, wallOnWay, wreck, blastSolids, ownFireOn, treeScreen } from './obstacles.js';
+import { muzzleOf } from './unit-rig.js';
 
 const G_MS2 = 9.81;
 const BURST_S = 1 / GUNNERY.BURSTS_PER_S;
@@ -1051,14 +1052,16 @@ export function stepShots(state, map, dt) {
 
 // ---- what the enemy shoots with ---------------------------------------------------------------------------------
 
-/** An enemy unit launches a missile ('samRadar' 'samIr' 'r60ru') at the helicopter from `upM` above itself. */
+const muzzle = { x: 0, y: 0, z: 0 };
+/** An enemy unit launches a missile ('samRadar' 'samIr' 'r60ru') at the helicopter: out of its launcher where it has one (unit-rig.js), else from `upM` above itself. */
 export function launchAtHeli(state, kind, ent, upM) {
   const heli = state.heli;
-  const y = ent.y + upM;
-  const dx = heli.x - ent.x, dy = heli.y - y, dz = heli.z - ent.z;
+  if (!muzzleOf(ent, heli, 'missiles', ent.missiles, muzzle)) { muzzle.x = ent.x; muzzle.y = ent.y + upM; muzzle.z = ent.z; }
+  const { x, y, z } = muzzle;
+  const dx = heli.x - x, dy = heli.y - y, dz = heli.z - z;
   const range = Math.hypot(dx, dy, dz) || 1;
   const speed = MISSILE.SAM_LAUNCH_SPEED_MS + Math.abs(ent.speed);
-  const shot = addShot(state, kind, ent.id, ent.x, y, ent.z, dx / range, dy / range, dz / range, speed);
+  const shot = addShot(state, kind, ent.id, x, y, z, dx / range, dy / range, dz / range, speed);
   shot.target = -1;
   shot.salvo = heli.flareSalvo;        // flares thrown before the launch do not count
   warn(state, 'missile');
@@ -1083,8 +1086,9 @@ export function enemyGun(state, ent, rangeM, scale, dt) {
   const roll = nextRandom(state);
   const hit = roll < Math.min(0.95, perBurst / DEFENCE.GUN_HIT_DAMAGE);
   const wide = hit ? 0 : (roll - 0.5) * 36;
+  if (!muzzleOf(ent, heli, 'guns', Math.round(state.t / DEFENCE.GUN_BURST_S), muzzle)) { muzzle.x = ent.x; muzzle.y = ent.y + DEFENCE.UNIT_HEIGHT_M; muzzle.z = ent.z; }
   state.events.push({
-    type: 'gun', from: ent.id, x: ent.x, y: ent.y + DEFENCE.UNIT_HEIGHT_M, z: ent.z,
+    type: 'gun', from: ent.id, x: muzzle.x, y: muzzle.y, z: muzzle.z,
     tx: heli.x + wide, ty: heli.y + wide * 0.6, tz: heli.z - wide, hit,
   });
   if (hit) hurtHeli(state, DEFENCE.GUN_HIT_DAMAGE, 'gun');

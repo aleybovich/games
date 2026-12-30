@@ -1,15 +1,13 @@
-// The enemy on the ground and on the water: air defence, vehicles, guns, boats and dumps. Each stands on its
+// The enemy on the ground and on the water that models-units.js does not have: soldiers, armour, guns and boats. Each stands on its
 // origin (the ground or the waterline) facing -z, real size, in Russian dark green with dust low down.
 // A unit's outline is what tells it from the others two kilometres off, so each has its own.
 import { THREE } from './three.js';
-import { TAU, lin, hull, spin, slab, box, tube, post, ball, rod, plate, move, turn, stretch, plain, flat, part, pivot } from './models-kit.js';
+import { TAU, lin, hull, spin, slab, box, tube, post, ball, rod, plate, move, turn, stretch, plain, flat, part } from './models-kit.js';
 import { mats, worn } from './models-paint.js';
-import { deltaShapes, GERAN } from './models-air.js';
 
-const GREEN = lin(0x525a3d), GREEN_PALE = lin(0x6a7050), DUST = lin(0x7c7256), RUBBER = lin(0x161616), TRACK = lin(0x24211d);
-const STEEL = lin(0x4a4d4c), DARK = lin(0x1b1c1c), CANVAS = lin(0x7b7551), EARTH = lin(0x5f4f38), EARTH_DRY = lin(0x86765a), SANDBAG = lin(0x94885f);
-const CRATE = lin(0x4c5535), TARP = lin(0x5f6046), SKIN = lin(0xb08a6a), CLOTH = lin(0x4b5136), BOAT_GREY = lin(0x2d3032), COLLAR = lin(0x1f2123), GLASS = [0.02, 0.028, 0.036];
-const RADAR_RAD_S = 0.63;                              // six turns a minute
+const GREEN = lin(0x525a3d), DUST = lin(0x7c7256), RUBBER = lin(0x161616), TRACK = lin(0x24211d);
+const STEEL = lin(0x4a4d4c), DARK = lin(0x1b1c1c), EARTH = lin(0x5f4f38), EARTH_DRY = lin(0x86765a), SANDBAG = lin(0x94885f);
+const CRATE = lin(0x4c5535), SKIN = lin(0xb08a6a), CLOTH = lin(0x4b5136), BOAT_GREY = lin(0x2d3032), COLLAR = lin(0x1f2123), GLASS = [0.02, 0.028, 0.036];
 
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 /** A paint that gathers dust toward the ground: full dust at the tracks, clean by `top` metres up. */
@@ -59,32 +57,23 @@ function unit(shapes, glass, info = {}) {
 
 const TRUCK_WHEEL_R = 0.58, TRUCK_TRACK = 2.05, FRAME_Y = 1.05, BED_Y = FRAME_Y + 0.29;
 /**
- * A lorry's front half and chassis: `nose` 'bonnet' (Ural: a long bonnet ahead of the cab) or 'flat' (KamAZ: the cab
- * over the engine). The lorry is `length` long, centred on the origin. Returns where the cab ends and the tail is.
+ * A lorry's front half and chassis (Ural: a long bonnet ahead of the cab), `length` long, centred on the origin.
+ * Returns where the cab ends and the tail is.
  */
-function lorry(shapes, glass, length, nose, axles) {
+function lorry(shapes, glass, length, axles) {
   const front = -length / 2, back = length / 2;
   shapes.push(worn(move(box(1.0, 0.28, length - 0.5), 0, FRAME_Y - 0.1, 0.1), dusty(DARK, 1.4, 0.7)));
   wheels(shapes, TRUCK_WHEEL_R, 0.4, TRUCK_TRACK, axles, GREEN);
   shapes.push(steel(move(box(2.4, 0.22, 0.14), 0, 0.82, front + 0.05)));
   headlamps(shapes, 0.95, 1.1, front + 0.06);
   for (const side of [-1, 1]) shapes.push(dark(move(box(0.05, 0.3, 0.45), side * 1.0, 0.85, back - 0.3)));   // mud flaps
-  let cabEnd;
-  if (nose === 'bonnet') {
-    shapes.push(green(move(slab([[0, FRAME_Y], [0, 1.78], [0.12, 1.9], [1.55, 1.98], [1.55, FRAME_Y]], 1.5), 0, 0, front + 0.1)));
-    for (const side of [-1, 1]) shapes.push(green(move(slab([[0, 1.2], [0.3, 1.42], [1.3, 1.42], [1.5, 1.2]], 0.42), side * 1.0, 0, front + 0.1), 0.85));
-    shapes.push(dark(move(box(1.1, 0.5, 0.03), 0, 1.5, front + 0.09)));
-    shapes.push(green(move(slab([[0, FRAME_Y], [0, 1.95], [0.32, 2.72], [1.55, 2.76], [1.6, FRAME_Y]], 2.34), 0, 0, front + 1.62)));
-    glass.push(glassy(plate([[1.05, 2.02, front + 1.6], [-1.05, 2.02, front + 1.6], [-1.05, 2.64, front + 1.87], [1.05, 2.64, front + 1.87]])));
-    for (const side of [-1, 1]) glass.push(glassy(plate([[side * 1.185, 2.05, front + 2.1], [side * 1.185, 2.05, front + 3.0], [side * 1.185, 2.6, front + 3.0], [side * 1.185, 2.6, front + 2.25]])));
-    cabEnd = front + 3.3;
-  } else {
-    shapes.push(green(move(slab([[0, FRAME_Y - 0.2], [0, 2.1], [0.22, 2.92], [1.85, 2.96], [1.9, FRAME_Y - 0.2]], 2.44), 0, 0, front + 0.12)));
-    glass.push(glassy(plate([[1.1, 2.14, front + 0.1], [-1.1, 2.14, front + 0.1], [-1.1, 2.82, front + 0.285], [1.1, 2.82, front + 0.285]])));
-    for (const side of [-1, 1]) glass.push(glassy(plate([[side * 1.235, 2.1, front + 0.55], [side * 1.235, 2.1, front + 1.5], [side * 1.235, 2.75, front + 1.5], [side * 1.235, 2.75, front + 0.7]])));
-    shapes.push(dark(move(box(1.3, 0.45, 0.03), 0, 1.5, front + 0.11)));
-    cabEnd = front + 2.15;
-  }
+  shapes.push(green(move(slab([[0, FRAME_Y], [0, 1.78], [0.12, 1.9], [1.55, 1.98], [1.55, FRAME_Y]], 1.5), 0, 0, front + 0.1)));
+  for (const side of [-1, 1]) shapes.push(green(move(slab([[0, 1.2], [0.3, 1.42], [1.3, 1.42], [1.5, 1.2]], 0.42), side * 1.0, 0, front + 0.1), 0.85));
+  shapes.push(dark(move(box(1.1, 0.5, 0.03), 0, 1.5, front + 0.09)));
+  shapes.push(green(move(slab([[0, FRAME_Y], [0, 1.95], [0.32, 2.72], [1.55, 2.76], [1.6, FRAME_Y]], 2.34), 0, 0, front + 1.62)));
+  glass.push(glassy(plate([[1.05, 2.02, front + 1.6], [-1.05, 2.02, front + 1.6], [-1.05, 2.64, front + 1.87], [1.05, 2.64, front + 1.87]])));
+  for (const side of [-1, 1]) glass.push(glassy(plate([[side * 1.185, 2.05, front + 2.1], [side * 1.185, 2.05, front + 3.0], [side * 1.185, 2.6, front + 3.0], [side * 1.185, 2.6, front + 2.25]])));
+  const cabEnd = front + 3.3;
   shapes.push(steel(move(tube(0.3, 0.3, 1.0, 8), 1.05, 0.95, cabEnd + 0.9)));
   return { cabEnd, back };
 }
@@ -97,19 +86,9 @@ function flatbed(shapes, from, to, sides = 0.45) {
   shapes.push(green(move(box(2.44, sides, 0.06), 0, BED_Y + sides / 2, from + 0.03), 0.9));
 }
 
-function buildTruck() {
-  const shapes = [], glass = [];
-  const { cabEnd, back } = lorry(shapes, glass, 7.4, 'bonnet', [-2.45, 1.3, 2.7]);
-  flatbed(shapes, cabEnd + 0.1, back, 0.5);
-  // the canvas tilt: a rounded box of sun-bleached khaki over the load
-  const mid = (cabEnd + 0.1 + back) / 2, half = (back - cabEnd - 0.1) / 2 - 0.09;
-  shapes.push(worn(hull([[mid - half, 1.2, 1.0, 0.55, BED_Y + 0.85], [mid + half, 1.2, 1.0, 0.55, BED_Y + 0.85]], { around: 12, steps: 3, top: 4, bottom: 9 }), dusty(CANVAS, 3, 0.3)));
-  return unit(shapes, glass, { exhausts: [[0.9, 1.0, -1.0]] });
-}
-
 function buildZu23() {
   const shapes = [], glass = [];
-  const { cabEnd, back } = lorry(shapes, glass, 7.4, 'bonnet', [-2.45, 1.3, 2.7]);
+  const { cabEnd, back } = lorry(shapes, glass, 7.4, [-2.45, 1.3, 2.7]);
   flatbed(shapes, cabEnd + 0.1, back, 0.2);
   // the twin gun on its turntable, barrels up and to the rear, a drum of shells each side and the layer's seat
   const z = (cabEnd + back) / 2 + 0.3, y = BED_Y + 0.07;
@@ -124,141 +103,6 @@ function buildZu23() {
   }
   shapes.push(steel(move(box(0.4, 0.08, 0.4), 0, y + 0.5, z - 0.85)));
   return unit(shapes, glass, { muzzle: [0, y + 0.8 + tip[1], z + 0.2 + tip[2]], exhausts: [[0.9, 1.0, -1.0]] });
-}
-
-function buildRadar() {
-  const shapes = [], glass = [];
-  const { cabEnd, back } = lorry(shapes, glass, 8.2, 'flat', [-2.7, 1.8, 3.2]);
-  // an equipment cabin, and the mast the aerial turns on
-  shapes.push(green(move(box(2.5, 1.9, back - cabEnd - 0.3), 0, BED_Y + 0.95, (cabEnd + back) / 2 + 0.15)));
-  shapes.push(dark(move(box(0.9, 0.5, 0.03), 0, BED_Y + 1.2, back + 0.01)));
-  const mastZ = 1.2, mastTop = 5.4, cabinTop = BED_Y + 1.9;
-  shapes.push(steel(move(post(0.16, 0.22, mastTop - cabinTop, 8), 0, (mastTop + cabinTop) / 2, mastZ)));
-  const group = unit(shapes, glass, { exhausts: [[0.9, 1.0, -2.2]] });
-  // the aerial: a wide curved lattice mirror with its feed held out in front, on a pivot that turns
-  const aerial = pivot('prop', 0, mastTop, mastZ);
-  const bits = [];
-  const WIDTH_M = 5.6, HEIGHT_M = 2.0, PANELS = 6, CURVE_M = 0.7;
-  const depth = x => CURVE_M * Math.pow(x / (WIDTH_M / 2), 2) - CURVE_M * 0.5;
-  for (let i = 0; i <= PANELS; i++) {
-    const x0 = -WIDTH_M / 2 + i * WIDTH_M / PANELS, x1 = x0 + WIDTH_M / PANELS;
-    bits.push(steel(rod([x0, 0.2, -depth(x0)], [x0, 0.2 + HEIGHT_M, -depth(x0) + 0.25], 0.035, 4)));
-    if (i === PANELS) break;
-    const panel = plate([[x0, 0.2, -depth(x0)], [x1, 0.2, -depth(x1)], [x1, 0.2 + HEIGHT_M, -depth(x1) + 0.25], [x0, 0.2 + HEIGHT_M, -depth(x0) + 0.25]]);
-    bits.push(worn(panel, i % 2 ? GREEN_PALE : mix(GREEN_PALE, DARK, 0.35)));
-  }
-  bits.push(steel(rod([0, 0.3, 0.3], [0, 0.9, -1.9], 0.04, 4)));
-  bits.push(steel(move(box(0.5, 0.25, 0.2), 0, 0.95, -1.95)));
-  bits.push(steel(move(post(0.3, 0.3, 0.25, 8), 0, 0.1, 0)));
-  aerial.add(part(bits, mats.worn, 'aerial'));
-  aerial.userData.spin = { axis: 'y', radS: RADAR_RAD_S, drive: 'prop' };
-  group.add(aerial);
-  return group;
-}
-
-function buildLauncher() {
-  const shapes = [], glass = [];
-  const { cabEnd, back } = lorry(shapes, glass, 8.2, 'flat', [-2.7, 1.8, 3.2]);
-  flatbed(shapes, cabEnd + 0.1, back, 0);
-  // a steel rail rack sloping up to the rear, and a Geran sitting on it ready to go
-  const SLOPE_RAD = 0.36, from = cabEnd + 0.5, run = back - from + 0.6;
-  const at = t => [0, BED_Y + 0.35 + Math.sin(SLOPE_RAD) * run * t, from + Math.cos(SLOPE_RAD) * run * t];
-  for (const side of [-1, 1]) {
-    const a = at(0), b = at(1);
-    shapes.push(steel(rod([side * 0.5, a[1], a[2]], [side * 0.5, b[1], b[2]], 0.06, 4)));
-    for (const t of [0.25, 0.6, 0.95]) {
-      const p = at(t);
-      shapes.push(steel(rod([side * 0.5, p[1], p[2]], [side * 0.9, BED_Y, p[2] + 0.2], 0.04, 4)));
-    }
-  }
-  for (const t of [0.05, 0.5, 0.98]) {
-    const p = at(t);
-    shapes.push(steel(rod([-0.5, p[1], p[2]], [0.5, p[1], p[2]], 0.04, 4)));
-  }
-  const seat = at(0.5);
-  for (const shape of deltaShapes(GERAN)) shapes.push(move(turn(turn(shape, 0, Math.PI, 0), -SLOPE_RAD, 0, 0), 0, seat[1] + 0.3, seat[2]));
-  return unit(shapes, glass, { muzzle: at(1), exhausts: [[0.9, 1.0, -2.2]] });
-}
-
-/* ---------- air defence ---------- */
-
-function buildPantsir() {
-  const shapes = [], glass = [];
-  const { cabEnd, back } = lorry(shapes, glass, 10.3, 'flat', [-3.6, -2.1, 2.2, 3.7]);
-  // the combat module's base along the bed, and the turret near the rear
-  shapes.push(green(move(box(2.5, 0.95, back - cabEnd - 0.2), 0, BED_Y + 0.4, (cabEnd + back) / 2 + 0.1)));
-  const tz = 1.9, ty = BED_Y + 0.9;
-  shapes.push(green(move(post(1.05, 1.15, 0.3, 12), 0, ty + 0.12, tz)));
-  shapes.push(green(move(slab([[-1.2, 0], [-1.35, 0.6], [-0.9, 1.5], [1.1, 1.5], [1.3, 0.5], [1.2, 0]], 1.5), 0, ty + 0.25, tz)));
-  const ELEVATION_RAD = 0.72, TUBE_M = 3.2;
-  const up = Math.sin(ELEVATION_RAD), along = Math.cos(ELEVATION_RAD);
-  let muzzle = [0, 0, 0];
-  for (const side of [-1, 1]) {
-    // six missile tubes in two columns of three, leaning back the way they point up
-    for (let i = 0; i < 6; i++) {
-      const x = side * (1.02 + (i % 2) * 0.27), lift = Math.floor(i / 2) * 0.27;
-      const foot = [x, ty + 0.5 + lift * along, tz + 0.9 + lift * up];
-      const top = [x, foot[1] + up * TUBE_M, foot[2] - along * TUBE_M];
-      shapes.push(worn(rod(foot, top, 0.115, 6), p => (p.y > top[1] - 0.25 ? DARK : dusty(GREEN_PALE, 2, 0.2)(p))));
-      muzzle = top;
-    }
-    // the twin 30 mm guns inboard of the tubes
-    for (const dx of [0, 0.1]) shapes.push(dark(rod([side * (0.82 + dx), ty + 0.75, tz + 0.2], [side * (0.82 + dx), ty + 1.35, tz - 2.3], 0.04, 5)));
-    shapes.push(green(move(box(0.34, 0.5, 1.2), side * 0.86, ty + 0.85, tz + 0.3), 0.85));
-  }
-  // the search radar's flat panel on top at the back, the tracking radar's round face on the front
-  shapes.push(steel(rod([0, ty + 1.7, tz + 0.7], [0, ty + 2.5, tz + 0.9], 0.08, 5)));
-  shapes.push(worn(move(turn(box(1.9, 0.95, 0.14), -0.25, 0, 0), 0, ty + 2.75, tz + 0.95), GREEN_PALE));
-  shapes.push(worn(move(turn(post(0.52, 0.52, 0.3, 10), Math.PI / 2 - 0.2, 0, 0), 0, ty + 1.95, tz - 0.75), mix(GREEN_PALE, [0.5, 0.5, 0.45], 0.4)));
-  return unit(shapes, glass, { muzzle, exhausts: [[0.9, 1.0, -3.0]] });
-}
-
-function buildTor() {
-  const shapes = [];
-  // a long tracked chassis with seven road wheels a side
-  shapes.push(green(slab([[-3.75, 0.95], [-3.45, 1.55], [3.55, 1.55], [3.75, 1.05], [3.35, 0.5], [-3.3, 0.5]], 2.5)));
-  tracks(shapes, belt(-3.72, 3.72, 1.02), 0.5, 2.75, 0.32, [-2.9, -1.95, -1.0, -0.05, 0.9, 1.85, 2.8]);
-  // the tall slab-sided turret: its whole outline is this box
-  shapes.push(green(move(box(2.35, 2.0, 2.9), 0, 2.6, 0.2)));
-  shapes.push(green(move(post(1.2, 1.3, 0.12, 12), 0, 1.6, 0.2)));
-  // the tracking radar: a square face standing proud of the turret front
-  shapes.push(green(move(box(1.7, 1.75, 0.5), 0, 2.75, -1.45), 0.9));
-  shapes.push(worn(move(box(1.45, 1.5, 0.06), 0, 2.75, -1.72), mix(GREEN_PALE, [0.45, 0.47, 0.4], 0.5)));
-  // the search radar: a wide flat aerial held high over the back of the turret
-  shapes.push(steel(rod([0, 3.6, 1.0], [0, 4.5, 1.25], 0.1, 5)));
-  shapes.push(worn(move(turn(box(2.9, 0.85, 0.16), -0.2, 0, 0), 0, 4.85, 1.3), GREEN_PALE));
-  shapes.push(steel(move(turn(box(3.0, 0.08, 0.3), -0.2, 0, 0), 0, 4.42, 1.2)));
-  // the driver's hatch and lamps, stowage along the hull, louvres on the engine deck
-  headlamps(shapes, 0.95, 1.3, -3.62);
-  shapes.push(green(move(post(0.32, 0.34, 0.1, 8), -0.5, 1.6, -2.6), 0.8));
-  for (const side of [-1, 1]) for (const z of [-2.3, 2.4]) shapes.push(green(move(box(0.36, 0.3, 1.2), side * 1.32, 1.3, z), 0.8));
-  for (const z of [2.2, 2.6, 3.0]) shapes.push(dark(move(box(1.6, 0.03, 0.2), 0, 1.57, z)));
-  for (const side of [-1, 1]) shapes.push(green(move(box(0.08, 1.2, 1.7), side * 1.2, 2.6, 0.3), 0.85));
-  // launch cells in the turret roof
-  for (const side of [-1, 1]) shapes.push(dark(move(box(0.7, 0.03, 2.0), side * 0.5, 3.61, 0.25)));
-  return unit(shapes, null, { muzzle: [0, 3.7, 0.2], exhausts: [[0, 1.5, 3.4]] });
-}
-
-function buildStrela() {
-  const shapes = [];
-  // the MT-LB: a low wide box with a long sloping nose
-  shapes.push(green(slab([[-3.2, 0.85], [-2.1, 1.42], [3.05, 1.42], [3.2, 1.0], [3.0, 0.45], [-2.8, 0.45]], 2.3)));
-  tracks(shapes, belt(-3.15, 3.15, 0.86), 0.36, 2.5, 0.3, [-2.3, -1.4, -0.5, 0.4, 1.3, 2.2]);
-  shapes.push(green(move(box(1.0, 0.25, 0.9), 0.45, 1.5, -1.5), 0.9));
-  headlamps(shapes, 0.95, 1.08, -2.9);
-  shapes.push(green(move(post(0.3, 0.32, 0.12, 8), -0.55, 1.47, -1.5), 0.85));
-  for (const z of [2.0, 2.4]) shapes.push(dark(move(box(1.4, 0.03, 0.22), 0, 1.435, z)));
-  // the launcher: a pedestal with two boxes of missiles each side of the sight, tipped up
-  const pz = 0.9, py = 1.42;
-  shapes.push(green(move(post(0.55, 0.65, 0.35, 10), 0, py + 0.17, pz)));
-  shapes.push(green(move(box(0.5, 0.7, 0.8), 0, py + 0.7, pz)));
-  const ELEVATION_RAD = 0.3, BOX_M = 2.4;
-  const mouthZ = pz - 0.2 - BOX_M / 2 * Math.cos(ELEVATION_RAD);
-  for (const side of [-1, 1]) for (const k of [0, 1]) {
-    const canister = move(turn(box(0.3, 0.3, BOX_M), ELEVATION_RAD, 0, 0), side * (0.48 + k * 0.34), py + 1.0, pz - 0.2);
-    shapes.push(worn(canister, p => (p.z < mouthZ + 0.12 ? DARK : dusty(GREEN_PALE, 2, 0.2)(p))));
-  }
-  return unit(shapes, null, { muzzle: [0, py + 1.0 + Math.sin(ELEVATION_RAD) * BOX_M / 2, mouthZ], exhausts: [[0.8, 1.45, -1.6]] });
 }
 
 /* ---------- soldiers ---------- */
@@ -431,30 +275,4 @@ function buildArtillery() {
   return unit(shapes, null, { muzzle });
 }
 
-function buildDepot() {
-  const shapes = [];
-  // an earth bank twenty metres across with a gap to drive in by
-  shapes.push(berm(9.3, 0.35, TAU - 0.35, 1.8, 3.0, 30, 7));
-  // stacks of ammunition boxes
-  const stack = (x, z, facing, across, high) => {
-    for (let level = 0; level < high; level++) for (let i = 0; i < across - (level > 1 ? 1 : 0); i++) {
-      const crate = move(box(1.25, 0.42, 0.5), 0, 0.21 + level * 0.43, (i - (across - 1) / 2) * 0.54);
-      shapes.push(worn(move(turn(crate, 0, facing, 0), x, 0, z), mix(CRATE, DUST, ((i + level * 3) % 4) / 9)));
-    }
-  };
-  stack(-3.2, -2.5, 0.2, 4, 3);
-  stack(-4.0, 1.8, 1.3, 3, 4);
-  stack(1.0, 3.8, -0.4, 5, 2);
-  stack(3.9, -3.0, 0.9, 4, 3);
-  // the big pile under a tarpaulin
-  const pile = hull([[-2.6, 0.5, 0.35, 0.02, 0], [-1.9, 1.7, 1.5, 0.02, 0], [0.2, 1.9, 1.85, 0.02, 0], [1.9, 1.6, 1.4, 0.02, 0], [2.6, 0.5, 0.3, 0.02, 0]], { around: 10, steps: 2, top: 3.2, bottom: 2 });
-  shapes.push(worn(move(pile, 1.2, 0, -0.2), p => mix(TARP, DUST, 0.3 * Math.max(0, 1 - p.y))));
-  // fuel drums
-  for (let i = 0; i < 6; i++) shapes.push(worn(move(post(0.29, 0.29, 0.88, 8), -0.8 + (i % 3) * 0.62, 0.44, -5.4 + Math.floor(i / 3) * 0.62), i % 2 ? lin(0x3d4a5a) : lin(0x5c3a2a)));
-  return unit(shapes, null, {});
-}
-
-export const GROUND_BUILDERS = {
-  tor: buildTor, pantsir: buildPantsir, strela: buildStrela, manpads: buildManpads, zu23: buildZu23, truck: buildTruck,
-  btr: buildBtr, tank: buildTank, boat: buildBoat, artillery: buildArtillery, radar: buildRadar, launcher: buildLauncher, depot: buildDepot,
-};
+export const GROUND_BUILDERS = { manpads: buildManpads, zu23: buildZu23, btr: buildBtr, tank: buildTank, boat: buildBoat, artillery: buildArtillery };

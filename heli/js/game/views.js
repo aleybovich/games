@@ -1,13 +1,16 @@
 // Keeps a 3D object in step with everything in the simulation: the helicopter, every entity, every missile. It
 // draws from a pose (the live state, or a moment of the replay) and keeps nothing of the simulation itself, so
 // jumping about in time needs no more than handing in another pose.
-import { gfx } from '../engine/gfx.js';
-import { makeModel, animateModel, wreckOf, setKillMarks } from '../engine/models.js';
-import { trailShots, trailWreck, burnAt, smoulderAt, damageSmoke, rotorWash } from '../engine/fx.js';
+import { gfx, pixelScale } from '../engine/gfx.js';
+import { makeModel, animateModel, wreckOf, setKillMarks, leaveAsItWas, poseUnit, restUnit } from '../engine/models.js';
+import { env } from '../engine/env.js';
+import { trailShots, trailWreck, burnAt, smoulderAt, damageSmoke, rotorWash, lampHalo } from '../engine/fx.js';
 import { setWaterWash } from '../engine/water.js';
 import { boatWake } from '../engine/wake.js';
 import { drawTanker } from '../engine/tanker.js';
 import { totalKills } from '../model/career.js';
+import { GROUND } from '../model/config.js';
+import { AIMS, aimAt, onRack } from '../model/unit-rig.js';
 import { game } from './state.js';
 
 const DRAW_RANGE_M = 16000;           // beyond this an aircraft is far less than a pixel
@@ -22,11 +25,16 @@ const FIRE_FLAMES_S = 240, FIRE_SMOKE_S = 1200;  // a landmark that was hit burn
 const RUIN_FIRE_M = 8;                           // how wide such a fire is
 const BURN_SIZE_M = { depot: 9, tank: 4, tor: 4.5, pantsir: 4.5, boat: 2.5 };
 const PROP_LANDED = 1;
+const FOOT_Z_M = 3, FOOT_X_M = 1.5, LEAN_MOST_RAD = 0.25, LEAN_SEEN_M = 1200, OFF_GROUND_M = 0.6;   // how a vehicle stands on a slope
+const ROLLED_MOST_M = 6;                      // more than this from one frame to the next and it did not drive there
+const LAMPS_X_M = [-0.96, 0.96], LAMPS_Y_M = 1.32, LAMPS_Z_M = 3.95, LAMPS_SEEN_M = 3500;
 
 let hero = null;
 const live = new Map();               // entity or shot id -> { group, kind, wreck, stamp, x, y, z }
 const spare = new Map();              // kind -> groups waiting to be used again
 let stamp = 0;
+const unitPose = { px: 0, look: 0, load: 0, rolled: 0, aims: false, turret: 0, tilt: 0 };
+const scene = { heli: null, pixels: 0 };   // of the pose being drawn: the helicopter, and pixels a metre at one metre
 const pose3 = { rotor: 1, prop: 1, turretYaw: 0, turretPitch: 0, time: 0 };
 
 export function initViews() {
@@ -41,6 +49,7 @@ function take(kind, wreck) {
   if (waiting && waiting.length) {
     const group = waiting.pop();
     group.visible = true;
+    if (group.userData.unit) restUnit(group);
     return group;
   }
   const group = wreck ? wreckOf(makeModel(kind)) : makeModel(kind);
@@ -67,13 +76,16 @@ export function clearViews() {
 
 function viewOf(id, kind, wreck) {
   let view = live.get(id);
+  let was = null;
   if (view && (view.kind !== kind || view.wreck !== wreck)) {
+    if (wreck && view.kind === kind) was = view.group;
     giveBack(view);
     view = null;
   }
   if (!view) {
     view = { group: take(kind, wreck), kind, wreck, stamp: 0, x: NaN, y: 0, z: 0 };
     live.set(id, view);
+    if (was && was.userData.unit) leaveAsItWas(view.group, was);
   }
   view.stamp = stamp;
   return view;
@@ -104,6 +116,35 @@ function drawHero(heli, dt, moving) {
   }
 }
 
+/** How the ground lies under something that stands on it, as the turns of a group: it stands on its wheels, not in the slope. */
+function leanWithGround(group, ent) {
+  const { map } = game, s = Math.sin(ent.yaw), c = Math.cos(ent.yaw);
+  if (Math.abs(ent.y - map.heightAt(ent.x, ent.z)) > OFF_GROUND_M) return;           // (on a bridge)
+  const along = map.heightAt(ent.x + s * FOOT_Z_M, ent.z - c * FOOT_Z_M) - map.heightAt(ent.x - s * FOOT_Z_M, ent.z + c * FOOT_Z_M);
+  const across = map.heightAt(ent.x + c * FOOT_X_M, ent.z + s * FOOT_X_M) - map.heightAt(ent.x - c * FOOT_X_M, ent.z - s * FOOT_X_M);
+  group.rotation.x = lean(along / (2 * FOOT_Z_M));
+  group.rotation.z = lean(across / (2 * FOOT_X_M));
+}
+const lean = slope => Math.max(-LEAN_MOST_RAD, Math.min(LEAN_MOST_RAD, Math.atan(slope)));
+/** One of the vehicles with joints: its turret after the helicopter while it has it, its wheels with the road, what is on its rack. */
+function drawUnit(view, ent, dt, distance) {
+  const { group } = view, { heli } = scene, aim = AIMS[ent.kind], turn = unitPose;
+  turn.px = scene.pixels / Math.max(1, distance);
+  turn.look = ent.look || 0;
+  turn.load = ent.kind === 'launcher' ? onRack(ent) : 0;
+  const rolled = (ent.x - view.x) * Math.sin(ent.yaw) - (ent.z - view.z) * Math.cos(ent.yaw);
+  turn.rolled = ent.speed && Math.abs(rolled) < ROLLED_MOST_M ? rolled : 0;
+  turn.aims = Boolean(aim && ent.alive && heli.alive && (ent.track > 0 || Math.hypot(heli.x - ent.x, heli.z - ent.z) < (GROUND[ent.kind].gunRangeM || 0)));
+  if (turn.aims) aimAt(aim, ent.yaw, heli.x - ent.x, heli.y - ent.y, heli.z - ent.z, turn);
+  poseUnit(group, dt, turn);
+  if (distance < LEAN_SEEN_M) leanWithGround(group, ent);
+  if (ent.alive && ent.speed > 1 && env.night > 0.2 && distance < LAMPS_SEEN_M) headlamps(ent);
+}
+function headlamps(ent) {
+  const s = Math.sin(ent.yaw), c = Math.cos(ent.yaw), { night } = env;
+  for (const side of LAMPS_X_M) lampHalo(ent.x + s * LAMPS_Z_M + c * side, ent.y + LAMPS_Y_M, ent.z - c * LAMPS_Z_M + s * side, 0.8, 0.5 * night, 0.42 * night, 0.28 * night);
+}
+
 function drawEntity(ent, dt, eye, moving) {
   const distance = Math.hypot(ent.x - eye.x, ent.z - eye.z);
   const range = ent.cls === 'air' ? DRAW_RANGE_M : GROUND_RANGE_M;
@@ -113,7 +154,8 @@ function drawEntity(ent, dt, eye, moving) {
   const group = view.group;
   group.position.set(ent.x, ent.y, ent.z);
   group.rotation.set(ent.pitch, -ent.yaw, -ent.roll, 'YXZ');
-  if (!view.wreck) {
+  if (group.userData.unit) drawUnit(view, ent, dt, distance);
+  else if (!view.wreck) {
     pose3.rotor = ent.alive ? 1 : 0.4;
     pose3.prop = ent.alive ? PROP_LANDED : 0;
     pose3.turretYaw = 0;
@@ -189,6 +231,8 @@ export function updateViews(pose, dt, time) {
   const moving = dt > 0;
   drawHero(pose.heli, dt, moving);
   const eye = gfx.camera.position;
+  scene.heli = pose.heli;
+  scene.pixels = pixelScale();
   if (moving) { smokeRuins(pose, dt, eye); smokeFires(pose, dt, eye); }
   for (const ent of pose.ents) drawEntity(ent, dt, eye, moving);
   if (pose.wing) drawWing(pose.wing, dt, eye);

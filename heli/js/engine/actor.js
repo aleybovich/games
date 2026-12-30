@@ -9,13 +9,14 @@ import { withBounce } from './models-paint.js';
 
 const SIDES = 8;                      // of a round bar
 const MATT = 0.78, SHINE = 0.12;      // how rough paint is, and glass
-const uGlow = { value: new THREE.Vector3(1, 1, 0) };
+/** Whose lamps burn how: the crew's own (the fuel truck and what comes with it), and the vehicles in the field. */
+const GLOWS = { crew: { value: new THREE.Vector3(1, 1, 0) }, field: { value: new THREE.Vector3(1, 1, 0) } };
 
-let paint = null;
-/** The one material: vertex colours; aLook says how much a corner shines (x), glows (y), and glows by turns (z). */
-function actorPaint() {
-  if (paint) return paint;
-  paint = withBounce(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: MATT, metalness: 0.02 }), shader => {
+const paints = {};
+/** The material, one for each of GLOWS (the same shader): vertex colours; aLook says how much a corner shines (x), glows (y), and glows by turns (z). */
+function actorPaint(whose) {
+  if (paints[whose]) return paints[whose];
+  const uGlow = GLOWS[whose], paint = paints[whose] = withBounce(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: MATT, metalness: 0.02 }), shader => {
     shader.uniforms.uGlow = uGlow;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aLook;varying vec3 vLook;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLook=aLook;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uGlow;varying vec3 vLook;')
@@ -25,8 +26,8 @@ function actorPaint() {
   paint.customProgramCacheKey = () => 'actor';
   return paint;
 }
-/** How bright the lamps of every actor are now: the steady ones, and those that go on and off (a beacon). */
-export function glowActors(steady, turning, work = 0) { uGlow.value.set(steady, turning, work); }
+/** How bright the lamps are now: the steady ones, and those that go on and off (a beacon). work: how much of their own colour shows without any light. */
+export function glowActors(steady, turning, work = 0, whose = 'crew') { GLOWS[whose].value.set(steady, turning, work); }
 
 /* ---------- from parts to one geometry ---------- */
 
@@ -81,7 +82,9 @@ export function facesOf(module, options, order = Object.keys(module.JOINTS)) {
   module.build(recorder(order, faces), options);
   return faces;
 }
-function geometryOf(module, options, order, turning) {
+/** What a module builds as one geometry, to be shared by every rig of that module. turning: the joints whose lamps go on and off. */
+export function actorGeometry(module, options, turning = []) {
+  const order = Object.keys(module.JOINTS), blinks = new Set(turning);
   const faces = facesOf(module, options, order);
   let count = 0;
   for (const face of faces) count += (face.points.length - 2) * 3;
@@ -94,7 +97,7 @@ function geometryOf(module, options, order, turning) {
     b.set(r[0] - p[0], r[1] - p[1], r[2] - p[2]);
     n.crossVectors(a, b).normalize();
     if (!colours.has(colour)) colours.set(colour, lin(colour));
-    const light = colours.get(colour), beacon = turning.has(order[joint - 1]);
+    const light = colours.get(colour), beacon = blinks.has(order[joint - 1]);
     for (let i = 2; i < points.length; i++) {
       for (const corner of [p, points[i - 1], points[i]]) {
         position.setXYZ(at, corner[0], corner[1], corner[2]);
@@ -112,12 +115,12 @@ function geometryOf(module, options, order, turning) {
 /* ---------- actors ---------- */
 
 const NOWHERE = new THREE.Matrix4();
-function skinned(geometry, bones, inverses, reachM) {
-  const mesh = new THREE.SkinnedMesh(geometry, actorPaint());
+function skinned(geometry, bones, inverses, reachM, whose = 'crew') {
+  const mesh = new THREE.SkinnedMesh(geometry, actorPaint(whose));
   mesh.bindMode = THREE.DetachedBindMode;               // the bones are in the actor's own frame, not the world's
   mesh.bind(new THREE.Skeleton(bones, inverses), NOWHERE);
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), reachM);
-  geometry.boundingSphere = mesh.boundingSphere;
+  if (!geometry.boundingSphere) geometry.boundingSphere = mesh.boundingSphere;
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.rotation.order = 'YXZ';
   mesh.visible = false;
@@ -134,6 +137,11 @@ function skinned(geometry, bones, inverses, reachM) {
  *   triangles
  */
 export function makeActor(module, options = {}, { reachM = 6, turning = [] } = {}) {
+  const geometry = actorGeometry(module, options, turning);
+  return Object.assign(makeRig(module, geometry, reachM), { triangles: geometry.attributes.position.count / 3 });
+}
+/** The same with a geometry that is already there (actorGeometry), and may be shared: only the joints are its own. whose: one of GLOWS. */
+export function makeRig(module, geometry, reachM, whose = 'crew') {
   const order = Object.keys(module.JOINTS), root = new THREE.Bone(), joints = {}, bones = [root], inverses = [new THREE.Matrix4()];
   for (const name of order) {
     const { parent, at } = module.JOINTS[name], bone = new THREE.Bone(), from = parent ? module.JOINTS[parent].at : [0, 0, 0];
@@ -144,9 +152,8 @@ export function makeActor(module, options = {}, { reachM = 6, turning = [] } = {
     inverses.push(new THREE.Matrix4().makeTranslation(-at[0], -at[1], -at[2]));
   }
   for (const name of order) (joints[module.JOINTS[name].parent] || root).add(joints[name]);
-  const geometry = geometryOf(module, options, order, new Set(turning));
   const actor = {
-    mesh: skinned(geometry, bones, inverses, reachM), joints, triangles: geometry.attributes.position.count / 3,
+    mesh: skinned(geometry, bones, inverses, reachM, whose), joints,
     settle() { root.updateMatrixWorld(true); },
     at(joint, out) {
       if (!joint) return out;

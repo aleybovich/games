@@ -1,18 +1,19 @@
 // Every aircraft, vehicle and missile of the game, built in code. buildModels() makes one prototype of each kind;
 // makeModel() hands out cheap copies that share geometry and materials; animateModel() turns what moves.
 // The shapes live in models-mi24.js, models-air.js, models-ground.js and models-shots.js; the toolkit and the
-// paint in models-kit.js and models-paint.js.
+// paint in models-kit.js and models-paint.js. The enemy's vehicles the designer has made are models-units.js's.
 import { THREE } from './three.js';
 import { initPaint, charred } from './models-paint.js';
 import { buildMi24, KILL_MARKS } from './models-mi24.js';
 import { AIR_BUILDERS } from './models-air.js';
 import { GROUND_BUILDERS } from './models-ground.js';
 import { buildShot, SHOT_KINDS } from './models-shots.js';
+import { UNIT_KINDS, buildUnits, makeUnit, unitInfo } from './models-units.js';
 
 const BUILDERS = { mi24: buildMi24, ...AIR_BUILDERS, ...GROUND_BUILDERS };
 for (const kind of SHOT_KINDS) BUILDERS[kind] = () => buildShot(kind);
 /** Every kind there is a model of: 'mi24', the keys of AIR and GROUND in config.js, and the missiles. */
-export const MODEL_KINDS = Object.keys(BUILDERS);
+export const MODEL_KINDS = [...Object.keys(BUILDERS), ...UNIT_KINDS];
 
 const BLADES_GONE_AT = 0.72;          // rotor speed share at which single blades can no longer be told apart
 const DISC_FROM = 0.25, DISC_FULL = 0.85, DISC_OPACITY = 0.9;
@@ -27,7 +28,7 @@ const infos = {};
 export function buildModels() {
   initPaint();
   const box = new THREE.Box3(), size = new THREE.Vector3();
-  for (const kind of MODEL_KINDS) {
+  for (const kind of Object.keys(BUILDERS)) {
     if (prototypes[kind]) continue;
     const proto = BUILDERS[kind]();
     proto.userData.kind = kind;
@@ -42,6 +43,8 @@ export function buildModels() {
     proto.traverse(takeShadows);
     prototypes[kind] = proto;
   }
+  buildUnits(prototypes.geran2);
+  for (const kind of UNIT_KINDS) infos[kind] = unitInfo(kind);
 }
 
 /** Solid parts throw shadows and take them; the blur of a rotor and the lamps do neither. */
@@ -75,6 +78,7 @@ function findSpinners(group) {
  * userData.parts names what moves (rotor, rotor2, tailRotor, turret, gun, prop, beacon, kills) where the kind has it.
  */
 export function makeModel(kind) {
+  if (UNIT_KINDS.includes(kind)) return makeUnit(kind);
   const proto = prototypes[kind];
   if (!proto) throw new Error('No model of kind ' + kind + ' (was buildModels() called?)');
   const group = proto.clone(true);
@@ -150,6 +154,7 @@ function burnt(material) {
  * lamps out, rotors still. Nothing in it moves, so animateModel leaves it alone.
  */
 export function wreckOf(group) {
+  if (group.userData.unit) return makeUnit(group.userData.kind, true);
   const wreck = group.clone(true);
   const gone = [];
   wreck.traverse(node => {
@@ -165,3 +170,4 @@ export function wreckOf(group) {
 
 export { KILL_MARKS };
 export { dimLamps } from './models-paint.js';
+export { dimUnits, leaveAsItWas, poseUnit, restUnit } from './models-units.js';
