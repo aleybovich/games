@@ -159,7 +159,7 @@ test('a new launcher comes on a lorry; stop the lorry and there is none', () => 
   assert.ok(said(events, /new launcher at Oleshky/));
 });
 test('with a dump gone nothing leaves it for a day, and its sites run dry; then it is there again', () => {
-  const state = begin({ seed: 3 }), dump = DUMPS[0], ledger = state.front.dumps[0];
+  const state = begin({ seed: 3, raids: 'many' }), dump = DUMPS[0], ledger = state.front.dumps[0];
   state.wing = null;
   const events = destroy(state, dump, ledger, 'depot');
   assert.ok(ledger.out && said(events, /West dump is gone.*Oleshky, Hola Prystan and Kinburn Spit/));

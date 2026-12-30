@@ -3,10 +3,11 @@
 // Everything here works on the plain state (model/state.js); numbers come from model/config.js.
 import {
   GUN, AAM, ATGM, ROCKET, FLARE, AIR, GROUND, SAM, DRONE, TARGET, GUNNERY, MISSILE, FLARES, WRECK,
-  DRONE_FLIGHT, KA52, DEFENCE, SOLID,
+  DRONE_FLIGHT, KA52, DEFENCE, SOLID, WORLD,
 } from './config.js';
 import { newShot } from './state.js';
 import { nextRandom, clamp, angleDelta, approach } from './rng.js';
+import { isBeyond } from './front-border.js';
 import { clearSight, wallOnWay, wreck, blastSolids, ownFireOn, treeScreen } from './obstacles.js';
 
 const G_MS2 = 9.81;
@@ -197,6 +198,8 @@ function bestTarget(state, map) {
     for (let i = 0; i < ents.length; i++) {
       const ent = ents[i];
       if (!isCandidate(heli, ent)) continue;
+      // (in the endless world a drone still behind the front is not one to go after: it will come)
+      if (state.front && isBeyond(state, map, ent) && Math.hypot(ent.x - heli.x, ent.z - heli.z) > WORLD.LEAVE_M) continue;
       let score = targetScore(state, heli, ent);
       if (ent.id === heli.targetId) score -= TARGET.STICKY_M;
       if (hiddenIds.includes(ent.id)) score += TARGET.HIDDEN_M;
@@ -966,7 +969,7 @@ function stepEnemyMissile(state, map, shot, dt) {
   advance(shot, spec, dt);
   if (!shot.decoyed && flying && segmentDistance(was.x, was.y, was.z, shot.x, shot.y, shot.z, heli.x, heli.y, heli.z) <= spec.fuze) {
     endShot(state, shot, MISSILE.AAM_POP_M, 'air');
-    hurtHeli(state, spec.damage, shot.kind);
+    hurtHeli(state, spec.damage * (state.options.threats === 'easy' ? DEFENCE.EASY_MISSILE_FACTOR : 1), shot.kind);
     return;
   }
   if (shot.lostT > (shot.decoyed ? MISSILE.DECOY_LIFE_S : MISSILE.LOST_LIFE_S)) {

@@ -94,8 +94,8 @@ function newWorld() {
 function goOn() {
   const saved = readWorld(storage);
   if (!saved) { emit('cmd:brief', 'world'); return; }
-  const { threats, fuel, aim } = game.settings;
-  takeOff('world', resumeWorld(game.map, saved, { seed: (Math.random() * 1e9) | 0, threats, fuel, aim, ready: false }));
+  const { threats, raids, fuel, aim } = game.settings;
+  takeOff('world', resumeWorld(game.map, saved, { seed: (Math.random() * 1e9) | 0, threats, raids, fuel, aim, ready: false }));
   keptSim = game.sim;
   keptAt = moment();
   setPaused(true);
@@ -110,9 +110,9 @@ function nextHelicopter() {
 
 /* ---------- a sortie ---------- */
 function start(missionId) {
-  const { threats, fuel, aim } = game.settings;
+  const { threats, raids, fuel, aim } = game.settings;
   readying = missionId;
-  takeOff(missionId, createSim(game.map, missionId, { seed: (Math.random() * 1e9) | 0, threats, fuel, aim, ready: false, night: missionId === 'campaign' ? game.night : null }));
+  takeOff(missionId, createSim(game.map, missionId, { seed: (Math.random() * 1e9) | 0, threats, raids, fuel, aim, ready: false, night: missionId === 'campaign' ? game.night : null }));
 }
 /** To the flight screen with this simulation; nothing of what was flown before is left. */
 function takeOff(missionId, sim) {
@@ -292,6 +292,7 @@ const AUTO_TEXT = {
   taken: 'You have control',
   contact: 'Drone ahead, marked for you. You have control',
   there: 'We are there. You have control',
+  waits: 'It is still over their side: waiting for it here',
   front: 'The front is ahead. You have control',
   defence: 'Air defence ahead. You have control',
   gone: 'That one is gone. You have control',

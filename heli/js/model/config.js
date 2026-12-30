@@ -326,7 +326,7 @@ export const KA52 = {
 };
 /** Air defence beyond SAM and GROUND. */
 export const DEFENCE = {
-  EASY_TRACK_FACTOR: 1.6, EASY_RANGE_FACTOR: 0.8, EASY_GUN_FACTOR: 0.6,
+  EASY_TRACK_FACTOR: 1.6, EASY_RANGE_FACTOR: 0.8, EASY_GUN_FACTOR: 0.6, EASY_MISSILE_FACTOR: 0.6,
   RADAR_LOW_SHARE: 0.8,          // a radar missile in flight loses the helicopter below this share of the unit's floor
   TRACK_FALL_PER_S: 1.5,         // a broken track drains this fast
   GUN_BURST_S: 0.3, GUN_HIT_DAMAGE: 3,
@@ -483,18 +483,22 @@ export const WORLD = {
   CONVOYS: 14,                   // on the roads at one time
   WATCHED_M: 42000,              // a convoy this near a forward base of ours is known to Control
   // the raids
-  FIRST_RAID_S: 20,
-  GAP_S: 460, GAP_LESS_S: 36,    // between raids: so long with every site out, and so much less for each that stands
-  GAP_VARY: 0.25, QUIET_S: 60,   // with the sky empty and the player up on our side, the next one is this near
+  // (what the setting "Drones at the front" makes of the numbers after it: the size of a raid, the time between them, how many may be in the air)
+  PACE: { few: { size: 0.75, gap: 1.7, air: 0.5 }, normal: { size: 1, gap: 1, air: 1 }, many: { size: 1.7, gap: 0.55, air: 2.4 } },
+  FIRST_RAID_S: 30,
+  GAP_S: 560, GAP_LESS_S: 35,    // between raids: so long with every site out, and so much less for each that stands
+  GAP_VARY: 0.25, QUIET_S: 90,   // with the sky empty and the player up on our side, the next one is this near
   QUIET_MORE_S: 35,              // and so much later for each site that is out: every one of them is felt
   RESPITE_S: 300,                // and none at all for so long after a site was put out of action
-  SIZE: 1.2, SIZE_MORE: 0.42, SIZE_VARY: 1.6, RAMP_S: 1200,       // drones in one: so many, more for each site standing; small at first
-  AIR_LEAST: 2, AIR_MORE: 1.6,   // with so many in the air, and so many more for each site standing, no raid starts
+  SIZE: 1.1, SIZE_MORE: 0.17, SIZE_VARY: 1.4, RAMP_S: 1200,       // drones in one: so many, more for each site standing; small at first
+  AIR_LEAST: 2, AIR_MORE: 0.45,   // with so many in the air, and so many more for each site standing, no raid starts
   LAUNCH_EVERY_S: 9, LAUNCH_UP_M: 12, LAUNCH_MS: 26,
   LEAST_KM: 25, MOST_KM: 110, ASIDE_M: 9000, ALT_M: [90, 420],
   BEYOND: 0.18,                  // share of the raids that come from beyond the map while every site stands
   BEYOND_KM: 48, BEYOND_CLEAR_M: 16000,
   ARMED_AFTER_H: 3, JETS_AFTER_H: 4, JETS_SHARE: 0.25,
+  // the line (model/front-border.js): so many seconds of flight before it a word, not oftener than this, the long one so many times; where one waits for a drone behind it
+  BORDER_S: 28, BORDER_AGAIN_S: 120, BORDER_LONG: 4, WAIT_BEHIND_M: 2500, LEAVE_M: 2500,
   // our side
   PLACE_HP: 3,
   GUNS_M: 3200, GUNS_SHARE: 0.45,        // the guns round a place stop this share of what comes for it

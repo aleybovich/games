@@ -122,7 +122,8 @@ const SETTINGS = [
   { key: 'plants', name: 'Plants', note: 'Detailed: modelled trees, flowers and crops in the fields. Plain: the simple trees and painted fields the game had before, which are lighter to draw. The trees stand in the same places either way. Changes at once: try both with the frame rate read-out on.', choices: [['detailed', 'Detailed'], ['plain', 'Plain']] },
   { key: 'sound', name: 'Sound', choices: [[true, 'On'], [false, 'Off']] },
   { key: 'voice', name: 'Radio voices', note: 'Control, your wingman and your gunner are read aloud by the voices your device has. Off: their words are only on the screen.', choices: [[true, 'On'], [false, 'Off']] },
-  { key: 'threats', name: 'Air defence and armed drones', note: 'Off: nothing shoots back. Easy: shorter reach and more time to react. Real: full ranges.', choices: [['off', 'Off'], ['easy', 'Easy'], ['real', 'Real']] },
+  { key: 'threats', name: 'Air defence and armed drones', note: 'Off: nothing shoots back. Easy: shorter reach, more time to react, weaker missiles, and at the front no armed drones. Real: full ranges.', choices: [['off', 'Off'], ['easy', 'Easy'], ['real', 'Real']] },
+  { key: 'raids', name: 'Drones at the front', note: 'How many come in the endless game. Few: two or three at a time, with long breaks. Many: more than one helicopter can stop. Changes at once.', choices: [['few', 'Few'], ['normal', 'Normal'], ['many', 'Many']] },
   { key: 'fuel', name: 'Fuel', note: 'Off: the tank stays full. Game: burns three times as fast as in life. Real: as in life.', choices: [['off', 'Off'], ['game', 'Game'], ['real', 'Real']] },
   { key: 'aim', name: 'Aim help', note: 'Full: the nearest threat is picked for you and rockets are led onto it. Light: you pick targets yourself and rockets fly straight along the nose.', choices: [['full', 'Full'], ['light', 'Light']] },
   { key: 'invert', name: 'Stick', note: 'Normal: push up to speed up. Inverted: pull down to speed up.', choices: [[false, 'Normal'], [true, 'Inverted']] },
@@ -314,11 +315,20 @@ const LOST_HELI = {
   tree: 'The rotor blades broke up in the trees.',
   roof: 'You came down on a roof once too often.',
 };
+const FROM_GROUND = {
+  samRadar: 'A radar missile from the ground hit you, not a drone. Flares do nothing against those: fly low.',
+  samIr: 'A missile team on the ground hit you, not a drone. Throw flares as soon as the warning sounds.',
+  gun: 'Guns on the ground shot you down, not a drone.',
+};
 function endLine(result, reason) {
   const sim = game.sim;
   if (result === 'won' && sim && sim.mission.night) return ['Home again', sim.leaks ? 'The sky is empty, but not everything was stopped.' : 'Nothing got through tonight.'];
   if (result === 'won') return ['Mission complete', 'Everything done, and home on the pad.'];
   if (reason === 'heli' && sim && sim.heli.cause === 'ditched' && sim.heli.fuelL <= 0) return ['Helicopter lost', 'The tanks ran dry over water, where no fuel truck can come.'];
+  if (reason === 'heli' && sim && sim.front && FROM_GROUND[sim.heli.cause]) {
+    const behind = game.map.isOccupied(sim.heli.x, sim.heli.z);
+    return ['Helicopter lost', `${FROM_GROUND[sim.heli.cause]} ${behind ? 'You were behind the front: the drones come over to our side by themselves, meet them there.' : 'The front was near: stay a few kilometres back.'}`];
+  }
   if (reason === 'heli') return ['Helicopter lost', (sim && (solidLine(sim.heli, sim.assets) || LOST_HELI[sim.heli.cause])) || 'You were shot down.'];
   if (reason === 'front') return ['Out of fuel', 'The tanks ran dry behind the enemy’s front, where no fuel truck can come.'];
   if (reason === 'asset') {

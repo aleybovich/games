@@ -55,6 +55,7 @@ export const totalKills = career => Object.values(career.kills).reduce((sum, n) 
  *                                         and painted fields as they always were, and no flowers or crop plants
  *   detail      'far' | 'near'            how far off the town's buildings are the owner's models (engine/scenery.js)
  *   threats     'off' | 'easy' | 'real'   enemy air defence and armed drones
+ *   raids       'few' | 'normal' | 'many' how many drones come in the endless world
  *   fuel        'off' | 'game' | 'real'   off: never runs out; game: three times life's burn; real: life's burn
  *   aim         'full' | 'light'          full: the gun and the lock pick the target for you
  *   invert      true: pulling the stick back speeds up (off by default)
@@ -62,7 +63,7 @@ export const totalKills = career => Object.values(career.kills).reduce((sum, n) 
  *   v           the version these were saved by (missing: 1)
  */
 export const SETTINGS_VERSION = 2;
-export const DEFAULT_SETTINGS = { v: SETTINGS_VERSION, sound: true, voice: true, quality: 'auto', buildings: 'detailed', detail: 'far', plants: 'detailed', perf: false, threats: 'easy', fuel: 'game', aim: 'full', invert: false, leftHand: false, hourOverride: -1 };
+export const DEFAULT_SETTINGS = { v: SETTINGS_VERSION, sound: true, voice: true, quality: 'auto', buildings: 'detailed', detail: 'far', plants: 'detailed', perf: false, threats: 'easy', raids: 'normal', fuel: 'game', aim: 'full', invert: false, leftHand: false, hourOverride: -1 };
 const QUALITIES = ['auto', 'high', 'low'];
 const BUILDINGS = ['detailed', 'plain'];      // the town's buildings as the owner's models, or as the plain shapes
 const DETAIL = ['far', 'near'];

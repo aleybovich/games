@@ -245,7 +245,7 @@ function weaponsPage(touch, facts) {
       },
     },
     { text: 'Far: the missile. In between, from behind or head-on: rockets. Close: the gun. Get behind a drone to shoot: from there it is easiest to hit.' },
-    { text: 'One drone shoots back: the {armed}, which flies in {armedMissions}, fires a missile of its own at a helicopter that stays within {tailReach} and {tailCone} of its tail for {tailAim}. Behind that one, shoot and break away, with flares ready.' },
+    { text: 'One drone shoots back: the {armed}, which flies in {armedMissions}, and now and then at the front when Air defence is set to Real, fires a missile of its own at a helicopter that stays within {tailReach} and {tailCone} of its tail for {tailAim}. Behind that one, shoot and break away, with flares ready.' },
 
     { head: 'The missile' },
     { text: 'Point the nose near your target, wait for LOCK, then fire.' },
@@ -421,6 +421,7 @@ function frontPage(touch) {
       {
         sections: [
           ['What to do now', 'The line of words at the top always says it: who is on the way to what, or, when it is quiet, what Control suggests.'],
+          ['Staying safe', 'Nearly everything that shoots at you stands on the ground behind the front, the red line on the map. Stay a few kilometres on our side and hardly anything reaches you. The drones come over by themselves: [Fly to intercept] waits for them there. When you do go behind the line, stay under the treetops, throw flares at the first warning, and leave again after a minute or two. You need not stop every drone. Settings has [Drones at the front] for fewer of them, and [Air defence] can be off.'],
           ['Control suggests', `One thing at a time that is worth going for now, the easier ones first. On the map it wears two green rings, and the bar at the bottom says why. ${tap} the bar to see it, then [Fly there]. You need not take it: go wherever you like. When it is done or no longer so, another comes.`],
           ['Launch sites', `They are the red squares on the map. ${tap} one to see what is left of it. Each has launchers and a drone store, and a few guards who shoot back. With its launchers gone nothing takes off there until a lorry brings a new one, in {newLauncher} of play or more. The fewer sites work, the fewer drones come.`],
           ['Convoys', `Drones and new launchers come to the sites by road. Control marks the convoys it knows of with a small red lorry on the map. ${tap} one to see what is on board and where it goes. Stop it, and that site stays short.`],

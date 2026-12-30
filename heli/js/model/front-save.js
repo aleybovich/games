@@ -1,6 +1,7 @@
 // Keeping the endless world between visits. Two things are saved together: the whole state, to go on from the very
 // moment, and what lasts of it (the ledger, the places, the store, the hour), which is enough to go on from a base when
 // the state is from a version of the game that had it otherwise. Pure: the storage is passed in.
+import { newBorder } from './front-border.js';
 import { STEP_S, WORLD } from './config.js';
 import { ASSETS, BASES, LAUNCH_SITES } from './places.js';
 import { newHeli, newState } from './state.js';
@@ -48,6 +49,7 @@ function upgrade(saved) {
   if (!front || !Array.isArray(front.sites)) return;
   if (saved.v === 1) fromFirst(saved, front, newLedger());
   if (saved.v === 2) fromSecond(saved, front, newLedger());
+  if (saved.v === 3 && !front.border) front.border = newBorder();
 }
 /** Version 1 had no radars, dumps and convoys. */
 function fromFirst(saved, front, fresh) {
@@ -97,7 +99,7 @@ export function resumeWorld(map, saved, options = {}) {
     state.score = Number(saved.kept.score) || 0;
     return state;
   }
-  for (const key of ['threats', 'fuel', 'aim']) if (options[key]) state.options[key] = options[key];
+  for (const key of ['threats', 'fuel', 'aim', 'raids']) if (options[key]) state.options[key] = options[key];
   state.events = [];
   state.heli.auto = null;
   if (state.heli.alive && !(state.heli.crashT > 0) && !state.front.down) return state;

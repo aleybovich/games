@@ -24,6 +24,7 @@ import { mendBase, newStrikes, passStrikes, tickStrikes } from './front-strikes.
 import { newPatrol, passPatrol, tickPatrol } from './front-patrol.js';
 import { adviceNow, newAdvice, tickAdvice } from './front-advice.js';
 import { newDay, tickDay } from './front-day.js';
+import { newBorder, tickBorder } from './front-border.js';
 import { nowLine } from './front-words.js';
 
 const KM = 1000;
@@ -46,7 +47,7 @@ const newSite = place => ({ id: place.id, drones: planned(place, 'launcher') * W
  *   raidT      state.t of the next raid. calmT: none before this (a site was just put out of action). raids: those still taking off: { site, goal, kinds, nextT, alt, aside, group, up }
  *   spares     helicopters left; spareAt, supplyAt, repairAt: the hours of the next delivery and repair
  *   sky        the weather: { from, to, at (the hour it began to turn), until }
- *   batteries, anger, strike, shut ...: front-strikes.js. patrol: front-patrol.js. advice: front-advice.js. day, word: front-day.js
+ *   batteries, anger, strike, shut ...: front-strikes.js. patrol: front-patrol.js. advice: front-advice.js. border: front-border.js. day, word: front-day.js
  *   lost       helicopters lost. outs: times a site was put out of action. down: why the present one is lost, or ''
  */
 export function newLedger() {
@@ -55,7 +56,7 @@ export function newLedger() {
     radars: RADARS.map(place => newRadar(place, newUnit)), dumps: DUMPS.map(place => newDump(place, newUnit)), convoys: [], convoysMade: 0,
     raidT: WORLD.FIRST_RAID_S, calmT: 0, raids: [],
     spares: WORLD.SPARES, spareAt: 0, supplyAt: WORLD.SUPPLY_H, repairAt: 0, sky: { from: 'fair', to: 'fair', at: 0, until: WORLD.SKY_H[0] },
-    ...newStrikes(), patrol: newPatrol(), advice: newAdvice(), day: newDay(), word: null, lost: 0, outs: 0, down: '',
+    ...newStrikes(), patrol: newPatrol(), advice: newAdvice(), border: newBorder(), day: newDay(), word: null, lost: 0, outs: 0, down: '',
   };
 }
 const placeOf = site => LAUNCH_SITES.find(place => place.id === site.id);
@@ -188,15 +189,16 @@ const NOT_FAST = roll => (roll < 0.35 ? 'gerbera' : 'geran2');
 function kindsOf(state, size) {
   const kinds = [];
   for (let i = 0; i < size; i++) {
-    const armed = state.front.hours > WORLD.ARMED_AFTER_H && nextRandom(state) < 0.12;
+    const armed = state.options.threats === 'real' && state.front.hours > WORLD.ARMED_AFTER_H && nextRandom(state) < 0.12;
     kinds.push(armed ? 'geran2armed' : NOT_FAST(nextRandom(state)));
   }
   if (kinds.every(kind => kind === 'gerbera')) kinds[0] = 'geran2';
   return kinds;
 }
+const paceOf = state => WORLD.PACE[state.options.raids] || WORLD.PACE.normal;
 function sizeOf(state, standing) {
   const ramp = Math.min(1, 0.55 + 0.45 * state.t / WORLD.RAMP_S);
-  return Math.max(2, Math.round((WORLD.SIZE + standing * WORLD.SIZE_MORE + nextRandom(state) * WORLD.SIZE_VARY) * ramp));
+  return Math.max(2, Math.round((WORLD.SIZE + standing * WORLD.SIZE_MORE + nextRandom(state) * WORLD.SIZE_VARY) * ramp * paceOf(state).size));
 }
 function raidFromSite(state, map, i, standing) {
   const goal = pickGoal(state, LAUNCH_SITES[i]);
@@ -257,9 +259,9 @@ function tickRaids(state, map) {
   for (const raid of front.raids) if (raid.nextT <= state.t) launch(state, map, raid);
   front.raids = front.raids.filter(raid => raid.kinds.length > 0);
   const inAir = countRaiders(state);
-  const standing = sitesAtWork(front), all = front.sites.length, quiet = WORLD.QUIET_S + (all - standing) * WORLD.QUIET_MORE_S;
+  const standing = sitesAtWork(front), all = front.sites.length, pace = paceOf(state), quiet = WORLD.QUIET_S * pace.gap + (all - standing) * WORLD.QUIET_MORE_S;
   if (!inAir && !front.raids.length && !heli.landed && !map.isOccupied(heli.x, heli.z)) front.raidT = Math.min(front.raidT, Math.max(state.t + quiet, front.calmT));
-  if (state.t < front.raidT || inAir >= WORLD.AIR_LEAST + standing * WORLD.AIR_MORE) return;
+  if (state.t < front.raidT || inAir >= WORLD.AIR_LEAST + standing * WORLD.AIR_MORE * pace.air) return;
   const beyond = nextRandom(state) < 1 - (1 - WORLD.BEYOND) * standing / all && front.hours > 1;
   let gone = false;
   if (!beyond) {
@@ -270,7 +272,7 @@ function tickRaids(state, map) {
     });
     if (i !== null) gone = raidFromSite(state, map, i, standing);
   } else gone = raidFromBeyond(state, map, standing);
-  const gap = (WORLD.GAP_S - standing * WORLD.GAP_LESS_S) * between(state, 1 - WORLD.GAP_VARY, 1 + WORLD.GAP_VARY);
+  const gap = pace.gap * (WORLD.GAP_S - standing * WORLD.GAP_LESS_S) * between(state, 1 - WORLD.GAP_VARY, 1 + WORLD.GAP_VARY);
   front.raidT = state.t + (gone ? gap : WORLD.QUIET_S / 2);
 }
 /** The guns round each place: every drone that comes near meets them once, and some do not get past. */
@@ -438,6 +440,7 @@ export function stepFront(state, map, dt) {
   tickStrikes(state, map, (i, base, size) => sendRaid(state, map, i, base, 'base:' + base.id, size));
   tickRaids(state, map);
   tickPatrol(state, map);
+  tickBorder(state, map);
   tickGuns(state);
   tickAdvice(state, map);
   repair(state);

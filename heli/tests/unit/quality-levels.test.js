@@ -218,7 +218,7 @@ test('Graphics is Auto for everyone who never chose, and old saves load', () => 
   const old = { sound: false, quality: 'low', threats: 'real', fuel: 'off', aim: 'light', invert: true, leftHand: true, hourOverride: -1 };
   const phone = load(old, true);
   assert.equal(phone.quality, 'auto');
-  assert.deepEqual({ ...phone, quality: 'low', v: undefined, perf: undefined, buildings: undefined, plants: undefined, detail: undefined, voice: undefined }, { ...old, v: undefined, perf: undefined, buildings: undefined, plants: undefined, detail: undefined, voice: undefined }, 'everything else is as it was saved');
+  assert.deepEqual({ ...phone, quality: 'low', v: undefined, perf: undefined, buildings: undefined, plants: undefined, detail: undefined, voice: undefined, raids: undefined }, { ...old, v: undefined, perf: undefined, buildings: undefined, plants: undefined, detail: undefined, voice: undefined, raids: undefined }, 'everything else is as it was saved');
   assert.equal(phone.perf, false);
   assert.equal(phone.voice, true, 'the radio is read aloud for everyone who never chose');
   // (a save from before the Buildings setting gets the models; a chosen Plain is kept; nonsense is the models)

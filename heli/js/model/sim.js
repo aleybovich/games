@@ -23,6 +23,7 @@ const DEG = Math.PI / 180;
 const THREATS = ['off', 'easy', 'real'];
 const FUEL = ['off', 'game', 'real'];
 const AIM = ['full', 'light'];
+const RAIDS = ['normal', 'few', 'many'];
 const oneOf = (list, value, fallback) => (list.includes(value) ? value : fallback);
 
 /** Where a sortie first leads: the nearest enemy Control already knows of, else the nearest place it defends, else nowhere. */
@@ -38,7 +39,7 @@ function firstLeg(state) {
   return best;
 }
 /**
- * A new sortie. options: { seed, threats 'off' | 'easy' | 'real', fuel 'off' | 'game' | 'real', aim 'full' | 'light' }
+ * A new sortie. options: { seed, threats 'off' | 'easy' | 'real', fuel 'off' | 'game' | 'real', aim 'full' | 'light', raids 'few' | 'normal' | 'many' }
  * (the settings), `night` for a night of the campaign, `kept` for a world that was begun before. The helicopter stands on the mission's base, rotor turning, ready to lift.
  *
  * The ground the sortie starts over is worked out here, before the first step (tens of milliseconds, up to a
@@ -54,6 +55,7 @@ export function createSim(map, missionId, options = {}) {
     threats: oneOf(THREATS, options.threats, 'easy'),
     fuel: oneOf(FUEL, options.fuel, 'game'),
     aim: oneOf(AIM, options.aim, 'full'),
+    raids: oneOf(RAIDS, options.raids, 'normal'),
   };
   state.hour = mission.hour;
   for (const base of BASES) {

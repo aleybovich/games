@@ -104,8 +104,8 @@ export const CAMPAIGN_MISSION = {
 export const WORLD_MISSION = {
   id: 'world', title: 'The front', hour: WORLD.FIRST_HOUR, sky: 'fair', baseId: WORLD.FIRST_BASE, threatsNeeded: true,
   summary: 'One mission that never ends: stop the drones, and go where they come from.', briefing: [
-    'The drones that come up the coast take off at launch sites behind the front, and fly to our ports, our power plants and the bridge. This does not end: stop them on the way, or go to where they come from.',
-    'Hit the launchers of a site and nothing takes off there for hours. Everything they need comes by lorry from three ammunition dumps, and three radars watch over it all. Tap any of them on the map to see what hangs on it.',
+    'The drones take off at launch sites behind the front, the red line on the map, and fly to our ports, our power plants and the bridge. Stay on our side and let them come to you: they do not shoot, but missile teams on the ground behind the line do. You need not stop them all, the guns round each place stop some too.',
+    'Want fewer of them? Go in low, with flares ready, and hit the launchers of a site: nothing takes off there for hours. Everything they need comes by lorry from three ammunition dumps, and three radars watch over it all. Tap any of them on the map to see what hangs on it.',
     'When it is quiet, Control suggests what to go for: it is marked on the map. The bases along the Dnipro rearm, refuel and repair you, but do enough damage and they hit back, at a base or at you. Two defends the coast, or comes along when you tell it to. The game saves itself as you fly.',
   ],
 };
