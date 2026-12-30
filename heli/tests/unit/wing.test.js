@@ -206,3 +206,29 @@ test('an order is answered also when there is something to shoot at', () => {
   orderWing(state, 'stay');
   assert.ok(said(run(state, flat, 15)).some(text => /staying close|I stay there/.test(text)));
 });
+
+test('sent after one drone it leaves the nearer ones, shoots it down, and goes back to its order', () => {
+  const state = pair(), far = addEnemy(state, flat, 'orlan', 9000, -9000, { up: 2300, speed: 0 }), near = addEnemy(state, flat, 'geran2', 2500, -2500, { up: 300, speed: 0 });
+  orderWing(state, 'stay');
+  assert.equal(orderWing(state, 'take', far.id), true);
+  assert.equal(orderWing(state, 'take', far.id), false, 'once is enough');
+  const events = run(state, flat, 25);
+  assert.equal(state.wing.targetId, far.id);
+  assert.ok(said(events).some(text => /^Two: .*Orlan/.test(text)), said(events).join(' | '));
+  run(state, flat, 420, () => { near.x = 60000; });
+  assert.equal(far.alive, false);
+  assert.deepEqual([state.wing.prey, state.wing.order], [0, 'stay']);
+});
+test('it is not sent after a jet or a gunship, and can be called off', () => {
+  const state = pair(), jet = addEnemy(state, flat, 'geran3', 3000, -9000, { up: 900 }), ka52 = addEnemy(state, flat, 'ka52', 3000, -9000, { up: 300 }), slow = addEnemy(state, flat, 'geran2', 9000, -9000, { up: 300, speed: 0 });
+  assert.equal(orderWing(state, 'take', jet.id), false);
+  assert.equal(orderWing(state, 'take', ka52.id), false);
+  assert.equal(orderWing(state, 'take', slow.id), true);
+  assert.equal(orderWing(state, 'take', 0), true);
+  assert.deepEqual([state.wing.prey, state.wing.targetId, state.wing.order], [0, 0, 'hunt']);
+  run(state, flat, 5);
+  assert.equal(state.wing.targetId, 0, 'called off, it does not pick the same one again');
+  orderWing(state, 'take', slow.id);
+  assert.equal(orderWing(state, 'hunt'), true, 'the button frees it too');
+  assert.equal(state.wing.prey, 0);
+});

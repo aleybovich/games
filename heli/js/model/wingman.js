@@ -8,6 +8,7 @@ import { AIR, GROUND, GUN, GUNNERY, HELI, WING } from './config.js';
 import { nextRandom, clamp, angleDelta, approach } from './rng.js';
 import { worldOf } from './world.js';
 import { isPoint } from './places.js';
+import { goalPoint } from './spawn.js';
 import { nearestBase } from './flight.js';
 import { damageEntity, gunDamage, hitChance, warheadReachM } from './weapons.js';
 import { attackRun, chooseGround, comesAlong, isKeptOut, lookOut, roundAbout, shoots, takeFire } from './wing-ground.js';
@@ -21,6 +22,8 @@ const TURN = Math.PI * 2;
  * post: { goal, x, z, name }, the place it guards, or null: it goes nowhere else but to rearm, and stops
  * WING.POST_SHARE of what comes for it. guarded: { goal: { kills, seen } }, what it shot down there, which does
  * not count against its share of the hunt, and the ids of the slow drones that came for the place.
+ * prey: the id of the one drone it was told to shoot down, or 0. That comes before the order, which goes on when it is done.
+ * spare: the id of the one it was called off, or let go behind the front, which it does not pick by itself again, or 0.
  * hp: its hull. awayT, keep, toldT: wing-ground.js, for the endless world, where 'stay' means it comes along and attacks too.
  * news: what it has just done, for chatter.js: { what, kind, id } or null.
  */
@@ -32,7 +35,7 @@ export function newWing(state, map, post = null) {
   return {
     x, y, z, yaw, pitch: 0, roll: 0, speed, vs: 0, vx: Math.sin(yaw) * speed, vz: -Math.cos(yaw) * speed, rotor: 1, turretYaw: 0, turretPitch: 0,
     mode: up || post ? 'cover' : 'hold', busyT: 0, lookT: 0, floorT: 0, floor: y, targetId: 0, seenT: 0, gun: WING.ROUNDS, gunCd: 0, burstT: 0, baseId: '',
-    order: post ? 'guard' : 'hunt', post, guarded: {}, kills: 0, ...newHull(), news: null, seed: (state.seed * 31 + 77) | 0,
+    order: post ? 'guard' : 'hunt', prey: 0, spare: 0, post, guarded: {}, kills: 0, ...newHull(), news: null, seed: (state.seed * 31 + 77) | 0,
   };
 }
 export const newHull = () => ({ hp: 100, awayT: 0, keep: [], toldT: -1e6 });
@@ -50,6 +53,9 @@ function change(wing, mode, what, ent) {
 /** Slow enough for a helicopter to catch, and flown for something on the ground. */
 const huntable = ent => ent.alive && ent.seen && ent.cls === 'air' && ent.side === 'ru' && !AIR[ent.kind].gunship
   && AIR[ent.kind].speedMs <= WING.FASTEST_PREY_MS && ent.y < WING.HIGHEST_PREY_M;
+/** What it can be told to shoot down: any drone on the radar that it can catch, also a spotter high up. */
+export const canTake = ent => Boolean(ent) && ent.alive && ent.seen && ent.cls === 'air' && ent.side === 'ru' && !AIR[ent.kind].gunship
+  && AIR[ent.kind].speedMs <= WING.FASTEST_PREY_MS;
 /** Counts what comes for the place it guards: all of them, also those that were shot down or got through since. */
 function watch(state, wing) {
   const { goal } = wing.post, record = wing.guarded[goal] || (wing.guarded[goal] = { kills: 0, seen: [] });
@@ -79,7 +85,7 @@ function choose(state, map, wing) {
   let best = null, least = WING.REACH_M;
   if (hadItsShare(state, wing)) return best;
   for (const ent of state.ents) {
-    if (!huntable(ent)) continue;
+    if (!huntable(ent) || ent.id === wing.spare) continue;
     if (state.front && wing.order !== 'stay' && map.isOccupied(ent.x, ent.z)) continue;           // it does not follow them behind the front: they come to it
     if (wing.keep.length && isKeptOut(wing, ent.x, ent.z)) continue;
     const away = Math.hypot(ent.x - wing.x, ent.z - wing.z), fromPlayer = Math.hypot(ent.x - heli.x, ent.z - heli.z);
@@ -94,16 +100,32 @@ function choose(state, map, wing) {
   }
   return best;
 }
-/** Sends it: 'hunt', 'stay', or 'guard' with the place, a landmark or 'base:<id>'. Returns whether anything changed. */
+/** Sends it after one drone, or with 0 calls it off that again. Its order stays what it was. */
+function orderPrey(state, wing, id) {
+  const ent = id ? byId(state, id) : null;
+  if (id === (wing.prey || 0) || (id && !canTake(ent))) return false;
+  wing.spare = id ? 0 : wing.prey;
+  wing.prey = id;
+  wing.targetId = 0;
+  wing.lookT = 0;
+  const busy = wing.mode === 'home' || wing.mode === 'pad';
+  if (!busy) wing.mode = 'cover';
+  wing.news = { what: !id ? 'calledoff' : busy ? 'later' : waitsFor(state, wing) ? 'lift' : 'after', kind: ent ? ent.kind : '', id, order: true };
+  return true;
+}
+/** Sends it: 'hunt', 'stay', 'guard' with the place, a landmark or 'base:<id>', or 'take' with a drone's id. Returns whether anything changed. */
 export function orderWing(state, order, goal = '') {
   const wing = state.wing;
   if (!wing || (state.mission && state.mission.result)) return false;
+  if (order === 'take') return orderPrey(state, wing, goal || 0);
   let post = null;
   if (order === 'guard') {
     const place = goal.startsWith('base:') ? state.bases.find(one => one.id === goal.slice(5)) : state.assets.find(one => one.id === goal);
-    if (!place || (wing.post && wing.post.goal === goal)) return false;
+    if (!place || (wing.post && wing.post.goal === goal && !wing.prey)) return false;
     post = { goal, x: place.x, z: place.z, name: place.name };
-  } else if (wing.order === order) return false;
+  } else if (wing.order === order && !wing.prey) return false;
+  wing.prey = 0;
+  wing.spare = 0;
   wing.order = order;
   wing.post = post;
   wing.targetId = 0;
@@ -116,6 +138,21 @@ export function orderWing(state, order, goal = '') {
 }
 function think(state, map, wing) {
   const heli = state.heli;
+  if (wing.prey) {
+    const prey = byId(state, wing.prey);
+    // gone, or going home over their side: there it is not followed
+    if (prey && prey.alive && (prey.goalAsset || !state.front || !map.isOccupied(prey.x, prey.z))) {
+      if (wing.targetId !== prey.id) change(wing, 'hunt');
+      wing.targetId = prey.id;
+      return;
+    }
+    if (prey && prey.alive) {
+      wing.news = { what: 'lostit', kind: prey.kind, id: prey.id };
+      wing.spare = prey.id;
+    }
+    wing.prey = 0;
+    wing.targetId = 0;
+  }
   const ent = byId(state, wing.targetId);
   if (wing.targetId && (!ent || !ent.alive)) wing.targetId = 0;
   // told to stay, it lets go of what has flown too far from the player
@@ -208,7 +245,13 @@ function formation(state, map, wing, dt) {
   }
   flyTo(state, map, wing, px + sin * lead, pz - cos * lead, heli.y + WING.OVER_M, speed, dt);
 }
+/** Far behind the front: it waits on our side until the drone has come over. */
+const waitsOver = (state, map, wing, ent) => Boolean(state.front) && map.isOccupied(ent.x, ent.z) && Math.hypot(ent.x - wing.x, ent.z - wing.z) > WING.PREY_OVER_M;
 function hunt(state, map, wing, ent, dt) {
+  if (ent.id === wing.prey && waitsOver(state, map, wing, ent)) {
+    const place = goalPoint(state, ent.goalAsset);
+    if (place) { circle(state, map, wing, place.x, place.z, dt); return; }
+  }
   if (ent.cls !== 'air') {
     const run = attackRun(wing, ent, dt);
     flyTo(state, map, wing, run.x, run.z, 0, run.speed, dt);
@@ -249,7 +292,7 @@ function shoot(state, map, wing, ent, dt) {
   if (hits) damageEntity(state, ent, flies ? hits * GUN.DAMAGE : gunDamage(ent, hits), 'wing');
   if (ent.alive) return;
   wing.news = { what: flies ? 'kill' : 'groundkill', kind: ent.kind, id: ent.id };
-  if (wing.post && !state.front) watch(state, wing).kills += 1;
+  if (wing.post && !state.front && ent.goalAsset === wing.post.goal) watch(state, wing).kills += 1;
 }
 
 // ---- a step -----------------------------------------------------------------------------------------------------

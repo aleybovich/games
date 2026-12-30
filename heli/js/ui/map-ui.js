@@ -8,7 +8,7 @@ import { on, emit } from '../game/bus.js';
 import { AIR, GROUND, HELI } from '../model/config.js';
 import { TOWNS, ASSETS, BASES, LAUNCH_SITES, isPoint } from '../model/places.js';
 import { feederOf, playTime, shutNote, siteFacts, whenLine } from '../model/front-words.js';
-import { TWO_ROWS, describeTwo, ordersFor, paintAdvice, showAdvice, suggested } from './map-orders.js';
+import { TWO_ROWS, describeTwo, ordersFor, paintAdvice, showAdvice, spots, spotterNote, suggested } from './map-orders.js';
 import { POST_ROWS, convoyPoint, describePost, paintGuards, paintPosts, paintSupply, postItems, postOf } from './map-front.js';
 import { GUARDS } from '../model/guard-posts.js';
 import { missionById } from '../model/missions.js';
@@ -827,7 +827,8 @@ function paintContacts(ctx, v, state, time) {
     if (rec) paintTrail(ctx, v, rec);
     // the velocity line: where it will be in a minute
     const lead = VECTOR_SECONDS / v.mPerPx;
-    ctx.strokeStyle = C.red;
+    const colour = spots(ent) ? C.amber : C.red;
+    ctx.strokeStyle = colour;
     ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.moveTo(P.x, P.y);
@@ -838,10 +839,16 @@ function paintContacts(ctx, v, state, time) {
     ctx.lineJoin = 'miter';
     ctx.stroke();
     ctx.lineJoin = 'round';
-    ctx.fillStyle = C.red;
+    ctx.fillStyle = colour;
     ctx.fillRect(P.x - 1.2, P.y - 1.2, 2.4, 2.4);
+    if (colour === C.amber) {                                  // a spotter: ringed, so that it is found among the rest
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(P.x, P.y, r + 4, 0, TAU);
+      ctx.stroke();
+    }
     if (isSelected('air', ent.id) || heli.targetId === ent.id) brackets(ctx, P.x, P.y, r + 5, time);
-    addTaken(P.x, P.y, r + 1);
+    addTaken(P.x, P.y, colour === C.amber ? r + 5 : r + 1);
   }
   const wing = state.wing;
   if (wing) {
@@ -858,7 +865,7 @@ function paintContacts(ctx, v, state, time) {
     for (let i = 0; i < ents.length; i++) {
       const ent = ents[i];
       if (ent.cls !== 'air' || !isContact(ent)) continue;
-      const chosen = isSelected('air', ent.id) || heli.targetId === ent.id;
+      const chosen = isSelected('air', ent.id) || heli.targetId === ent.id || spots(ent);        // (a spotter has its name at any zoom)
       if (chosen !== (pass === 0) || !(tags || chosen)) continue;
       worldToScreen(v, ent.x, ent.z, P);
       if (onScreen(v, P, 0)) paintTag(ctx, v, ent, state, P.x, P.y, r, chosen);
@@ -870,7 +877,7 @@ const TAG_CHAR_PX = 6.1, TAG_H = 24;
 const TAG_SPOTS = [[1, 0], [-1, 0], [1, -15], [1, 15], [-1, -15], [-1, 15], [1, -28], [1, 28], [-1, -28], [-1, 28]];
 /** A contact's two lines of text (what it is; how fast and how high) where they fit; a crowded one goes without. */
 function paintTag(ctx, v, ent, state, x, y, r, must) {
-  const name = upper(contactName(ent)), info = tagOf(ent, state);
+  const words = spots(ent) ? C.amber : C.redText, name = spots(ent) ? 'SPOTTER' : upper(contactName(ent)), info = tagOf(ent, state);
   const w = Math.max(name.length, info.length) * TAG_CHAR_PX + 4;
   const away = velX(ent) <= 0 ? 1 : -1;
   for (let s = 0; s < TAG_SPOTS.length; s++) {
@@ -893,9 +900,9 @@ function paintTag(ctx, v, ent, state, x, y, r, must) {
     ctx.textAlign = side > 0 ? 'left' : 'right';
     const tx = side > 0 ? left + 2 : left + w - 2;
     ctx.font = fontOf(700, 10, true);
-    haloText(ctx, name, tx, top + 10, C.redText);
+    haloText(ctx, name, tx, top + 10, words);
     ctx.font = fontOf(500, 9.5, true);
-    haloText(ctx, info, tx, top + 21, C.redText);
+    haloText(ctx, info, tx, top + 21, words);
     return;
   }
 }
@@ -1427,8 +1434,8 @@ export function paintScope(ctx, box, host, time, bare) {
       // an aircraft just beyond the picture: a tick on the rim says which way to look
       if (!air || d2 > range * range * 6.25) continue;
       const d = Math.sqrt(d2);
+      ctx.strokeStyle = spots(ent) ? C.amber : C.red;
       const rx = (dx * cos + dz * sin) / d, ry = -(dx * sin - dz * cos) / d;
-      ctx.strokeStyle = C.red;
       ctx.beginPath();
       ctx.moveTo(cx + rx * (R - 5), cy + ry * (R - 5));
       ctx.lineTo(cx + rx * R, cy + ry * R);
@@ -1436,7 +1443,7 @@ export function paintScope(ctx, box, host, time, bare) {
       continue;
     }
     const x = cx + (dx * cos + dz * sin) * k, y = cy - (dx * sin - dz * cos) * k;
-    ctx.strokeStyle = C.red;
+    ctx.strokeStyle = spots(ent) ? C.amber : C.red;
     if (air) {
       // a short line the way it is going, turned with the picture
       const vx = velX(ent), vz = velZ(ent);
@@ -1447,6 +1454,11 @@ export function paintScope(ctx, box, host, time, bare) {
       ctx.stroke();
       roof(ctx, x, y, 4);
       ctx.stroke();
+      if (spots(ent)) {
+        ctx.beginPath();
+        ctx.arc(x, y, 6.5, 0, TAU);
+        ctx.stroke();
+      }
       if (world.heli.targetId === ent.id) {
         ctx.strokeStyle = C.white;
         ctx.lineWidth = 1;
@@ -1693,9 +1705,9 @@ function renderInfo() {
   el('miSteer').onclick = steerToSelection;
   for (const [k, id] of ORDER_BUTTONS.entries()) el(id).onclick = () => {
     const goal = guardGoal();
-    if (game.sim.front) {
-      const [, order, place] = ordersFor(game.sim, sel.type, goal)[k];
-      emit('cmd:wing', order, place);
+    if (game.sim.front || sel.type === 'air') {
+      const wanted = ordersFor(game.sim, sel.type, goal, sel.id)[k];
+      if (wanted) emit('cmd:wing', wanted[1], wanted[2]);
     } else if (game.sim.wing.post && game.sim.wing.post.goal === goal) emit('cmd:wing', 'stay');
     else emit('cmd:wing', 'guard', goal);
     refreshInfo();
@@ -1791,15 +1803,16 @@ function refreshInfo() {
   } else if (sel.type === 'air') {
     const goal = thing.goalAsset ? byId(assetsOf(world), thing.goalAsset) || basesOf(world).find(base => 'base:' + base.id === thing.goalAsset) || postOfGoal(thing.goalAsset) : null;
     const meet = interceptNow(world, thing);
-    put('eyebrow', 'Air contact');
+    put('eyebrow', spots(thing) ? 'Spotter drone' : 'Air contact');
     put('speed', `${Math.round(groundSpeed(thing) * 3.6)} km/h`);
     put('alt', `${Math.round(thing.y / 10) * 10} m`);
     put('hdg', formatBearing(bearingDeg(0, 0, velX(thing), velZ(thing))));
     put('goal', goal ? goal.name : thing.ai && thing.ai.lost ? 'Jammed, off its course' : 'Unknown');
-    put('impact', goal ? formatEta(etaSeconds(distanceM(thing.x, thing.z, goal.x, goal.z), groundSpeed(thing))) : '—');
+    put('impact', goal && !spots(thing) ? formatEta(etaSeconds(distanceM(thing.x, thing.z, goal.x, goal.z), groundSpeed(thing))) : '—');
     put('meet', meet && meet.ok ? formatEta(meet.t) : meet && meet.late ? 'Too far away' : 'Too fast to catch');
     steerWord = meet && !meet.ok ? 'Fly there anyway' : 'Fly to intercept';
     if (meet && meet.late && goal) noteText = `It reaches ${goal.name} before you can.${world.wing ? ' Send Two there, or take one that is nearer.' : ' Take one that is nearer.'}`;
+    if (spots(thing)) noteText = spotterNote(world, thing);
   } else if (sel.type === 'unit') {
     const spec = GROUND[thing.kind] || {};
     put('eyebrow', spec.sam ? 'Air defence' : thing.cls === 'sea' ? 'Boat' : 'Ground unit');
@@ -1840,7 +1853,7 @@ function refreshInfo() {
     put('ground', map ? `${sea ? 'Water' : Math.round(map.heightAt(thing.x, thing.z)) + ' m'}${held ? ' · Russian-held' : ''}` : '—');
   }
   const advice = suggested(world);
-  if (advice && advice.type === sel.type && advice.id === sel.id) noteText = `Control suggests it: ${advice.why} ${noteText}`;
+  if (advice && advice.type === sel.type && advice.id === sel.id) noteText = advice.type === 'air' ? noteText : `Control suggests it: ${advice.why} ${noteText}`;
   if (note) {
     if (note.textContent !== noteText) note.textContent = noteText;
     note.hidden = !noteText;
@@ -1855,8 +1868,8 @@ function refreshInfo() {
     if (clear.textContent !== stop) clear.textContent = stop;
   }
   const send = el('miWing'), goal = guardGoal();
-  if (send && world && world.front) {
-    const orders = world.wing ? ordersFor(world, sel.type, goal) : [];
+  if (send && world && (world.front || sel.type === 'air')) {
+    const orders = world.wing && !(world.mission && world.mission.result) ? ordersFor(world, sel.type, goal, sel.id) : [];
     ORDER_BUTTONS.forEach((id, k) => {
       const node = el(id), words = orders[k] ? orders[k][0] : '';
       if (node.textContent !== words) node.textContent = words;
@@ -1881,6 +1894,7 @@ const LEGEND = [
   [SVG(`<path d="M4 4h9v7H4zM13 7h5v4h-5z" fill="#3a0a08" stroke="${C.red}" stroke-width="1.4"/><path d="M6 13h2.500M14 13h2.500" stroke="${C.red}" stroke-width="2"/>`), 'Convoy we know of'],
   [SVG(`<rect x="5" y="2" width="12" height="12" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/><path d="M7 10.500l8-5" stroke="${C.red}" stroke-width="1.5"/><circle cx="10" cy="10.500" r="1.700" fill="none" stroke="${C.red}" stroke-width="1.1"/>`), 'Howitzers that shell a base'],
   [SVG(`<path d="M5 11l6-7 6 7" fill="none" stroke="${C.red}" stroke-width="1.9"/><path d="M11 9l8-5" stroke="${C.red}" stroke-width="1.2"/>`), 'Air contact, 1 min ahead'],
+  [SVG(`<circle cx="11" cy="8" r="7" fill="none" stroke="${C.amber}" stroke-width="1.4"/><path d="M7.500 10l3.500-4.500 3.500 4.500" fill="none" stroke="${C.amber}" stroke-width="1.7"/>`), 'Spotter drone: shoot it first'],
   [SVG(`<path d="M11 3l5 5-5 5-5-5z" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/>`), 'Ground unit, boat'],
   [SVG(`<circle cx="11" cy="8" r="6.2" fill="rgba(255,70,54,.12)" stroke="${C.red}" stroke-width="1.3"/>`), 'Air defence: radar'],
   [SVG(`<circle cx="11" cy="8" r="6.2" fill="rgba(255,70,54,.12)" stroke="${C.red}" stroke-width="1.3" stroke-dasharray="3 2.4"/>`), 'Air defence: heat-seeking'],

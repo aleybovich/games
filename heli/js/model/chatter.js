@@ -11,6 +11,9 @@ const LINES = {
   joining: ['Two: beside you.', 'Two: with you.', 'Two: I am on your wing.'],
   guard: ['Two: all quiet over {name}.', 'Two: still over {name}. I will see them coming.', 'Two: staying with {name}.'],
   going: ['Two: understood, on my way to {name}. {min}.', 'Two: heading for {name}. {min}.'],
+  after: ['Two: understood, going for the {kind}. {km} km.', 'Two: that {kind} is mine. {km} km to go.'],
+  calledoff: ['Two: understood, I leave it.', 'Two: breaking off.'],
+  lostit: ['Two: the {kind} got away behind the front. I am not following it there.'],
   hunt: ['Two: understood, going hunting.', 'Two: I will find my own. Good luck.'],
   stay: ['Two: understood, staying close to you.', 'Two: I am on your wing and I stay there.'],
   along: ['Two: understood, I come with you. Find them, I start with the guards.', 'Two: on your wing. I take what shoots at you, wherever you attack.'],
@@ -93,6 +96,10 @@ function wingNews(state) {
   wing.news = null;
   const ent = state.ents.find(one => one.id === news.id);
   const post = wing.post;
+  if (news.what === 'after' || news.what === 'lostit') {
+    want(state, news.what, 8, { kind: short(news.kind), km: ent ? kmTo(wing, ent) : 1 });
+    return;
+  }
   if (news.order || (post && ['joining', 'back'].includes(news.what) && Math.hypot(post.x - wing.x, post.z - wing.z) > TALK.AT_POST_M)) {
     const minutes = post ? Math.round(Math.hypot(post.x - wing.x, post.z - wing.z) / HELI.MAX_SPEED_MS / 60) : 0;
     const min = minutes < 1 ? 'I am nearly there' : minutes === 1 ? 'One minute' : minutes + ' minutes';
