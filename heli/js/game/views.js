@@ -115,7 +115,7 @@ function drawHero(heli, dt, moving) {
     damageSmoke(heli.x - vx * 0.02, heli.y + 0.8, heli.z - vz * 0.02, vx, heli.vs, vz, 1 - heli.hp / SMOKE_BELOW_HP, dt);
   }
   if (heli.alive && heli.agl < WASH_BELOW_AGL_M && heli.rotor > 0.6 && Math.abs(heli.speed) < 25) {
-    rotorWash(heli.x, heli.y - heli.agl - 2, heli.z, heli.agl, game.map.isWater(heli.x, heli.z), 1 - heli.agl / WASH_BELOW_AGL_M, dt);
+    if (game.map.isWater(heli.x, heli.z)) rotorWash(heli.x, heli.y - heli.agl - 2, heli.z, heli.agl, 1 - heli.agl / WASH_BELOW_AGL_M, dt);
   }
 }
 

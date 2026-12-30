@@ -1,5 +1,5 @@
 // Everything that flashes, burns and smokes: tracers, missile motors and their trails, explosions in the air, on
-// the ground and on water, flares, burning wrecks, the damaged helicopter's smoke and the rotor's dust.
+// the ground and on water, flares, burning wrecks, the damaged helicopter's smoke and the rotor's spray over water.
 // Three kinds of thing are drawn here: tracers (a pool of stretched quads flying from muzzle to target), glows
 // (lamps that are placed again every frame: flare cores, motors, flashes) and, through particles.js, fire and smoke.
 // Everything is pooled with a hard cap and the oldest is reused; nothing is allocated while the game runs.
@@ -806,26 +806,21 @@ export function damageSmoke(x, y, z, vx, vy, vz, amount, dt) {
 }
 
 /**
- * The ring of dust (or spray, over water) a low helicopter blows out from under itself. x y z is the helicopter,
- * `agl` its height over the surface, `strength` 0..1 how hard the rotor is working.
+ * The ring of spray a low helicopter blows out from under itself over water; over land it raises nothing, dust there
+ * only hid the pad. x y z is the helicopter, `agl` its height over the water, `strength` 0..1 how hard the rotor works.
  */
-export function rotorWash(x, y, z, agl, overWater, strength, dt) {
+export function rotorWash(x, y, z, agl, strength, dt) {
   if (agl >= WASH_MAX_AGL_M || strength <= 0.05) return;
   const power = strength * (1 - agl / WASH_MAX_AGL_M);
   const surface = y - agl;
-  const n = howMany((overWater ? 70 : 60) * power, dt);
+  const n = howMany(70 * power, dt);
   for (let i = 0; i < n; i++) {
     const turn = random() * Math.PI * 2;
     const ring = between(6, 13) + agl * 0.4;
     const speed = between(7, 15) * (0.5 + 0.5 * power);
     const cx = Math.cos(turn), cz = Math.sin(turn);
-    if (overWater) {
-      emitSmoke(x + cx * ring, surface + 0.5, z + cz * ring, cx * speed * 1.2, between(1.5, 4), cz * speed * 1.2,
-        between(1.4, 2.6), between(0.9, 1.7), between(0.86, 0.96), 0.6 * power + 0.1, 1.8, between(3, 5), -1.6);
-    } else {
-      emitSmoke(x + cx * ring, surface + 0.9, z + cz * ring, cx * speed, between(0.5, 2.5), cz * speed,
-        between(2.4, 4), between(2, 3.8), between(0.4, 0.54), 0.55 * power + 0.1, 1.5, between(3.5, 6), 1.3, 0, 1);
-    }
+    emitSmoke(x + cx * ring, surface + 0.5, z + cz * ring, cx * speed * 1.2, between(1.5, 4), cz * speed * 1.2,
+      between(1.4, 2.6), between(0.9, 1.7), between(0.86, 0.96), 0.6 * power + 0.1, 1.8, between(3, 5), -1.6);
   }
 }
 

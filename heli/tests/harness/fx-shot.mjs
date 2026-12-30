@@ -194,7 +194,7 @@ const SCENES = {
     const surface = map.heightAt(at.x, at.z);
     const agl = number('agl', 7);
     look(at.x - 50, surface + 9, at.z + 30, at.x, surface + 5, at.z);
-    return (t, dt) => fx.rotorWash(at.x, surface + agl, at.z, agl, args.includes('--water'), 1, dt);
+    return (t, dt) => fx.rotorWash(at.x, surface + agl, at.z, agl, 1, dt);
   },
   // a drone hit at 300 m falls burning, strikes the ground and burns there
   wreck() {
