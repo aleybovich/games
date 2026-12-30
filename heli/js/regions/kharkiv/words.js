@@ -13,7 +13,7 @@ export const words = {
   quick: 'on a rearm point, at Tsyrkuny or Pechenihy or in a field',
   batteries: 'two missile batteries',
   jammers: 'Stations with a mast, at Kharkiv and Zmiiv, take',
-  struck: 'one of the three bases nearest to it',
+  struck: 'one of our six forward bases',
   sceneBases: ['FARP Tsyrkuny', 'Chuhuiv'],
   frontLine: 'Front line of 30 December 2026 from DeepStateMap.',
 };

@@ -221,7 +221,7 @@ test('after an update a region the player has used is saved again, by either wor
     }, [data + 'hills/lines.json']);
     assert.equal(kept.get(data + 'hills/height.png'), 'new', 'fetched anew, not copied');
     assert.equal(asked.find(request => request.url === data + 'hills/height.png').cache, 'reload');
-    assert.ok(!kept.has(data + 'hills/lines.json'), 'a file that cannot be had does not stop the update');
+    assert.equal(kept.get(data + 'hills/lines.json'), 'old', 'a file that cannot be had does not stop the update, and is kept as it was');
     assert.ok(kept.has(data + 'height.png'), 'what is in the list is saved as always');
     for (const url of [data + 'gone.png', data + 'lakes/height.png', `${scope}${folder}js/old.js`]) assert.ok(!kept.has(url), url);
   }

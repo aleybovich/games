@@ -95,7 +95,7 @@ function renderFronts(states) {
   if (!states) return;
   const saving = FRONTS.find(front => states[front.id] === 'saving'), away = FRONTS.filter(front => states[front.id] === 'away');
   $('#tKept').textContent = saving ? `Saving ${saving.label} for offline play (${saving.megabytes} MB)…`
-    : away.length ? away.map(front => `${front.label}: ${front.megabytes} MB, downloaded when you open it`).join(' · ') : 'Every front is on this device';
+    : away.length ? away.filter(front => front.id !== here).map(front => `${front.label}: ${front.megabytes} MB, downloaded when you open it`).join(' · ') : 'Every front is on this device';
 }
 
 /* ---------- mission list ---------- */
@@ -576,8 +576,14 @@ export function setLoading(share, text) {
 }
 export function hideLoading() { $('#loading').hidden = true; }
 /** The game cannot run here. Without `text` the page's own words stay (no WebGL). */
-export function showFatal(text) {
+export function showFatal(text, away) {
   if (text) $('#fatalText').textContent = text;
+  // a front whose map is not there: the first one always is
+  if (away && current().id !== FRONTS[0].id) {
+    const back = el('button', 'btn primary', `Open ${FRONTS[0].label}`);
+    back.addEventListener('click', () => openFront(FRONTS[0].id));
+    $('#fatal').append(back);
+  }
   $('#loading').hidden = true;
   $('#fatal').hidden = false;
 }

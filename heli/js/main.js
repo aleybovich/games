@@ -128,7 +128,7 @@ async function boot() {
   setLoading(0.02, 'Unfolding the map');
   try { game.map = await loadMap(); } catch (error) {
     console.error(error);
-    showFatal('The map could not be loaded. Check the connection and reload the page.');
+    showFatal('The map could not be loaded. Check the connection and reload the page.', true);
     return;
   }
   await build([
