@@ -7,6 +7,7 @@ import { makeActor, facesOf, glowActors } from './actor.js';
 import { smoulderAt } from './fx.js';
 import { truckNoise } from './tanker.js';
 import { makeCrew, drawCrew } from './base-crew.js';
+import { makeGuardCrew } from './guard-crew.js';
 import * as BASE_KIT from '../model/actors/base-kit.js';
 import { CRATERS, KIT } from '../model/farps.js';
 import { WORLD } from '../model/config.js';
@@ -85,7 +86,7 @@ export function initBaseLife() {
   sock = kitActor('sock', 'sock', 7.5);
   craters = craterField();
   pools = lightPools();
-  all = [sock, craters, pools, ...makeCrew().map(mesh => ({ mesh }))];
+  all = [sock, craters, pools, ...[...makeCrew(), makeGuardCrew()].map(mesh => ({ mesh }))];
   for (const one of all) gfx.scene.add(one.mesh);
 }
 /** While the game loads: the frames drawn now have everything of it before the eye, so that its shaders are ready when it comes. */

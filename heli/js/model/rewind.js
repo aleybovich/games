@@ -91,13 +91,17 @@ function shotPose(a, b, share, ahead) {
   pose.z += a.vz * ahead;
   return pose;
 }
+/** Our air defence: what it does is times, what it has in the air moves as shots do. */
+function guardPose(a, b, share, ahead) {
+  return { units: a.units, air: a.air.map(one => ({ ...shotPose(one, b && b.air.find(other => other.id === one.id), share, ahead), t: one.t + ahead })) };
+}
 /** The fuel truck's visit is a clock (tanker-act.js): its moment is the snapshot's and the time since. */
 function tankerPose(a, b, ahead) {
   if (!a) return null;
   return { ...a, t: a.t + ahead, doneAt: b && b.hx === a.hx && b.t >= a.t ? b.doneAt : a.doneAt };
 }
 /**
- * What to draw at simulation time t: { t, heli, ents, shots, flares, wing, tanker, crew, ruins, felled, fires, assets, bases }, interpolated between the two snapshots
+ * What to draw at simulation time t: { t, heli, ents, shots, flares, wing, guard, tanker, crew, ruins, felled, fires, assets, bases }, interpolated between the two snapshots
  * round t (angles the short way round). Only what drawing needs; it is not a state to fly on from.
  */
 export function poseAt(history, t) {
@@ -117,6 +121,7 @@ export function poseAt(history, t) {
     for (const key of ['x', 'y', 'z', 'speed']) pose.wing[key] = lerp(wing[key], (then || wing)[key], share);
     for (const key of ['yaw', 'pitch', 'roll', 'turretYaw', 'turretPitch']) pose.wing[key] = turn(wing[key], (then || wing)[key], share);
   }
+  if (from.state.front && from.state.front.guard) pose.guard = guardPose(from.state.front.guard, to.state.front && to.state.front.guard, share, ahead);
   pose.tanker = tankerPose(from.state.tanker, to.state.tanker, ahead);
   pose.crew = from.state.crew ? { ...from.state.crew, t: from.state.crew.t + ahead } : null;       // (a clock too: crew-act.js)
   pose.ruins = from.state.ruins;

@@ -1,9 +1,11 @@
-// The enemy's vehicles as things with joints: which turret turns, how far a launcher tips, where a missile, a shell or a
+// The vehicles that shoot, theirs and ours, as things with joints: which turret turns, how far a launcher tips, where a missile, a shell or a
 // drone leaves, all read from the designer's modules (model/actors). The picture turns the joints with the same angles
 // (engine/models-units.js), so what is fired leaves from where it is drawn. Pure.
 import * as TOR from './actors/tor.js';
 import * as PANTSIR from './actors/pantsir.js';
 import * as STRELA from './actors/strela.js';
+import * as GUN_TRUCK from './actors/gun-truck.js';
+import * as GEPARD from './actors/gepard.js';
 import * as LAUNCHER from './actors/drone-launcher.js';
 import { clamp, angleDelta } from './rng.js';
 
@@ -15,6 +17,9 @@ export const AIMS = {
   tor: { module: TOR, turret: 'turret', tilt: 'trackRadar', least: -0.41, most: 0.2, missiles: ['missile'], guns: null },
   pantsir: { module: PANTSIR, turret: 'turret', tilt: 'arms', least: -0.42, most: 0.1, missiles: ['missileL', 'missileR'], guns: ['gunL', 'gunR'] },
   strela: { module: STRELA, turret: 'turret', tilt: 'launcher', least: -0.65, most: 0.1, missiles: ['missile'], guns: null },
+  // (ours: guard.js)
+  guntruck: { module: GUN_TRUCK, turret: 'turret', tilt: 'gun', least: -1.35, most: 0.17, missiles: null, guns: ['gunL', 'gunR'] },
+  gepard: { module: GEPARD, turret: 'turret', tilt: 'guns', least: -1.45, most: 0.12, missiles: null, guns: ['gunL', 'gunR'] },
 };
 export const RACK_UP_RAD = 0.262;       // how far a rack with drones on it is raised
 export const RAILS = ['rail1', 'rail2', 'rail3', 'rail4', 'rail5'];      // bottom to top

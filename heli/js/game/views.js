@@ -13,6 +13,7 @@ import { totalKills } from '../model/career.js';
 import { GROUND } from '../model/config.js';
 import { AIMS, aimAt, onRack } from '../model/unit-rig.js';
 import { fieldOf } from '../model/field.js';
+import { drawGuards } from './guard-view.js';
 import { game } from './state.js';
 
 const DRAW_RANGE_M = 16000;           // beyond this an aircraft is far less than a pixel
@@ -254,6 +255,7 @@ export function updateViews(pose, dt, time) {
   if (moving) { smokeRuins(pose, dt, eye); smokeFires(pose, dt, eye); }
   for (const ent of pose.ents) drawEntity(ent, dt, eye, moving);
   drawField(pose, eye);
+  drawGuards(pose, game.map, eye, scene.pixels, dt, viewOf);
   if (pose.wing) drawWing(pose.wing, dt, eye);
   drawTanker(pose.heli, pose.tanker, game.map, eye, dt, time);
   drawBaseLife(pose, game.map, eye, dt, time);

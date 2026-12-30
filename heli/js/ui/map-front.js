@@ -1,8 +1,10 @@
 // What the launch sites of the endless world hang on, on the tactical map: the radars with lines to what they warn, the ammunition
 // dumps with the roads to their sites, the convoys Control knows of; and what the panel says about each when it is
 // tapped. map-ui.js calls it and lends it its tools (`kit`); the rules and the words are the model's.
-import { GROUND, HELI, WORLD } from '../model/config.js';
+import { GROUND, GUARD, HELI, WORLD } from '../model/config.js';
 import { BASES, BATTERIES, DUMPS, LAUNCH_SITES, RADARS } from '../model/places.js';
+import { canFire, leftWords } from '../model/guard.js';
+import { GUARDS } from '../model/guard-posts.js';
 import { gunsUp, isPlotted } from '../model/front-strikes.js';
 import { areaOf, convoyAt, dumpOf, isOnRoad, meetConvoy, wayTo } from '../model/front-supply.js';
 import { batteryFacts, cargoWords, convoyFacts, dumpFacts, playTime, radarFacts } from '../model/front-words.js';
@@ -74,6 +76,32 @@ export function paintSupply(ctx, v, state, kit) {
   }
   ctx.setLineDash(NO_DASH);
   ctx.globalAlpha = 1;
+}
+const GUARD_NAMES_ZOOM = 90, GUARD_REACH_ZOOM = 130, GUARD_MARK = { truck: 3, gepard: 4, team: 3, battery: 4.5 };
+/** Our own air defence: small blue diamonds, a battery's a square; closer up how far each reaches, and its name with what it has left. Grey while it has nothing to fire. */
+export function paintGuards(ctx, v, state, kit) {
+  const { C, onScreen, addLabel } = kit;
+  GUARDS.forEach((post, n) => {
+    const unit = state.front.guard.units[n], ready = canFire(unit, post), reach = GUARD[post.kind].REACH_M / v.mPerPx, r = GUARD_MARK[post.kind];
+    worldToScreen(v, post.x, post.z, P);
+    if (!onScreen(v, P, post.kind === 'battery' ? 10 : reach)) return;
+    ctx.strokeStyle = ready ? C.blue : C.muted;
+    ctx.lineWidth = 1.2;
+    if (post.kind !== 'battery' && v.mPerPx < GUARD_REACH_ZOOM) {
+      ctx.globalAlpha = 0.35;
+      ctx.beginPath();
+      ctx.arc(P.x, P.y, reach, 0, TAU);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.beginPath();
+    if (post.kind === 'battery') ctx.rect(P.x - r, P.y - r, r * 2, r * 2);
+    else { ctx.moveTo(P.x, P.y - r); ctx.lineTo(P.x + r, P.y); ctx.lineTo(P.x, P.y + r); ctx.lineTo(P.x - r, P.y); ctx.closePath(); }
+    ctx.fillStyle = ready ? C.blue : C.blueFill;
+    ctx.fill();
+    ctx.stroke();
+    if (v.mPerPx < GUARD_NAMES_ZOOM) addLabel(`${post.name} · ${leftWords(unit, post)}`, post.x, post.z, 5, 10, r + 3, ready ? '#a9d6ff' : C.muted, 500);
+  });
 }
 function cross(ctx, r) {
   ctx.moveTo(P.x - r, P.y - r);

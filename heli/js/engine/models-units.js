@@ -1,5 +1,5 @@
-// The enemy's vehicles, stacks and field buildings in the designer's models (model/actors), as models.js hands models
-// out. Each is one draw call however much of it turns: a rig of joints (actor.js) that wears one of its kind's
+// The enemy's vehicles, stacks and field buildings, and our own air defence, in the designer's models (model/actors), as
+// models.js hands models out. Each is one draw call however much of it turns: a rig of joints (actor.js) that wears one of its kind's
 // geometries, which all of the kind share and which are made once, while the game loads: near and far, whole and burnt
 // out, and each of its looks. A launcher has a second call for the drones on its rack.
 import { THREE } from './three.js';
@@ -14,6 +14,13 @@ import * as LORRY from '../model/actors/supply-lorry.js';
 import * as DUMP from '../model/actors/ammo-dump.js';
 import * as SHED from '../model/actors/drone-shed.js';
 import * as COMMAND from '../model/actors/command-post.js';
+import * as GUN_TRUCK from '../model/actors/gun-truck.js';
+import * as GEPARD from '../model/actors/gepard.js';
+import * as SAM_LAUNCHER from '../model/actors/sam-launcher.js';
+import * as SAM_RADAR from '../model/actors/sam-radar.js';
+import * as INTERCEPTOR from '../model/actors/interceptor.js';
+import * as STAND from '../model/actors/interceptor-stand.js';
+import { GUARD } from '../model/config.js';
 
 // The module of the dumps paints its second look, the rocket boxes, in the colours it has for what is burnt out: these are the
 // whole ones in their place (the crater that is left of a stack has none of them).
@@ -23,7 +30,8 @@ const UNBURNT = { 0x393635: 0x49563b, 0x524b43: 0x64704c, 0x242425: 0x333f2e, 0x
  * looks: the variants of its module a kind comes in (an entity's `look` picks one); burnt: the one that is left of it;
  * spin: [joint, rad/s] of an aerial that goes round; reachM: nothing of it is farther than this from a metre over its origin;
  * px: pixels a metre of it is on the screen down to which it is drawn whole, under that its body alone (else NEAR_PX): what has
- * large parts that the body alone lacks keeps them longer; repaint: colours to change.
+ * large parts that the body alone lacks keeps them longer; repaint: colours to change; also: more joints that go round as `spin` does;
+ * rest: angles about x that joints have while nothing moves them.
  */
 const KINDS = {
   tor: { module: TOR, looks: [0], burnt: 1, spin: ['searchRadar', 3], reachM: 6.5 },
@@ -36,6 +44,13 @@ const KINDS = {
   bunker: { module: DUMP, looks: [2], burnt: 2, spin: null, reachM: 9 },
   shed: { module: SHED, looks: [0], burnt: 1, spin: null, reachM: 13, px: 0.9 },
   command: { module: COMMAND, looks: [0], burnt: 1, spin: null, reachM: 9 },
+  // ours: nothing destroys them yet
+  guntruck: { module: GUN_TRUCK, looks: [0], spin: null, reachM: 5, px: 1.6 },
+  gepard: { module: GEPARD, looks: [0], spin: ['searchRadar', 5], reachM: 6, px: 1.6 },
+  samlauncher: { module: SAM_LAUNCHER, looks: [0], spin: null, reachM: 10, rest: { canisters: GUARD.TUBES_RAD } },
+  samradar: { module: SAM_RADAR, looks: [0], spin: ['aerial', 1.6], reachM: 10 },
+  interceptor: { module: INTERCEPTOR, looks: [0], spin: ['prop1', 60], also: ['prop2', 'prop3', 'prop4'], axis: 'z', reachM: 2, px: 30 },
+  stand: { module: STAND, looks: [0], spin: null, reachM: 4 },
 };
 export const UNIT_KINDS = Object.keys(KINDS);
 
@@ -54,7 +69,7 @@ export function buildUnits(geran) {
   for (const kind of UNIT_KINDS) {
     if (cut[kind]) continue;
     const { module, looks, burnt, repaint } = KINDS[kind], make = (variant, detail) => actorGeometry(module, { variant, detail }, [], repaint);
-    cut[kind] = { near: looks.map(look => make(look, true)), far: looks.map(look => make(look, false)), burntNear: make(burnt, true), burntFar: make(burnt, false) };
+    cut[kind] = { near: looks.map(look => make(look, true)), far: looks.map(look => make(look, false)), burntNear: burnt ? make(burnt, true) : null, burntFar: burnt ? make(burnt, false) : null };
   }
   if (!racks) buildRacks(geran);
 }
@@ -100,7 +115,7 @@ export function makeUnit(kind, wreck = false) {
   group.add(rig.mesh);
   const unit = {
     spec, rig, wreck, near: true, wheels: Object.keys(rig.joints).filter(name => name.startsWith('wheel')).map(name => rig.joints[name]),
-    aim: AIMS[kind] || null, spin: spec.spin ? rig.joints[spec.spin[0]] : null, rack: null, drones: null, moved: true,
+    aim: AIMS[kind] || null, spin: spec.spin ? [spec.spin[0], ...(spec.also || [])].map(name => rig.joints[name]) : null, rack: null, drones: null, moved: true,
   };
   if (kind === 'launcher' && !wreck) {
     // the rack's drones hang on a pivot of the scene's, turned with the rig's joint
@@ -112,11 +127,13 @@ export function makeUnit(kind, wreck = false) {
     rig.mesh.add(unit.rack);
     tilt(unit, -RACK_UP_RAD);
   }
+  rest(unit);
   rig.settle();
   group.userData.kind = kind;
   group.userData.unit = unit;
   return group;
 }
+function rest({ spec, rig }) { for (const name in spec.rest) rig.joints[name].rotation.x = spec.rest[name]; }
 function tilt(unit, angle) {
   unit.rig.joints.rack.rotation.x = unit.rack.rotation.x = angle;
   unit.moved = true;
@@ -132,6 +149,7 @@ export function restUnit(group) {
   const { unit } = group.userData;
   for (const name in unit.rig.joints) unit.rig.joints[name].rotation.set(0, 0, 0);
   if (unit.rack) tilt(unit, -RACK_UP_RAD);
+  rest(unit);
   unit.moved = true;
 }
 /** What is left of a vehicle stands as it stood when it was hit: its turret, its wheels. */
@@ -157,7 +175,7 @@ export function poseUnit(group, dt, pose) {
       unit.moved = true;
     }
     if (dt > 0) {
-      if (unit.spin) { unit.spin.rotation.y = (unit.spin.rotation.y + dt * spec.spin[1]) % TURN; unit.moved = true; }
+      if (unit.spin) { for (const joint of unit.spin) joint.rotation[spec.axis || 'y'] = (joint.rotation[spec.axis || 'y'] + dt * spec.spin[1]) % TURN; unit.moved = true; }
       if (aim) swing(unit, dt, pose);
       if (unit.rack) lift(unit, dt, pose.load);
     }

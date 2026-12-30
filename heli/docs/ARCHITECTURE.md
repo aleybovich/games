@@ -66,6 +66,8 @@ heli/
     actors/                the designer's truck, people (and moves), nozzle, enemy vehicles, dumps and sheds, as they came: parts on joints
     unit-rig.js            the enemy's vehicles as joints: where turrets point, where missiles, shells and drones leave
     field.js               the sheds, command posts and bunkers at launch sites and dumps: where they stand, their solids
+    guard-posts.js         our own air defence: where it stands, its solids
+    guard.js               what it does: whom it shoots at, how often it hits, its ammunition, what it leaves to the player
     target-near.js         a target the player knows of has come within three miles: fast time ends
     chatter.js             the small talk on the radio: written lines, picked by what happens (state.talk)
     ground-ai.js           air defence, vehicles, boats
@@ -125,11 +127,12 @@ heli/
     scenery-sites.js       bases and landmarks
     models.js              every aircraft, vehicle and missile, built in code: the entry (makeModel, animateModel)
     models-kit.js          the shape toolkit; models-paint.js the painted skins; -mi24 -air -ground -shots the shapes
-    models-units.js        the enemy's vehicles, stacks and field buildings in the designer's models: near, far, burnt, turning
+    models-units.js        the enemy's vehicles, stacks and field buildings, and our air defence, in the designer's models: near, far, burnt, turning
     actor.js               anything with joints from a module of parts, as one skinned mesh; a hose
     tanker.js              the fuel truck's visit drawn: truck, driver, nozzle, hose, lamps, dust
     base-life.js           what moves on a forward base: the windsock, craters and smoke, light under the lamps
     base-crew.js           its three people, the trolley and the rocket in hand: one draw call
+    guard-crew.js          the two people of the nearest post of our air defence: one draw call
     particles.js           pooled point sprites: fire, smoke, sparks, spray
     fx.js                  tracers, missile trails, explosions, flares, wrecks burning
   js/game/                 the running game: owns `game`, calls models and engine
@@ -137,6 +140,7 @@ heli/
     loop.js                fixed-rate simulation steps and the frame
     quality.js             the level of the picture and the scenery: the start, the governor at work, what is remembered, every lever set in one place
     views.js               keeps a 3D object in step with every entity of the simulation
+    guard-view.js          our air defence, drawn: vehicles, drones on their pads and in the air, missiles
     camera.js              chase and front-seat cameras, the replay and title cameras, shake
     title.js               what flies behind the title
     tips.js                the tips of the first flights, on the message line; which one about rockets, and when
@@ -434,8 +438,18 @@ come without a show. In the designer's `crew-moves.js` `travel` is metres a seco
 - *Raids* leave the launchers one drone after another (`front.raids` holds those still taking off; `group.more` keeps the
   radar from calling them finished). How often, how big and how many at once follow from the number of sites that work.
   A share comes from beyond the map, more of it the fewer sites work.
-- *Our side:* the rules of the campaign, by the hour. The guns round each place stop a share of what gets there
-  (`killEntity(..., 'guns')` counts for nobody).
+- *Our side:* the rules of the campaign, by the hour. What drones come for on a base, the guns there stop a share of
+  (`tickGuns`; `killEntity(..., 'guns')` counts for nobody).
+- *Our air defence* (`guard-posts.js`: where; `guard.js`: what it does; `GUARD` in config.js: how well). Gun trucks and
+  teams with interceptor drones under the ways the drones come in, a Gepard at each place they come for, two missile
+  batteries for what is fast. No entities: rows in `front.guard`, plain data, with what they have in the air. A gun's burst
+  is one throw of the dice when it is over, worse with range and speed; its tracers are events, sent only with the
+  helicopter within `SEEN_M`. They leave nothing on purpose: what gets past them
+  does so because they missed, were busy, were loading or had run dry. A post has a magazine (`left`), a store beside it and
+  a lorry some hours off (`tend`), all about as the real ones have; a battery fires at slow drones only from `INNER_M` on,
+  the guns and interceptors get those first. A team's one pilot flies one drone at a time. Nothing destroys them yet. Their
+  walls are filed with those of `field.js`, and `world.near` leaves them out for a state without a front. `game/guard-view.js` draws them, `engine/guard-crew.js` the
+  people of the nearest post. Moving a post: the test says whether the ground is good.
 - *A lost helicopter* sets `front.down` and says `down`; the simulation then stands still until a rewind, or
   `newHelicopter`. With none in reserve `passHours` runs the ledger on to the next delivery.
 - *Nothing grows:* waves that are over, old ruins and felled trees, and Two's and the radio's lists are cleared

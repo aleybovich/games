@@ -9,7 +9,7 @@ import { AIR, GROUND, HELI } from '../model/config.js';
 import { TOWNS, ASSETS, BASES, LAUNCH_SITES, isPoint } from '../model/places.js';
 import { feederOf, playTime, shutNote, siteFacts, whenLine } from '../model/front-words.js';
 import { TWO_ROWS, describeTwo, ordersFor, paintAdvice, showAdvice, suggested } from './map-orders.js';
-import { POST_ROWS, convoyPoint, describePost, paintPosts, paintSupply, postItems, postOf } from './map-front.js';
+import { POST_ROWS, convoyPoint, describePost, paintGuards, paintPosts, paintSupply, postItems, postOf } from './map-front.js';
 import { missionById } from '../model/missions.js';
 import { CELL_X_M, CELL_Z_M, HALF_W_M, HALF_H_M, WORLD_W_M, WORLD_H_M, lonToX, latToZ } from '../model/geo.js';
 import {
@@ -1234,7 +1234,7 @@ export function paintMap(ctx, v, base, host, lines, time) {
   paintLines(ctx, v, vectors);
   paintGraticuleLabels(ctx, v);
   paintShade(ctx, v, world);
-  if (world && world.front) paintSupply(ctx, v, world, KIT);
+  if (world && world.front) { paintSupply(ctx, v, world, KIT); paintGuards(ctx, v, world, KIT); }
   paintTowns(ctx, v, world);
   if (world) {
     trackContacts(world);

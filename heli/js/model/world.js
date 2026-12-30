@@ -12,6 +12,7 @@ import { hullSolids } from './town-hull.js';
 import { createPlants, makeBatch, TREE_REACH, TREE_TOP, TREE_CROWN_FOOT, TREE_STEM, TREE_SUNK_M } from './plants.js';
 import { layoutBase, layoutAsset, layoutRuins, layoutCrossings } from './sites.js';
 import { fieldOf } from './field.js';
+import { guardsOf } from './guard-posts.js';
 import { roundSolid, lineEnters, before, CROWN, TRUNK } from './solids.js';
 import { ASSETS, BASES, LANDMARKS } from './places.js';
 
@@ -44,7 +45,7 @@ function sitesOf(map, bases, assets) {
     wrecks: assets.map(() => null),
     ruins: layoutRuins(map),
     crossings: layoutCrossings(map, assets),
-    field: fieldOf(map),
+    field: [...fieldOf(map), ...guardsOf(map)],
     wreckOf(i) { return this.wrecks[i] || (this.wrecks[i] = layoutAsset(map, assets[i], true)); },
   };
   if (standard) laidOut.set(map, sites);
@@ -231,6 +232,13 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
     }
   }
 
+  /** Our air defence (guard-posts.js) stands in the endless world only: a mission has none, and no walls of it. */
+  function unguarded(state, out) {
+    if (!state || state.front) return;
+    let n = 0;
+    for (const solid of out) if (!solid.guard) out[n++] = solid;
+    out.length = n;
+  }
   /** Brings the world to the state it is asked about: what has burnt, fallen or been destroyed there. */
   function meet(state) {
     const ruins = state ? state.ruins : null, down = state ? state.felled : null;
@@ -294,6 +302,7 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
     out.length = 0;
     stamp++;
     collect(fixed, x - r, z - r, x + r, z + r, x, z, r, out);
+    unguarded(state, out);
     if (town) {
       needBuildings(x - r, z - r, x + r, z + r);
       collect(built, x - r, z - r, x + r, z + r, x, z, r, out);
@@ -407,6 +416,7 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
     found.length = 0;
     stamp++;
     collect(fixed, x - r, z - r, x + r, z + r, x, z, r, found);
+    unguarded(state, found);
     if (town && (aglM < TOWN_TOP_M || mastNear(x, z, r))) {
       needBuildings(x - r, z - r, x + r, z + r);
       collect(built, x - r, z - r, x + r, z + r, x, z, r, found);
@@ -454,7 +464,7 @@ export function createWorld(map, { bases = BASES, assets = ASSETS, landmarks = L
         if (!list) continue;
         for (let k = 0; k < list.length; k++) {
           const s = list[k];
-          if (s.when === stamp) continue;
+          if (s.when === stamp || (s.guard && state && !state.front)) continue;
           s.when = stamp;
           const at = lineEnters(s, ax, ay, az, bx, by, bz);
           if (at >= 0 && (at < hit.t || (at === hit.t && hit.solid && before(s, hit.solid)))) { hit.t = at; hit.solid = s; }

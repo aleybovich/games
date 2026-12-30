@@ -460,6 +460,26 @@ export const SOLID = {
  * The endless world (model/front.js). "Hours" are the world's own: its clock runs CLOCK times as fast as play, so a
  * day goes by in three hours of play and one hour in seven and a half minutes.
  */
+/**
+ * Our own air defence in the endless world (model/guard.js). Every post works from what it has: MAG in the weapon (rounds,
+ * missiles, drones on the pads), STORE more beside it, LOAD_N of them put in every LOAD_S seconds while it has nothing to shoot
+ * at or nothing left to shoot, and a lorry with a new STORE after SUPPLY_H hours once half of it is gone. Ranges, magazines and
+ * rates are about those of the real ones: two heavy machine guns on a pick-up; a Gepard (2 x 35 mm, 640 rounds); a launcher
+ * with eight missiles that reach 40 km; drones that ram, flown one at a time by one pilot. HIT: how often a burst, a missile
+ * or one pass of a drone tells (a burst: right in front of the gun), an estimate.
+ */
+export const GUARD = {
+  LOOK_S: 0.5, AIM_S: 1.6, EYE_M: 4.5, AXLE_M: 2.4, FAST_MS: 100,
+  SEEN_M: 9000, ROUND_MS: 900, OFF_M: 26,      // tracers are sent out for somebody this near; how far off a burst goes, for each kilometre
+  OPEN: 1.5,                        // what flies high and straight (their radar is gone) is hit so much oftener
+  WORD_S: 75, WORD_M: 30000,
+  truck: { REACH_M: 1800, MAG: 200, STORE: 800, SHOT: 24, BURST_S: 1.3, REST_S: 1.6, EVERY_S: 0.14, HIT: 0.07, LOAD_N: 200, LOAD_S: 30, SUPPLY_H: 3 },
+  gepard: { REACH_M: 3500, MAG: 640, STORE: 640, SHOT: 20, BURST_S: 1.1, REST_S: 1.4, EVERY_S: 0.1, HIT: 0.3, LOAD_N: 20, LOAD_S: 22, SUPPLY_H: 4 },
+  // (a slow drone gets a missile only from INNER_M on: farther out it is for the guns and the interceptors)
+  battery: { REACH_M: 40000, INNER_M: 15000, LEAST_M: 1000, MAG: 8, STORE: 8, SHOT: 1, REST_S: 4, HIT: 0.85, LOAD_N: 1, LOAD_S: 100, SUPPLY_H: 12, OFF_MS: 30, UP_S: 0.9, ACCEL_MS2: 300, TOP_MS: 850, TURN: 5, FUZE_M: 14, LIFE_S: 70, TRIES: 1 },
+  team: { REACH_M: 12000, MAG: 3, STORE: 9, SHOT: 1, REST_S: 5, HIT: 0.4, LOAD_N: 1, LOAD_S: 60, SUPPLY_H: 4, OFF_MS: 2, UP_S: 1.6, ACCEL_MS2: 11, TOP_MS: 78, TURN: 2.2, FUZE_M: 3, LIFE_S: 400, TRIES: 2, ARM_S: 4 },
+  TUBES_RAD: -Math.PI / 2, CLEAR_M: 25, SINK_MS: 7, DOWN_S: 300, ROUND_AGAIN_S: 5,
+};
 export const WORLD = {
   CLOCK: 8, FIRST_HOUR: 8, FIRST_BASE: 'farp-chornobaivka',
   TICK_S: 1,                     // the ledger is looked through this often
@@ -473,7 +493,7 @@ export const WORLD = {
   RADAR_H: 24,                   // hours until one is replaced
   BLIND_SHARE: 0.38,             // with its radar gone a Tor or a Pantsir reaches this share as far ...
   BLIND_TRACK: 1.7, READY_TRACK: 0.8,    // ... and needs so much longer before it fires; with it, a little less than by itself
-  OPEN_ALT_M: [600, 950], OPEN_GUNS: 0.85,   // drones of an area without its radar fly this high, straight, and the guns stop this share
+  OPEN_ALT_M: [600, 950], OPEN_GUNS: 0.85,   // drones of an area without its radar fly this high, straight, and the guns of a base stop this share
   // the dumps and the lorries
   DUMP_H: 24,
   CONVOY_MS: 18, CONVOY_GAP_M: 55, LANE_M: 2.4, SWERVE_M: 6,
@@ -505,7 +525,7 @@ export const WORLD = {
   BORDER_S: 28, BORDER_AGAIN_S: 120, BORDER_LONG: 4, WAIT_BEHIND_M: 2500, LEAVE_M: 2500,
   // our side
   PLACE_HP: 3,
-  GUNS_M: 3200, GUNS_SHARE: 0.45,        // the guns round a place stop this share of what comes for it
+  GUNS_M: 3200, GUNS_SHARE: 0.45,        // the guns round a base of ours stop this share of what comes for it (round a place: guard.js)
   REPAIR_H: 1, REPAIR_NO_BRIDGE_H: 3,    // one hit is mended in this long, with the bridge and without
   STORE_FIRST: 8, STORE_MOST: 16, SUPPLY_H: 2,   // R-60: every so many hours each two ports standing bring one
   SPARES: 3, SPARE_H: 4,
