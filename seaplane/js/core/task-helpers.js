@@ -35,11 +35,13 @@ function addGate(pos,dir,w,h){const g=group(null,'gate'),e=lin(0x2fb8e0);
   if(!GATE_MAT)GATE_MAT=surface({name:'gate',color:lin(0x6fe0ff),emissive:{r:e.r*0.9,g:e.g*0.9,b:e.b*0.9},opacity:0.75,roughness:0.4});
   const t=0.7;addMesh(Shape.merge([[0,h/2,w,t],[0,-h/2,w,t],[w/2,0,t,h],[-w/2,0,t,h]].map(([x,y,ww,hh])=>Shape.box(ww,hh,t).translate(x,y,0))),GATE_MAT,g,{name:'gate'});
   aimNode(placeNode(g,pos),dir);MAP.marks.push({k:'gate',x:pos.x,z:pos.z,o:g});return track(g);}
-const FIRE_GLOW=[[0,'rgba(255,220,150,1)'],[0.3,'rgba(255,120,30,0.8)'],[1,'rgba(255,60,0,0)']];
+const FIRE_GLOW=[[0,'rgba(255,56,3,1)'],[0.3,'rgba(255,38,2,0.68)'],[1,'rgba(255,24,0,0)']];
+function fireGlowMaterial(){return glow({name:'fireGlow',map:softDot(FIRE_GLOW),opacity:0.15});}
+{const m=fireGlowMaterial(),standIn=sprite(m);standIn.onDisposeObservable.addOnce(()=>m.dispose());addWarmUpObject(standIn);}
 function addFire(x,z){const h=terrainHeight(x,z);const g=group(null,'fire');g.position.set(x,h,z);
-  const m=glow({name:'fireGlow',map:softDot(FIRE_GLOW)});
-  const lit=sprite(m,g,{w:60,h:40,name:'fireGlow'});lit.position.y=10;lit.onDisposeObservable.addOnce(()=>m.dispose());
-  const f={x,z,y:h,group:g,glow:lit,strength:1};fires.push(f);MAP.marks.push({k:'fire',x,z,o:g,f});track(g);return f;}
+  const m=fireGlowMaterial();
+  const lit=sprite(m,g,{w:60,h:40,name:'fireGlow',order:4});lit.position.y=10;lit.onDisposeObservable.addOnce(()=>m.dispose());
+  const f={x,z,y:h,group:g,glow:lit,strength:1};createForestFire(f);fires.push(f);MAP.marks.push({k:'fire',x,z,o:g,f});track(g);return f;}
 function findWater(cx,cz,minR,maxR,clear,rnd){
   for(let t=0;t<400;t++){const a=rnd()*Math.PI*2,r=minR+rnd()*(maxR-minR);const x=cx+Math.cos(a)*r,z=cz+Math.sin(a)*r;
     if(terrainHeight(x,z)>-4)continue;let ok=true;for(let k=0;k<12&&ok;k++){const b=k/12*Math.PI*2;if(terrainHeight(x+Math.cos(b)*clear,z+Math.sin(b)*clear)>-1.5)ok=false;}

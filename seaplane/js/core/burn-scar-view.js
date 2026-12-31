@@ -97,17 +97,17 @@ const burnScar={
 
 /* A drop put out all of the fire at `fire` (all) or the points [{ x, z }] of it; time: the flight's time then.
    held: not shown yet (the drop replay shows it when its flames have died: showHeldBurnScar). */
-function addBurnScar(fire,all,points,time,held){
+function addBurnScar(fire,all,points,time,held,impact){
   if(burnScar.entries.length&&(burnScar.x!==fire.x||burnScar.z!==fire.z))clearBurnScar();
   burnScar.x=fire.x;burnScar.z=fire.z;
-  burnScar.entries.push({time,all,points:points.map(p=>({x:p.x,z:p.z})),shown:!held});
+  burnScar.entries.push({time,all,impact,points:points.map(p=>({x:p.x,z:p.z})),shown:!held});
   refreshBurnScar();
 }
 /* The scar a drop leaves (nothing for a miss): the points the drop wetted, or all of the fire when it is out. */
 function burnScarFromDrop(fire,impact,verdict,time,held){
   if(!verdict.hit)return;
   const wet=dropReplayCells(fire,impact,verdict.miss,WATER_DROP_CFG).filter(c=>c.wet);
-  addBurnScar(fire,verdict.out,wet,time,held);
+  addBurnScar(fire,verdict.out,wet,time,held,impact);
 }
 function showHeldBurnScar(){
   let changed=false;

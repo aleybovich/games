@@ -16,16 +16,13 @@ const dropReplaySetting=SIM.ui.addSetting({id:'dropReplay',label:'Drop replay',d
 function dropReplayOn(){return dropReplaySetting.get()!=='off';}
 
 const DROP_REPLAY_LOOK={
-  flamePerS:360,     // tries per drop second at a flame from a point of the fire (it burns as strongly as that point)
-  sparkPerS:45,      // sparks per drop second from a fire at full strength
   emberPerS:40,      // embers glowing on the ground per drop second where the flames have just died
-  smokePerS:30,      // dark smoke per drop second from a fire at full strength ...
-  prewarmS:14,       // ... its column built up over this long when the replay starts
+  prewarmS:20,       // the column built up over this long when the replay starts
   steamPerS:30,      // steam per drop second at its peak, from the wet part where it burned: a thin puff, not a wall
   smoulderPerS:9,    // thin wisps per drop second from the burnt ground once it is out
   fadePerS:1.6,      // after a hit the smoke already in the air greys and thins at this rate (1/s) ...
   thinPerS:2.2,      // ... and this one
-  quenchPerS:9,      // the flames and sparks already up where the water lands die at this rate (1/s): out at once
+  quenchPerS:9,      // the coals and sparks already up where the water lands die at this rate (1/s): out at once
   quenchReachM:4,    // (a partial hit: those within this of a wetted point)
   greySmoke:[0.24,0.24,0.25],
   gapAfterS:0.35,    // a miss: the line across the gap shows this long after the impact
@@ -49,7 +46,7 @@ addWarmUpObject(addMesh(Shape.plane(1,1),replayWetMat));
 /* ---- the replay playing ---- */
 const dr={
   opts:null,handle:null,plan:null,s:0,clockS:0,
-  acc:{flame:0,spark:0,ember:0,smoke:0,steam:0,smoulder:0},
+  emitter:null,acc:{ember:0,steam:0,smoulder:0},
   fs:{wetFlame:0,dryFlame:0,darkSmoke:0,steam:0,embers:0,smoulder:0,wetGround:0},
   cloud:null,pass:null,passProp:null,wet:null,gap:null,black:null,captioned:false,swapped:false,scarShown:false,
   wetCells:[],
@@ -77,7 +74,7 @@ function beginDropReplay(from){
   const o=dr.opts,f=o.fire;
   dr.plan=planDropReplay({
     release:o.release,impact:o.impact,verdict:o.verdict,fire:{x:f.x,y:f.y,z:f.z},strengthBefore:o.strengthBefore,
-    aircraft:{relPos:o.plane.pos,relVel:o.plane.vel,pos:st.pos.toArray(),vel:st.vel.toArray()},from,drift:replayDrift(),
+    aircraft:{relPos:o.plane.pos,relVel:o.plane.vel,pos:st.pos.toArray(),vel:st.vel.toArray()},from,drift:[fireWindX(),fireWindZ()],
   },replayGround,DROP_REPLAY_CFG,WATER_DROP_CFG);
   dr.s=replaySceneTime(dr.plan.timeline,0);dr.clockS=0;
   for(const k in dr.acc)dr.acc[k]=0;
@@ -97,11 +94,13 @@ function beginDropReplay(from){
 // The fire's smoke column as the replay draws it (lighter than the live one, so the fire shows under it), built up as
 // if it had been rising for a while. The flight's own smoke is put back when the replay ends (cinematic.js).
 function prewarmReplaySmoke(){
-  const L=DROP_REPLAY_LOOK,cells=dr.plan.cells,step=0.25;
+  const f=dr.opts.fire,power=dr.plan.before,step=0.2;
   smoke.clear();embers.clear();
-  for(let t=0;t<L.prewarmS;t+=step){
-    for(let n=replayCount('smoke',L.smokePerS*dr.plan.before,step);n>0;n--)emitReplaySmoke(cells[(Math.random()*cells.length)|0],0);
-    smoke.update(step);
+  dr.emitter=newFireEmitter();
+  updateFireSites(f,dr.plan.impact);
+  for(let i=0;i<DROP_REPLAY_LOOK.prewarmS/step;i++){
+    emitForestFire(f,dr.emitter,step,power,power,power,true);
+    smoke.update(step,false);embers.update(step,false);
   }
 }
 
@@ -138,6 +137,7 @@ function endDropReplay(reason){
   removeGroundMark(dr.wet);dr.wet=null;
   dr.gap=null;dr.black=null;dr.cloud=null;
   if(f){delete f.shown;f.glow.scaling.set(DROP_REPLAY_LOOK.baseGlow[0],DROP_REPLAY_LOOK.baseGlow[1],1);}
+  smoke.fireLight=1;dr.emitter=null;
   dr.plan=null;dr.opts=null;dr.handle=null;
   if(o&&o.onEnd)o.onEnd(reason);
 }
@@ -193,39 +193,27 @@ function showReplayFire(moved){
   const cover=plan.kind==='miss'?0:plan.coverage;
   const flame=fs.wetFlame*cover+fs.dryFlame*(1-cover);
   f.shown=flame;
+  smoke.fireLight=flame/Math.max(0.01,plan.before);
   const k=0.3+0.7*Math.min(1,flame);
   f.glow.scaling.set(L.baseGlow[0]*k,L.baseGlow[1]*k,1);
-  // flames: a point of the fire flares as strongly as its part burns
-  for(let n=replayCount('flame',L.flamePerS,moved);n>0;n--){
-    const c=replayCell(cells),strength=c.wet?fs.wetFlame:fs.dryFlame;
-    if(Math.random()<strength)emitReplayFlame(c,strength);
-  }
-  for(let n=replayCount('spark',L.sparkPerS*flame,moved);n>0;n--)emitReplaySpark(replayCell(cells));
+  emitForestFire(f,dr.emitter,moved,fs.wetFlame,fs.dryFlame,fs.darkSmoke,true);
   // embers glowing on the ground where the flames have just died
   const outCells=plan.kind==='out'?cells:dr.wetCells;
   if(outCells.length)for(let n=replayCount('ember',L.emberPerS*fs.embers*Math.max(0.3,cover),moved);n>0;n--)emitReplayEmber(replayCell(outCells));
-  // dark smoke from what burns: from the dry part only once the wet part is out
-  for(let n=replayCount('smoke',L.smokePerS*fs.darkSmoke,moved);n>0;n--)emitReplaySmoke(plan.kind==='out'?replayCell(cells):replayDryCell(),0);
   if(dr.wetCells.length){
     for(let n=replayCount('steam',L.steamPerS*fs.steam*Math.max(0.3,cover),moved);n>0;n--)emitReplaySteam(replayCell(dr.wetCells));
     for(let n=replayCount('smoulder',L.smoulderPerS*fs.smoulder*Math.max(0.3,cover),moved);n>0;n--)emitReplaySmoulder(replayCell(dr.wetCells));
   }
-  if(plan.kind!=='miss'&&dr.s>plan.impact.t){thinReplaySmoke(plan.kind,cover,moved);quenchReplayFlames(plan.kind,moved);}
+  if(plan.kind!=='miss'&&dr.s>plan.impact.t){thinReplaySmoke(plan.kind,cover,moved);quenchReplaySparks(plan.kind,moved);}
   if(dr.wet)replayWetMat.stain=fs.wetGround;
 }
-function replayDryCell(){
-  const cells=dr.plan.cells;
-  for(let k=0;k<8;k++){const c=replayCell(cells);if(!c.wet)return c;}
-  return replayCell(cells);
-}
-
-// The water lands: the flames and sparks already up where it lands collapse at once rather than live out their time
+// The water lands: the coals and sparks already up where it lands collapse at once rather than live out their time
 // (the embers glowing after them are smaller, and left alone).
-function quenchReplayFlames(kind,moved){
+function quenchReplaySparks(kind,moved){
   const L=DROP_REPLAY_LOOK,k=Math.exp(-moved*L.quenchPerS),wet=dr.wetCells,r2=L.quenchReachM*L.quenchReachM;
   const pos=embers.pos,s0=embers.s0,a0=embers.a0;
   for(let i=0;i<embers.n;i++){
-    if(s0[i]<1)continue;
+    if(s0[i]<0.9)continue;
     if(kind!=='out'){
       const x=pos[i*3],z=pos[i*3+2];let near=false;
       for(let c=0;c<wet.length&&!near;c++){const dx=x-wet[c].x,dz=z-wet[c].z;near=dx*dx+dz*dz<r2;}
@@ -242,48 +230,29 @@ function thinReplaySmoke(kind,cover,moved){
   const thin=Math.exp(-moved*L.thinPerS*share),grey=L.greySmoke,col=smoke.col,a0=smoke.a0;
   for(let i=0;i<smoke.n;i++){
     const j=i*3;
-    if(col[j]>0.6)continue; // steam and wisps are the replay's own: left as they are
+    if(!smoke.puff[2*i]||(kind==='partial'&&smoke.age[i]<dr.s-dr.plan.impact.t-moved))continue; // steam, wisps and new dry smoke
     col[j]+=(grey[0]-col[j])*k;col[j+1]+=(grey[1]-col[j+1])*k;col[j+2]+=(grey[2]-col[j+2])*k;
     a0[i]*=thin;
   }
 }
 
 function replayJitter(m){return (Math.random()-0.5)*2*m;}
-function emitReplayFlame(c,strength){
-  const x=c.x+replayJitter(1.5),z=c.z+replayJitter(1.5);
-  embers.emit(x,replayGround(x,z)+0.6,z,replayJitter(0.8),2.5+Math.random()*4,replayJitter(0.8),
-    1.6+3.4*strength,0.7,0.45+Math.random()*0.4,1.0,0.48+Math.random()*0.2,0.12,0.85,-2,0.8);
-}
 // An ember glowing on the burnt ground: a small dim orange point that hardly rises and soon goes dark.
 function emitReplayEmber(c){
   const x=c.x+replayJitter(2.5),z=c.z+replayJitter(2.5);
   embers.emit(x,replayGround(x,z)+0.3,z,replayJitter(0.3),0.3+Math.random()*0.6,replayJitter(0.3),
-    0.35+Math.random()*0.3,0.2,0.6+Math.random()*0.8,1.0,0.35+Math.random()*0.15,0.06,0.8,-0.2,0.5);
-}
-function emitReplaySpark(c){
-  embers.emit(c.x,replayGround(c.x,c.z)+2,c.z,replayJitter(1.5),6+Math.random()*8,replayJitter(1.5),1.2,0.4,1.5+Math.random(),1.0,0.45,0.1,0.9,-1,0.2);
-}
-function replayDrift(){
-  const windy=windOnSmoke(),d=SMOKE_DRIFT.stillAirMs;
-  return windy?[st.wind.x,st.wind.z]:d;
-}
-// Smoke rising from a point of the fire and drifting as the live fire's does (main.js, emitFireSmoke), but thinner
-// (narrower and fainter, so the fire and the water show through) and from higher up.
-function emitReplaySmoke(c,white){
-  const drift=replayDrift(),x=c.x+replayJitter(4),z=c.z+replayJitter(4),v=lerp(0.15+0.1*Math.random(),0.5,white);
-  smoke.emit(x,replayGround(x,z)+8,z,drift[0]+replayJitter(SMOKE_DRIFT.spreadMs),5+Math.random()*4,drift[1]+replayJitter(SMOKE_DRIFT.spreadMs),
-    6,38+Math.random()*12,12+Math.random()*5,v,v*0.94,v*0.88,0.26,0,0.05);
+    0.66+Math.random()*0.2,0.28,0.7+Math.random()*0.8,2.3,0.3+Math.random()*0.15,0.03,0.91,-0.2,0.5);
 }
 // Steam off the wet part where it burned: thin, white, quick to rise, spread and vanish.
 function emitReplaySteam(c){
-  const drift=replayDrift(),x=c.x+replayJitter(3),z=c.z+replayJitter(3);
-  smoke.emit(x,replayGround(x,z)+1,z,drift[0]*0.5+replayJitter(1.5),3+Math.random()*4,drift[1]*0.5+replayJitter(1.5),
+  const x=c.x+replayJitter(3),z=c.z+replayJitter(3);
+  smoke.emit(x,replayGround(x,z)+1,z,fireWindX()*0.5+replayJitter(1.5),3+Math.random()*4,fireWindZ()*0.5+replayJitter(1.5),
     3,12+Math.random()*5,1.4+Math.random()*1.2,0.8,0.81,0.83,0.07,-0.8,0.6);
 }
 // A thin wisp of grey smoke from the burnt ground, still smouldering after the flames are out.
 function emitReplaySmoulder(c){
-  const drift=replayDrift(),x=c.x+replayJitter(5),z=c.z+replayJitter(5);
-  smoke.emit(x,replayGround(x,z)+0.5,z,drift[0]*0.4+replayJitter(0.4),1.5+Math.random()*1.5,drift[1]*0.4+replayJitter(0.4),
+  const x=c.x+replayJitter(5),z=c.z+replayJitter(5);
+  smoke.emit(x,replayGround(x,z)+0.5,z,fireWindX()*0.4+replayJitter(0.4),1.5+Math.random()*1.5,fireWindZ()*0.4+replayJitter(0.4),
     1.2,6+Math.random()*4,2.8+Math.random()*1.5,0.62,0.62,0.63,0.28,-0.2,0.3);
 }
 

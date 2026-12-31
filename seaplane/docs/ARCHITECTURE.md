@@ -61,6 +61,9 @@ seaplane/
     turbo-model.js         Turbo, the time fast-forward, pure (unit-tested); turbo.js wires it (setting, button, key, auto-off, 4.21)
     session-model.js       where the player left off and what a reset clears, pure (unit-tested); session.js wires it (4.22)
     ring-model.js          passing a marker ring, pure (unit-tested); the ridge run's tick and cross
+    forest-fire-model.js   fuel sites, wet footprints and emission rates (pure, unit-tested)
+    forest-fire-view.js    flames, glowing ground and particle emission in flight and replay (4.6, 4.23)
+    forest-fire-smoke.js   fire shading for the smoke pool in particles.js
     water-drop-model.js    the water bomber's drop, pure (unit-tested): its fall, where it lands, how much of the fire it wets
     water-cloud-model.js   how the load looks in the air, pure (unit-tested): the slug, its breakup, the cloud; drawn by
                            water-cloud-view.js (spray particles) in flight and in the drop replay (4.6, 4.23)
@@ -185,7 +188,12 @@ before `nav-map-input.js`, whose tap asks `tapMapAircraft`. `map-shortcut-model.
 after `map-chase.js`: `nav-map.js` calls their `syncMapShortcuts`, `fitNavShortcuts` and `navShortcutRowHeight` on
 every redraw and placing, which first happen when the map is on the screen, after every script has loaded.
 
-Within the core, `landmark-sites.js`, `structure-model.js` and `settlement-model.js` load right after
+Within the core, `forest-fire-smoke.js` loads before `particles.js`, which builds the smoke material immediately.
+`warmup.js` registers the particle stand-ins. `task-helpers.js` registers the glow. After `burn-scar-view.js`,
+`forest-fire-model.js` and `forest-fire-view.js` load before `drop-replay-view.js`. The fire view uses the ground
+mark helper and registers the instanced flame and ground shaders for warm-up. Tasks call `addFire` after boot.
+
+`landmark-sites.js`, `structure-model.js` and `settlement-model.js` load right after
 `cabin-sites.js`, and `outpost-model.js` right after `dock-model.js` (all before `cabin-view.js` and `chunks.js`, which
 use them when called); `landmark-model.js` and
 `landmark-view.js` load after `warmup.js`, because the view registers its materials for warm-up as it loads and
@@ -996,6 +1004,34 @@ golden flights are the same bit for bit.
   and `sim.debug.snapshot().trim` / `.trimAbsorbed` read it; `sim.debug.setTrim(position)` sets it.
   The golden flights are flown with the trim on Manual at take-off trim (their scripted pilots hold steady
   inputs), so the trim leaves them unchanged.
+
+**The burning forest** (`forest-fire-model.js`, `forest-fire-view.js`, `forest-fire-smoke.js`). Flight and the
+drop replay share the following effects on both graphics settings.
+- Every other sample of the 15 m scoring disc gives a fixed fuel site in world axes. The ground height, seed
+  and threshold for each site are set once. As strength falls, sites fade through different thresholds and
+  the remaining flames shrink. At zero the fire has no flames or glow. The scoring model still uses all 96
+  samples aligned with the drop track.
+- One instanced draw projects the length and width of each tongue from its root to its wind-bent tip.
+  Scrolling noise breaks the edges and varies the heat from red to white-yellow. The front retains a cross
+  section directly overhead. Alpha blending after the smoke keeps the cores visible and limits overlap.
+  The shader and glow use `SHADER_CLOCK.timeS`, offset by the drop's own time from impact during replay.
+- The bed of ash follows the drawn terrain grid. Its vertex heat comes from nearby burning sites, refreshed
+  only when strength, wet sites or terrain detail change. Noise picks out glowing coals. The persistent
+  scar (4.23) remains when the live bed goes. Disposing the job untracks the fire and disposes its group,
+  glow material and bed. The flame and bed materials stay shared.
+- `emitForestFire` accumulates simulated seconds per emitter. Sparks and glowing fuel use the embers pool.
+  Short, dark rolls of smoke share the plume with longer-lived puffs that rise for up to 21 seconds, widen
+  and disperse. Each fire puff has a positive noise seed and age in `aPuff`. Ordinary steam, including hot
+  springs, has seed zero and keeps the original particle shading and growth. Smoke stays in emission order,
+  with younger puffs over older ones. Its shader lights a noisy sphere with sun and sky, bends its
+  outline with two scales of noise, erodes it with age and applies the scene haze. Fresh smoke is dark soot and the
+  firelight shows only in its thin places and underneath, for the first metres: spread evenly over grey smoke it
+  reads as pink. A weak fire smokes nearly as often as a strong one (rate by the square root of its strength) in
+  smaller, fainter puffs, most of them going up the column, so its smoke is a thin thread without gaps. Between 650 m and 2.6 km the shader gradually widens
+  the puffs and increases their contrast against hazy slopes as individual wisps shrink below a pixel.
+  Dense fog still obscures them. The vertex shader computes haze and culls puffs closer than 1.5 diameters. Uploads use preallocated views in blocks of 32, drawing only live instances.
+- `tests/unit/forest-fire-model.test.js` covers strength, time steps and successive wet footprints.
+  `node tests/harness/fire-shots.mjs` captures the fire at several ranges, times of day and strengths.
 
 **The water bomber's drop** (`js/core/fire-drop.js`: `ctx.world.addFireDrop(fire, hooks)`, used by the work game's
 water bomber job, 4.18.1, and by the tests' own `fire` task, `tests/harness/fire-task.mjs`; all the numbers and the
@@ -2007,7 +2043,7 @@ windsocks()                  -> [{ x, y, z, floating, shown, towardDeg, speedKt 
 - The cloud layer and its shadows travel with the air at the aircraft (1.4 times faster for the wind
   aloft, smoothed over 20 s; `driftClouds`, sky.js). In still air they keep a slow drift to the
   west-north-west.
-- Fire smoke (the `fire` task's fires, `emitFireSmoke` in main.js) goes with the air at the aircraft
+- Fire smoke (`emitForestFire` in forest-fire-view.js) goes with the air at the aircraft
   too, unsmoothed, whenever `sim.env.wind` is not the core's still air: puffs leave at that velocity and
   their drag pulls them toward it (`Particles.airX/airZ`). `sim.env.wind` itself stays the aircraft's
   (its terrain look is budgeted for one moving point), so the smoke slows while the aircraft sits in a
@@ -4156,21 +4192,18 @@ end. Everything is planned once at the start by `planDropReplay(input, groundAt)
   places at the cuts, in the black.
 - *The water* is drawn by `water-cloud-view.js` from `water-cloud-model.js`, both shared with the flight (below, "The
   water"). Its parcels follow the drop model's own fall (`dropAt`) and come down on the same ellipse that was scored.
-- *The fire.* The fire's 96 sample points (`fireSamplePoint`, the scoring's own) split into wet and dry cells
-  (`dropReplayCells`); `replayFireAt(kind, u)` gives each moment's flames on wet and dry cells, dark smoke, steam,
-  embers, smoulder and wet ground. **Out:** the flames the water reaches collapse within 0.3 drop seconds (about half a
-  second of the slowed replay; the flame and spark particles already up there are quenched too,
-  `quenchReplayFlames`, rather than living out their time), leaving a few embers glowing on the ground for a couple
-  of seconds; a thin puff of steam from the wet cells (peak 0.25 s after the impact, dying away over about 1 s,
-  grey-white at alpha 0.07: never a white wall); the smoke already in the air turns grey and thins; then a few grey
-  wisps smoulder from the burnt ground. The verdict ("Fire out!") comes up 0.4 drop seconds after the impact, once the
-  flames are visibly out. **Partial:** the same on the wet part (quenched within 4 m of its points), the dry part
-  burns on smaller with its dark smoke. **Miss:** the splash beside the fire, which burns on unchanged, and a dashed
-  line across the gap from the splash to the fire with its length ("94 m"), drawn in the overlay's layer. Flames,
-  sparks and embers are the embers system, smoke the smoke system (a column built up over 14 s when the replay starts,
-  narrower and fainter than the live one so the fire and the water show through), steam and wisps light smoke
-  particles (left alone by the thinning). Where the water came down the ground darkens over 0.8 s (a cool blue-grey
-  damp stain in uneven patches) over the scored ellipse.
+- *The fire.* `dropReplayCells` splits the 96 scoring points into wet and dry cells for steam, embers and wisps.
+  The flame roots stay in place. Each scar entry keeps the impact ellipse so `forestFireFootprints` can
+  classify those roots against the same water footprint. Previous hits stay cold. For the current drop,
+  `replayFireAt` supplies separate wet and dry strengths. The replay has its own emitter and pre-fills 20 s
+  of the same column with reduced opacity for the camera. Cinematic save and restore include puff seeds
+  and ages. Ending or skipping releases `fire.shown` and restores the flight's clock and particle buffers.
+  - On a full hit all flames collapse within 0.3 drop seconds. Sparks and hot coals fade quickly and a few
+    dim embers remain for a couple of seconds. Steam peaks 0.25 s after impact, then grey wisps smoulder.
+    Smoke already aloft turns grey and thins. The verdict appears 0.4 drop seconds after impact.
+  - On a partial hit the wetted roots collapse while dry roots burn on at reduced strength and emit fresh
+    smoke. The wet ground darkens over 0.8 s. Each earlier drop's footprint lasts until its scar is rewound.
+  - On a miss the fire burns unchanged. The overlay shows a dashed line from splash to fire with the gap in metres.
 - *The camera* (`replayRawCamera`, `replayScenePose`). After the cut it stands beside the track 24 m past the release
   point, 34 m to the side and 4 m below the aircraft, aimed 2.5 m under it, so the aircraft flies past close and large
   (perspective does the rest: it shrinks as it flies away) and the water is seen leaving its belly. The aim then
@@ -4196,8 +4229,8 @@ end. Everything is planned once at the start by `planDropReplay(input, groundAt)
   matrix zeroed) and charred snags stand in their place (one `InstancedMesh` of at most 64: a broken trunk with bare
   branch stubs, charcoal and dark brown vertex colours, scaled by the tree's height and turned as it was); the trees
   around them are tinted scorched brown (instance colour, less farther out: to 27 m, or 14 m from a wetted point).
-  - *Timing.* The fire has been burning a while, so the replay shows the scorched ground under it from the cut in,
-    hit or miss (and takes it away again at the cut out after a miss). The new trunks are held back until 0.2 drop
+  - *Timing.* The replay shows the underlying scorch mark from the cut in. After a miss only the live bed
+    remains when the replay ends. The new trunks are held back until 0.2 drop
     seconds after the impact (in the steam), then stay. A replay skipped earlier shows them at its end.
   - *How long.* For the rest of the mission (also through Keep flying after it): it goes when another task starts
     (`task:start` not `continued`) or the aircraft is put somewhere (`reset`); a rewind to before a drop takes that

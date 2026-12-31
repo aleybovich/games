@@ -16,14 +16,14 @@ const WATER_DROP_LOOK={
      lastMissText(), dispose() }. strength: what is left of the fire (default 1, all of it). update(dt) runs every
    frame of the flight: skimming fills the tank, a released load falls and lands. onDrop({ verdict, drops, out })
    tells where each drop went, after its replay when Drop replay is On. The fire is a task object (it goes with the
-   task); dispose() only stops the feedback of a drop still in the air. */
+   task). dispose() removes it and stops feedback from any drop still in the air. */
 function createFireDrop(spec){
   const fd={fire:addFire(spec.x,spec.z),tank:0,drops:0,phase:'scoop',drop:null,lastDrop:null,aim:null,aimAt:-1,live:true,
     update(dt){if(fd.drop)followFireDrop(fd);if(fd.phase==='scoop')scoopFireWater(fd,dt);},
     cue(){return fireDropCue(fd);},
     release(){releaseFireDrop(fd);},
     lastMissText(){return fd.lastDrop?dropMissText(fd.lastDrop.verdict.miss,WATER_DROP_CFG):'';},
-    dispose(){fd.live=false;fd.drop=null;}};
+    dispose(){fd.live=false;fd.drop=null;disposeForestFire(fd.fire);}};
   fd.onDrop=spec.onDrop||null;
   if(spec.strength>=0&&spec.strength<1)fd.fire.strength=spec.strength;
   return fd;
