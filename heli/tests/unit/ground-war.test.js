@@ -237,3 +237,22 @@ test('an attack that loses more than half of its vehicles while it gathers is ca
   }
   assert.ok(far <= 10, String(far));
 });
+test('the map counts the vehicles of an attack that stand there, whoever burnt the others', () => {
+  let compared = 0;
+  for (let seed = 1; seed < 12; seed++) {
+    const war = newWar(seed), id = FRONT_IDS[seed % FRONT_IDS.length];
+    let shot = 0;
+    for (let h = 0; h < 60; h += 0.5) {
+      stepWar(war, 0.5, id);
+      for (const hot of hotLanes(war, id).filter(one => one.side === 'them' && !one.crossing && one.vehicles > 1)) {
+        const { op } = frontOf(war, id).lanes[hot.laneId], all = nearby(war, id, hot.x, hot.z, 14000).filter(one => new RegExp(`^${hot.laneId}t-(ta|if)1\\d-`).test(one.id)), alive = all.filter(one => one.state !== 'burnt');
+        if (op.phase && op.whole - op.left > 1 && alive.length && shot++ % 3 === 0) { hit(war, id, alive[0].id, 1e4); continue; }
+        // (once all of them have come up; what the fighting burns is only seen burnt where it got to)
+        if (!op.phase || op.whole - op.left < 4.5 || all.length < 6) continue;
+        assert.ok(Math.abs(hot.vehicles - alive.length) <= 1, `${id} ${seed} ${h}: ${hot.vehicles} said, ${alive.length} there of ${all.length}`);
+        compared++;
+      }
+    }
+  }
+  assert.ok(compared > 10, String(compared));
+});

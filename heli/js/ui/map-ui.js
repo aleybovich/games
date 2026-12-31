@@ -18,7 +18,7 @@ import { CELL_X_M, CELL_Z_M, HALF_W_M, HALF_H_M, WORLD_W_M, WORLD_H_M, lonToX, l
 import {
   CHART_W, CHART_H, createMapView, fit, resizeView, worldToScreen, screenToWorld, zoomAt, pan, centreOn, chartRect, boxOnScreen,
   pickAt, placeLabels, overlaps, townShown, graticule, formatLon, formatLat, formatPosition, scaleBar, distanceM, bearingDeg, etaSeconds,
-  formatEta, formatKm, formatBearing, formatHour, nearestOpenBase, knownThreatRings, interceptAt, fuelRangeM, prepareLines, shadeChart, frontLines, movedPieces,
+  formatEta, formatKm, formatBearing, formatHour, nearestOpenBase, knownThreatRings, interceptAt, fuelRangeM, prepareLines, shadeChart, frontLines, movedPieces, renewContact,
 } from '../model/map-model.js';
 import { COVER } from '../model/mapdata.js';
 import { isLost } from '../model/front-war.js';
