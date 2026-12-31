@@ -34,7 +34,7 @@ function supply(front, land, own, lane, side, hours, behind) {
   if (op) use += op.phase ? (op.side === side ? WAR.USE_ATTACK : WAR.USE_DEFEND) : op.side === side ? WAR.USE_GATHER : 0;
   row[SUPPLIES] = clamp(row[SUPPLIES] + (come * (1.05 - row[SUPPLIES]) * 1.6 - use) * T, 0, 1);
   if (row[SUPPLIES] < WAR.SPENT) { lane.dry ||= [0, 0]; lane.dry[side] += T; }
-  else if (lane.dry) { lane.dry[side] = Math.max(0, lane.dry[side] - 3 * T); if (!lane.dry[0] && !lane.dry[1]) lane.dry = undefined; }
+  else if (lane.dry) { lane.dry[side] = Math.max(0, lane.dry[side] - 3 * T); if (!lane.dry[0] && !lane.dry[1]) delete lane.dry; }
   if (row[SUPPLIES] < WAR.SPENT) row[MEN] *= 1 - WAR.DRY_LOSS * T;
 }
 
@@ -92,7 +92,7 @@ function begin(war, front, l, lane) {
 /** It is over: won, stopped, or a crossing that held or did not. */
 function settle(war, front, l, own, lane, hours) {
   const { op } = lane, row = lane.side[op.side], foe = lane.side[other(op.side)], steps = (lane.at - op.from) * forward(op.side), km = Math.round(steps * stepMAt(own, lane.at) / 100) / 10;
-  lane.op = undefined;
+  delete lane.op;
   lane.rest[op.side] = round(hours + between(front, ...WAR.REST_LANE_H) * (op.crossing ? 0.7 : 1));
   row[TIRED] = clamp(row[TIRED] + (op.crossing ? 0.2 : 0.55), 0, 1);
   foe[TIRED] = clamp(foe[TIRED] + (op.crossing ? 0.05 : 0.22), 0, 1);
@@ -122,8 +122,8 @@ function lookAtHead(war, front, l, own, lane) {
   const [side, home] = lane.head, go = forward(side), water = waterAt(own, side, lane.at - go * 0.5), bank = water ? water.far : home;
   if ((lane.at - (go > 0 ? Math.max(bank, home) : Math.min(bank, home))) * go > 0.35) return;
   lane.at = home;
-  lane.head = undefined;
-  lane.op = undefined;
+  delete lane.head;
+  delete lane.op;
   tell(war, front, 'bridgeheadLost', side, l);
 }
 /** How far a side may go on a lane: to the lane's end, to a wide water, and in a bridgehead not far from it. */
@@ -141,7 +141,7 @@ function fight(war, front, l, own, lane, hours, behind) {
   const { op } = lane, side = op.side, foeSide = other(side), go = forward(side), row = lane.side[side], foe = lane.side[foeSide];
   op.left = round(op.left - T);
   if (!op.phase) {
-    if (row[SUPPLIES] < WAR.SPENT * 1.5) { lane.op = undefined; lane.rest[side] = round(hours + 24); tell(war, front, 'stopped', side, l, { steps: 0, km: 0, byPlayer: op.hurt >= 3, before: true }); return; }
+    if (row[SUPPLIES] < WAR.SPENT * 1.5) { delete lane.op; lane.rest[side] = round(hours + 24); tell(war, front, 'stopped', side, l, { steps: 0, km: 0, byPlayer: op.hurt >= 3, before: true }); return; }
     if (op.left <= 0) begin(war, front, l, lane);
     return;
   }

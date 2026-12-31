@@ -168,7 +168,7 @@ export function redraw(front) {
   for (const lane of front.lanes) if (Math.abs(lane.at - shownAt(lane)) >= WAR.SHOW || (lane.at !== shownAt(lane) && !lane.op)) moved = true;
   if (!moved) return false;
   const was = drawnLine(front), { lanes } = landOf(front.id);
-  for (const lane of front.lanes) lane.shown = undefined;
+  for (const lane of front.lanes) delete lane.shown;
   front.version += 1;
   const now = drawnLine(front), cellX = lanes.worldWM / lanes.gridW, cellZ = lanes.worldHM / lanes.gridH;
   let box = null;

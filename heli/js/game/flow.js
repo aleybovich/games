@@ -15,6 +15,7 @@ import { current } from '../model/region.js';
 import { newCampaign, nightOf, applyNight, saveCampaign } from '../model/campaign.js';
 import { newHelicopter } from '../model/front.js';
 import { readWorld, resumeWorld, saveWorld, forgetWorld } from '../model/front-save.js';
+import { readGround } from '../model/front-war.js';
 import { FRONT_KEY, recordSortie, bookFront, saveCareer, saveSettings } from '../model/career.js';
 import { liftWords } from '../model/tanker.js';
 import { AIR, GROUND, WORLD } from '../model/config.js';
@@ -113,7 +114,7 @@ function nextHelicopter() {
 function start(missionId) {
   const { threats, raids, fuel, aim } = game.settings;
   readying = missionId;
-  takeOff(missionId, createSim(game.map, missionId, { seed: (Math.random() * 1e9) | 0, threats, raids, fuel, aim, ready: false, night: missionId === 'campaign' ? game.night : null }));
+  takeOff(missionId, createSim(game.map, missionId, { seed: (Math.random() * 1e9) | 0, threats, raids, fuel, aim, ready: false, night: missionId === 'campaign' ? game.night : null, ground: missionId === 'world' ? readGround(storage) : null }));
 }
 /** To the flight screen with this simulation; nothing of what was flown before is left. */
 function takeOff(missionId, sim) {

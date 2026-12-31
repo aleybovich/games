@@ -31,12 +31,14 @@ function digest(value) {
 
 function trace(map, mission, seed, steps = 3000, dt = STEP_S) {
   const state = createSim(map, mission, { seed });
+  // (without the war on the ground, front-war.test.js: it moves the line, and with it what the drones meet)
+  if (state.front) state.front.ground = null;
   const input = idle(), samples = [];
   for (let i = 1; i <= steps; i++) {
     stepSim(state, map, input, dt);
     state.events.length = 0;
     samples.push(state.seed);
-    if (i % 300 === 0) samples.push(digest(state));
+    if (i % 300 === 0) samples.push(digest(state.front ? { ...state, front: { ...state.front, ground: undefined, losses: undefined } } : state));
   }
   return digest(samples);
 }

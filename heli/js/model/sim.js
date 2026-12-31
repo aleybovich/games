@@ -5,6 +5,7 @@
 // Also here: the small read-only helpers the screens need (the map, the HUD), so that they never reach into
 // the rules themselves.
 import { worldOf } from './world.js';
+import { readyWar, showWar } from './front-war.js';
 import { HELI } from './config.js';
 import { newState } from './state.js';
 import { BASES, ASSETS } from './places.js';
@@ -71,6 +72,7 @@ export function createSim(map, missionId, options = {}) {
   }
   const heli = state.heli;
   const night = options.night || null;               // a night of the campaign (model/campaign.js nightOf)
+  // (options.ground: the ground war of all fronts, for a new world: model/front-war.js)
   const kept = options.kept || null;                 // what is left of the world from before (model/front-save.js)
   if (night) state.hour = night.hour;
   if (kept) state.hour = kept.hour;
@@ -89,7 +91,8 @@ export function createSim(map, missionId, options = {}) {
     heli.aam = Math.min(heli.aam, night.stock);
     state.store = night.stock - heli.aam;
   }
-  setupMission(state, map, missionId, night ? JSON.parse(JSON.stringify(night)) : null, kept);
+  setupMission(state, map, missionId, night ? JSON.parse(JSON.stringify(night)) : null, kept, options.ground || null);
+  showWar(map, state);
   if (hasWing(missionId)) state.wing = newWing(state, map, night && night.post);
   state.talk = newTalk(state.seed);
   sweepAll(state, map);
@@ -108,6 +111,7 @@ export function createSim(map, missionId, options = {}) {
  * and its list of what stands taller than roofs (a tenth of a second and more). For the loading screen.
  */
 export function readyWorld(map) {
+  readyWar(map);
   worldOf(map).tall();
 }
 

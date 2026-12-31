@@ -28,6 +28,7 @@ import { newPatrol, passPatrol, tickPatrol } from './front-patrol.js';
 import { adviceNow, newAdvice, tickAdvice } from './front-advice.js';
 import { newDay, tickDay } from './front-day.js';
 import { newBorder, tickBorder } from './front-border.js';
+import { groundFor, showWar, tickWar } from './front-war.js';
 import { endFpv, newFpv, tickFpv } from './fpv.js';
 import { mendPosts, passHunt } from './guard-hunt.js';
 import { mendGuard, newGuard, passGuard, restGuard, stepGuard } from './guard.js';
@@ -53,7 +54,7 @@ const newSite = place => ({ id: place.id, drones: planned(place, 'launcher') * W
  *   raidT      state.t of the next raid. calmT: none before this (a site was just put out of action). raids: those still taking off: { site, goal, kinds, nextT, alt, aside, group, up }
  *   spares     helicopters left; spareAt, supplyAt, repairAt: the hours of the next delivery and repair
  *   sky        the weather: { from, to, at (the hour it began to turn), until }
- *   batteries, anger, strike, shut ...: front-strikes.js. patrol: front-patrol.js. advice: front-advice.js. border: front-border.js. guard: guard.js. day, word: front-day.js
+ *   batteries, anger, strike, shut ...: front-strikes.js. patrol: front-patrol.js. advice: front-advice.js. border: front-border.js. guard: guard.js. day, word: front-day.js. ground, losses: front-war.js
  *   lost       helicopters lost. outs: times a site was put out of action. down: why the present one is lost, or ''
  */
 export function newLedger() {
@@ -62,7 +63,7 @@ export function newLedger() {
     radars: RADARS.map(place => newRadar(place, newUnit)), dumps: DUMPS.map(place => newDump(place, newUnit)), convoys: [], convoysMade: 0,
     raidT: WORLD.FIRST_RAID_S, calmT: 0, raids: [],
     spares: WORLD.SPARES, spareAt: 0, supplyAt: WORLD.SUPPLY_H, repairAt: 0, sky: { from: 'fair', to: 'fair', at: 0, until: WORLD.SKY_H[0] },
-    ...newStrikes(), patrol: newPatrol(), advice: newAdvice(), border: newBorder(), fpv: newFpv(), guard: newGuard(), day: newDay(), word: null, lost: 0, outs: 0, down: '',
+    ...newStrikes(), patrol: newPatrol(), advice: newAdvice(), border: newBorder(), fpv: newFpv(), guard: newGuard(), day: newDay(), word: null, ground: null, losses: [], lost: 0, outs: 0, down: '',
   };
 }
 const placeOf = site => LAUNCH_SITES.find(place => place.id === site.id);
@@ -111,8 +112,10 @@ export function mendLedger(saved) {
   return front;
 }
 /** Fills the state for the world, with a ledger kept from before or a new one. */
-export function setupFront(state, kept) {
+export function setupFront(state, map, kept, ground = null) {
   state.front = kept ? mendLedger(kept.front) : newLedger();
+  state.front.ground = groundFor(ground || (kept && kept.front.ground), state.seed);
+  showWar(map, state);
   for (const asset of state.assets) {
     asset.maxHp = WORLD.PLACE_HP;
     asset.hp = kept && Number.isFinite(kept.places[asset.id]) ? kept.places[asset.id] : WORLD.PLACE_HP;
@@ -438,6 +441,7 @@ function passHours(state, map, hours) {
     mendPosts(state);
     restGuard(front, hours / steps);
     tickLedger(state, map);
+    tickWar(state, map, hours / steps, true);
     repair(state);
     deliver(state);
     tickDay(state, true);
@@ -492,8 +496,10 @@ export function stepFront(state, map, dt) {
   driveConvoys(state, dt);
   stepGuard(state, map, dt);
   if (front.tickT < WORLD.TICK_S) return;
+  const passed = front.tickT * WORLD.CLOCK / 3600;
   front.tickT = 0;
   tickLedger(state, map);
+  tickWar(state, map, passed);
   tickStrikes(state, map, (i, base, size) => sendRaid(state, map, i, base, 'base:' + base.id, size));
   tickRaids(state, map);
   tickPatrol(state, map);

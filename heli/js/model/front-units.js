@@ -95,6 +95,7 @@ export function isFought(state, unit) {
 export function rile(front, kind, at) {
   front.day.theirs[kind] = (front.day.theirs[kind] || 0) + 1;
   front.anger += WORLD.ANGER[kind] || 0;
+  front.losses.push({ kind, x: Math.round(at.x), z: Math.round(at.z) });
   front.sore = { x: Math.round(at.x), z: Math.round(at.z) };
 }
 /** Puts a new one in the place of a destroyed one. */

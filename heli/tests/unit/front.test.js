@@ -272,7 +272,8 @@ test('twelve hours of it: nothing grows, no step gets dearer, there are never si
   run(night, map, 900);
   assert.equal(notFinite(state), '');
   assert.ok(most < 60, `${most} entities`);
-  assert.ok(longest < 50000, `${longest} characters; the long night after a quarter of an hour: ${JSON.stringify(night).length}`);
+  // (26000: what the ground war of all three fronts may take of it)
+  assert.ok(longest < 50000 + 26000, `${longest} characters; the long night after a quarter of an hour: ${JSON.stringify(night).length}`);
   assert.ok(second < 0.5 && second < first * 3 + 0.05, `${first.toFixed(4)} ms a step, then ${second.toFixed(4)}`);
   assert.ok(state.groups.length < 12 && state.front.raids.length < 5);
   assert.ok(state.assets.some(asset => asset.hp > 0), 'our side is not all gone');

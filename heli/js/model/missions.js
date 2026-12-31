@@ -493,7 +493,7 @@ const LAND_TEXT = 'Land at any open base to end the sortie';
 // ---- setting up and running -------------------------------------------------------------------------------------
 
 /** Fills state.mission and places what the mission starts with. night: the campaign's; kept: what is left of the world from before. The bases and assets must already be in the state. */
-export function setupMission(state, map, id, night = null, kept = null) {
+export function setupMission(state, map, id, night = null, kept = null, ground = null) {
   const script = SCRIPTS[id];
   if (!script) throw new Error('No such mission: ' + id);
   const texts = script.endless ? script.objectives : [...script.objectives, LAND_TEXT];
@@ -504,7 +504,7 @@ export function setupMission(state, map, id, night = null, kept = null) {
     sooner: 0,                         // by so many seconds the waves come before their time (hurry)
   };
   if (night) state.mission.night = night;
-  if (id === 'world') setupFront(state, kept);
+  if (id === 'world') setupFront(state, map, kept, ground);
   if (script.setup) script.setup(state, map);
 }
 /** The missions flown with a second helicopter: those against drones. */

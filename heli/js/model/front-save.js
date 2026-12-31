@@ -3,6 +3,7 @@
 // the state is from a version of the game that had it otherwise. Pure: the storage is passed in.
 import { current } from './region.js';
 import { newBorder } from './front-border.js';
+import { forgetGround, groundFor, readGround, saveGround, showWar } from './front-war.js';
 import { newFpv } from './fpv.js';
 import { newFighter } from './fighter.js';
 import { mendGuard } from './guard.js';
@@ -37,17 +38,18 @@ export function packWorld(state) {
 }
 /** Returns whether it was kept. */
 export function saveWorld(storage, state) {
-  try { storage.setItem(WORLD_KEY, packWorld(state)); return true; } catch (error) { return false; }        // private mode or full: play on unsaved
+  try { storage.setItem(WORLD_KEY, packWorld(state)); saveGround(storage, state.front.ground); return true; } catch (error) { return false; }        // private mode or full: play on unsaved
 }
 export function forgetWorld(storage) {
-  try { storage.removeItem(WORLD_KEY); } catch (error) { /* nothing was kept */ }
+  try { storage.removeItem(WORLD_KEY); forgetGround(storage); } catch (error) { /* nothing was kept */ }
 }
-/** What is kept: { region, v, kept, state }, or null when there is nothing that can be used. */
+/** What is kept: { region, v, kept, state, ground (the war of all fronts, if it was kept) }, or null when there is nothing that can be used. */
 export function readWorld(storage) {
   try {
     const saved = JSON.parse(storage.getItem(WORLD_KEY));
     if (!belongsHere(saved)) return null;
-    const { kept } = saved;
+    const { kept } = saved, ground = readGround(storage);
+    if (ground) saved.ground = ground;
     return kept && kept.front && typeof kept.places === 'object' && kept.places && Number.isFinite(kept.hour) && Number.isFinite(kept.store) ? saved : null;
   } catch (error) { return null; }
 }
@@ -62,6 +64,8 @@ function upgrade(saved, map) {
   if (saved.v === 3 && !front.border) front.border = newBorder();
   if (saved.v === 3 && !(front.guard && front.guard.units.length === GUARDS.length && front.guard.units.every((unit, n) => unit.id === GUARDS[n].id))) front.guard = mendGuard(front.guard, front.hours);
   if (front.guard && !front.guard.f16) front.guard.f16 = newFighter();
+  front.ground = groundFor(saved.ground || front.ground, saved.state.seed);
+  front.losses ??= [];
   withNewBases(saved.state, map);
   if (saved.state.crew === undefined) saved.state.crew = null;       // (the crews of the bases came later, and need nothing of the past)
 }
@@ -124,13 +128,14 @@ export function resumeWorld(map, saved, options = {}) {
   try { upgrade(saved, map); state = flies(saved) && tried(map, saved.state) ? saved.state : null; } catch (error) { state = null; }
   if (!state) {
     const kept = BASES.some(base => base.id === saved.kept.baseId) ? saved.kept : { ...saved.kept, baseId: WORLD.FIRST_BASE };
-    state = createSim(map, 'world', { ...options, kept });
+    state = createSim(map, 'world', { ...options, kept, ground: saved.ground });
     Object.assign(state.kills, saved.kept.kills);
     state.score = Number(saved.kept.score) || 0;
     return state;
   }
   for (const key of ['threats', 'fuel', 'aim', 'raids']) if (options[key]) state.options[key] = options[key];
   state.events = [];
+  showWar(map, state);
   state.heli.auto = null;
   if (state.heli.alive && !(state.heli.crashT > 0) && !state.front.down) { offWhatIsNew(state, map); return state; }
   if (!state.front.down) state.front.lost += 1;
