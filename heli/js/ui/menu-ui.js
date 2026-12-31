@@ -84,6 +84,9 @@ function refreshTitle() {
   $('#tWorld').textContent = war && war.over ? 'New war' : game.world ? 'Continue' : 'The front';
   $('#tWorld').hidden = Boolean(here && here.over && !war.over);
   $('#tWorldNew').hidden = Boolean(war && war.over) || !(game.world || (here && here.over));
+  newAt = -1e9;
+  $('#tWorldNew').textContent = 'Start over';
+  $('#tWorldNew').classList.remove('danger');
   paintWar();
   if (kills) line.textContent = `${fmt(kills)} ${kills === 1 ? 'kill' : 'kills'} painted on the nose · ${fmt(career.sorties)} ${career.sorties === 1 ? 'sortie' : 'sorties'}`;
 }
