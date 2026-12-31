@@ -11,7 +11,7 @@
 //            drawn, when that is not where it stands), op: the attack under way, dry: hours each side has been without supplies,
 //            head: [side, the step it came from]: that side is over a wide water there
 //   op       side, phase 0 gathering 1 attacking, left (hours of it), whole (hours it was given), luck, from (the step it began at), men (squads it
-//            began with), vehicles, hurt (how much the player did to it), shot and worth (once there is any: the vehicles the player destroyed, by their slots, and the armour they were worth), crossing (it has wide water before it), broke (its breakthrough was told), begun (the hour)
+//            began with), vehicles, hurt (how much the player did to it), shot and worth (once there is any: the vehicles the player destroyed, by their slots, and the armour they were worth), wrecks (where they burn: { slot: [x, z, heading in degrees] }), crossing (it has wide water before it), broke (its breakthrough was told), begun (the hour)
 import { nextRandom } from '../rng.js';
 import { FRONT_IDS } from './fronts.js';
 import { landOf } from './land.js';
@@ -54,6 +54,7 @@ function mendOp(op, hours) {
     men: number(op.men, 0, 60, 15), vehicles: number(op.vehicles, 0, 40, 4), hurt: number(op.hurt, 0, 1e4, 0), crossing: op.crossing === true, broke: op.broke === true, begun: number(op.begun, 0, 1e7, hours),
   };
   if (Array.isArray(op.shot)) { mended.shot = op.shot.filter(slot => Number.isInteger(slot) && slot >= 0 && slot < 40).slice(0, 40); mended.worth = number(op.worth, 0, 60, 0); }
+  if (mended.shot && op.wrecks && typeof op.wrecks === 'object') mended.wrecks = Object.fromEntries(Object.entries(op.wrecks).filter(([slot, place]) => mended.shot.includes(Number(slot)) && Array.isArray(place) && place.length === 3 && place.every(Number.isFinite)));
   return mended;
 }
 function mendLane(was, own, fresh, hours) {

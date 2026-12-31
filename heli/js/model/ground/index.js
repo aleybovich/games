@@ -52,8 +52,8 @@ export const paintHeld = (war, regionId, layer, since = 0) => paint(frontOf(war,
 
 /** What stands near a place: at most 60 of { id, kind, side, x, z, headingDeg, state }. fits(x, z): whether a point is dry, clear and level. */
 export const nearby = (war, regionId, x, z, reachM = 6000, fits = null) => thingsNear(war, frontOf(war, regionId), x, z, reachM, fits);
-/** One of those was hit. Returns { kind, side, destroyed }, or null when there is no such thing any more. */
-export const hit = (war, regionId, id, damage) => hitThing(war, frontOf(war, regionId), id, damage);
+/** One of those was hit. place: where it was, { x, z, headingDeg }: a vehicle that is destroyed on its way burns there. Returns { kind, side, destroyed }, or null when there is no such thing any more. */
+export const hit = (war, regionId, id, damage, place = null) => hitThing(war, frontOf(war, regionId), id, damage, place);
 
 /** Takes out what has happened since the last call, oldest first (news.js lists the types). */
 export function newsOf(war) {

@@ -153,8 +153,11 @@ export function thingsNear(war, front, x, z, reachM, fits) {
         // (what is built keeps to its quarter of a kilometre; what drives follows the line itself)
         const anchor = Math.round(line * 2), code = KINDS[thing.code], a = own.index * 97 + thing.slot, b = thing.code.charCodeAt(0) * 31 + thing.code.charCodeAt(1) + side;
         const id = `${own.index}${side ? 't' : 'u'}-${thing.code}${thing.slot}-${thing.stamp ?? anchor}`;
+        // (a vehicle the player destroyed on its way burns where it was; the men on foot have slots of the same numbers)
+        const wreck = thing.drives && !thing.piece && lane.op.wrecks && lane.op.wrecks[thing.slot];
         let at;
-        if (thing.group) {
+        if (wreck) at = { x: wreck[0], z: wreck[1], headingDeg: wreck[2] };
+        else if (thing.group) {
           const middle = middleOf(thing.group, anchor);
           at = middle && settleAt(beside(middle, thing.off), fits, a, b, 8, 5);
         } else {
@@ -162,11 +165,11 @@ export function thingsNear(war, front, x, z, reachM, fits) {
           if (Math.hypot(rough.x - x, rough.z - z) > reachM + 500) return;
           at = settleAt(rough, fits, a, b);
         }
-        if (!at || heldAt(front, at.x, at.z) !== (side === THEM)) return;
+        if (!at || !wreck && heldAt(front, at.x, at.z) !== (side === THEM)) return;
         const m = Math.hypot(at.x - x, at.z - z);
         if (m > reachM) return;
         const hurt = front.hits[id], destroyed = hurt && hurt[0] >= code.hp;
-        const one = { id, kind: Array.isArray(code.kind) ? code.kind[side] : code.kind, side: SIDES[side], x: at.x, z: at.z, headingDeg: (at.headingDeg + thing.turn + 360) % 360, state: destroyed ? 'burnt' : thing.state };
+        const one = { id, kind: Array.isArray(code.kind) ? code.kind[side] : code.kind, side: SIDES[side], x: at.x, z: at.z, headingDeg: (at.headingDeg + (wreck ? 0 : thing.turn) + 360) % 360, state: destroyed ? 'burnt' : thing.state };
         if (thing.piece) one.piece = thing.piece;
         if (hurt && !destroyed) one.hurt = hurt[0];
         out.push([thing.drives ? m / 4 : m, one]);
@@ -179,7 +182,7 @@ export function thingsNear(war, front, x, z, reachM, fits) {
 
 const PARTS = /^(\d+)([ut])-([a-z]{2})(\d+)-(-?\d*)$/;
 /** Notes a hit in the state. The lane loses what was destroyed, and an attack it belonged to feels it. */
-export function hitThing(war, front, id, damage) {
+export function hitThing(war, front, id, damage, place = null) {
   const found = PARTS.exec(id), lane = found && front.lanes[Number(found[1])], code = found && KINDS[found[3]];
   if (!lane || !code || !(damage > 0)) return null;
   const side = found[2] === 't' ? THEM : US, kind = Array.isArray(code.kind) ? code.kind[side] : code.kind, was = front.hits[id] || [0, 0];
@@ -191,7 +194,7 @@ export function hitThing(war, front, id, damage) {
   const ids = Object.keys(front.hits);
   if (ids.length > WAR.HITS) delete front.hits[ids[0]];
   if (destroyed) hurtLane(lane, side, code.costs[0], code.costs[1], side === THEM ? (found[3] === 'ta' || found[3] === 'if' ? 1.2 : 0.6) : 0);
-  if (destroyed && code.costs[0] === ARMOUR) shotAt(lane, side, slot, code.costs[1]);
+  if (destroyed && code.costs[0] === ARMOUR) shotAt(lane, side, slot, code.costs[1], place);
   return { kind, side: SIDES[side], destroyed };
 }
 /** Wrecks are cleared away and holes filled after some hours, and with them the hits are forgotten. */

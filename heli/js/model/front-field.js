@@ -54,7 +54,7 @@ function tellHits(state) {
   for (const ent of state.ents) {
     const name = ent.ai.war;
     if (!name || ent.ai.told === ent.hp) continue;
-    const done = hit(front.ground, here, name, ent.alive ? ent.ai.told - ent.hp : 1e4);
+    const done = hit(front.ground, here, name, ent.alive ? ent.ai.told - ent.hp : 1e4, { x: ent.x, z: ent.z, headingDeg: (ent.yaw / DEG + 360) % 360 });
     ent.ai.told = ent.hp;
     if (done && done.destroyed) rile(front, ent.kind, ent);
   }

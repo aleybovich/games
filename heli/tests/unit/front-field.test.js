@@ -7,7 +7,7 @@ import { createSim, stepSim } from '../../js/model/sim.js';
 import { STEP_S } from '../../js/model/config.js';
 import { damageEntity } from '../../js/model/weapons.js';
 import { burstOnTroops, tickTroops, troopsFor, troopsOf } from '../../js/model/front-field.js';
-import { tickWar } from '../../js/model/front-war.js';
+import { attacksOf, tickWar } from '../../js/model/front-war.js';
 import { lanesOf } from '../../js/model/ground/fronts.js';
 import { targetComesNear } from '../../js/model/target-near.js';
 
@@ -134,4 +134,26 @@ test('a hit is forgotten after half a day by whoever stays, as by whoever goes a
   for (let h = 0; h < 16; h++) { tickWar(state, map, 1, true); tickTroops(state, map); }
   const now = theirs(state).find(one => one.ai.war === nest.ai.war);
   assert.ok(!now || now.hp === whole, String(now && now.hp));
+});
+test('a tank that is hit on its way burns there, and is there when the pilot comes back', () => {
+  const state = begin();
+  let ent = null;
+  for (let i = 0; i < 600 && !ent; i++) {
+    tickWar(state, map, 0.25, true);
+    const hot = attacksOf(state.front).find(one => one.side === 'them' && !one.crossing);
+    if (!hot) continue;
+    Object.assign(state.heli, { x: hot.x, z: hot.z });
+    tickTroops(state, map);
+    ent = theirs(state).find(one => /^\d+t-(ta|if)1\d-/.test(one.ai.war) && one.alive && one.speed > 1);
+  }
+  const { x, z } = ent, name = ent.ai.war, home = state.heli.x;
+  damageEntity(state, ent, 1e4, 'atgm');
+  tickTroops(state, map);
+  state.heli.x -= 60000;
+  tickTroops(state, map);
+  tickWar(state, map, 0.5, true);
+  state.heli.x = home;
+  tickTroops(state, map);
+  const again = theirs(state).find(one => one.ai.war === name);
+  assert.ok(again && !again.alive && Math.hypot(again.x - x, again.z - z) < 2, again && String(Math.hypot(again.x - x, again.z - z)));
 });
