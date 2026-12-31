@@ -82,7 +82,7 @@ function thingsOf(war, front, own, lane, side, each) {
   if (row[SUPPLIES] > 0.25) each({ code: 'cr', slot: 0, column: across(0.45, 0, 7), backM: 1900, state: 'waiting', piece: 'crates', turn: 40 });
   // (the more there are, the more are seen; a destroyed one keeps its place, and the next one stands beside it)
   const squads = Math.min(5, Math.round(row[MEN] / 3.4)), burnt = (code, slot) => { const hurt = front.hits[`${own.index}${side ? 't' : 'u'}-${code}${slot}-`]; return Boolean(hurt) && hurt[0] >= KINDS[code].hp; };
-  const live = (code, count, make) => { for (let slot = 0, alive = 0; alive < count && slot < count + 6; slot++) { if (!burnt(code, slot)) alive += 1; make(slot); } }, spots = [[14, 13], [-34, 15], [60, 45], [-70, 30]];
+  const live = (code, count, make) => { for (let slot = 0, alive = 0; slot < count + 8; slot++) { if (burnt(code, slot)) make(slot); else if (alive < count) { alive += 1; make(slot); } } }, spots = [[14, 13], [-34, 15], [60, 45], [-70, 30]];
   live('sq', squads, i => each({ code: 'sq', slot: i, stamp: '', group: points[i % 3], off: spots[Math.floor(i / 3)], state: struck || (mine && mine.phase) ? 'firing' : 'dug in', piece: POSES[i % 4], turn: (mark(own.index, i, 9) - 0.5) * 20 }));
   const mortars = { key: 20, column: across(0.35, 0, 10), backM: 2600 }, battery = { key: 21, column: across(0.45, 0, 11), backM: 8000 };
   live('mo', Math.min(2, Math.round(row[GUNS] / 2)), i => each({ code: 'mo', slot: i, stamp: '', group: mortars, off: [38 * i, 12 * i], state: op && op.phase ? 'firing' : 'waiting', turn: 0 }));
@@ -109,6 +109,7 @@ function thingsOf(war, front, own, lane, side, each) {
       const way = (hours - i * 0.3) / 1.1;
       if (way < 0) continue;
       const t = Math.min(1, way);
+      if (onFoot && t < 1) continue;               // (they ride in the carriers)
       each({ code, slot, stamp, column: middle + side1, backM: 9500 + (camp - 9500) * t, state: t < 1 ? 'moving' : 'waiting', piece: onFoot ? (t < 1 ? 'walking' : 'kneeling') : undefined, turn: t < 1 ? 0 : (mark(own.index, i, 18) - 0.5) * 70, drives: true });
       continue;
     }

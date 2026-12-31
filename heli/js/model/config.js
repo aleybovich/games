@@ -116,6 +116,11 @@ export const GROUND = {
   truck: { name: 'Supply truck', hp: 30, speedMs: 14, score: 80 },
   btr: { name: 'BTR-82', hp: 90, speedMs: 13, gunRangeM: 1500, score: 200 },
   tank: { name: 'T-72', hp: 240, speedMs: 10, score: 350 },
+  // (the ground war's, front-field.js: gunShare: of what a flak gun's burst does. near: known only to who is close, it makes no ring on the map)
+  ifv: { name: 'BMP-2', hp: 110, gunRangeM: 1500, gunShare: 0.6, near: true, score: 220 },
+  gunpit: { name: 'Howitzer', hp: 80, score: 300 },
+  mortar: { name: 'Mortar', hp: 45, score: 150 },
+  nest: { name: 'Machine-gun post', hp: 70, gunRangeM: 900, gunShare: 0.3, near: true, score: 120 },
   boat: { name: 'Assault boat', hp: 22, speedMs: 13, sea: true, score: 120 },
   artillery: { name: 'Howitzer', hp: 80, score: 300 },
   radar: { name: 'Radar', hp: 70, score: 500 },

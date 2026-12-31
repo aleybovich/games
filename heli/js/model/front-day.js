@@ -38,7 +38,7 @@ export function tickDay(state, quietly = false) {
 
 // ---- in words -----------------------------------------------------------------------------------------------------
 
-const NAMES = [['launcher', 'launcher'], ['radar', 'radar'], ['tor', 'Tor'], ['pantsir', 'Pantsir'], ['artillery', 'howitzer'], ['depot', 'store', 'stores'], ['truck', 'lorry', 'lorries']];
+const NAMES = [['launcher', 'launcher'], ['radar', 'radar'], ['tor', 'Tor'], ['pantsir', 'Pantsir'], ['artillery', 'howitzer'], ['depot', 'store', 'stores'], ['truck', 'lorry', 'lorries'], ['tank', 'tank'], ['ifv', 'BMP'], ['gunpit', 'field gun'], ['mortar', 'mortar'], ['nest', 'machine-gun post']];
 const listed = list => (list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1] : list[0] || '');
 const nameOf = id => [...ASSETS, ...BASES].find(one => one.id === id).name;
 /** What they lost, the big things by name and the rest as guards; '' for nothing. */

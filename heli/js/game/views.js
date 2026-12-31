@@ -14,6 +14,7 @@ import { GROUND } from '../model/config.js';
 import { AIMS, aimAt, onRack } from '../model/unit-rig.js';
 import { fieldOf } from '../model/field.js';
 import { drawGuards } from './guard-view.js';
+import { drawTroops, leanOnGround } from './troop-view.js';
 import { game } from './state.js';
 
 const DRAW_RANGE_M = 16000;           // beyond this an aircraft is far less than a pixel
@@ -28,7 +29,7 @@ const FIRE_FLAMES_S = 240, FIRE_SMOKE_S = 1200;  // a landmark that was hit burn
 const RUIN_FIRE_M = 8;                           // how wide such a fire is
 const BURN_SIZE_M = { depot: 9, tank: 4, tor: 4.5, pantsir: 4.5, boat: 2.5 };
 const PROP_LANDED = 1;
-const FOOT_Z_M = 3, FOOT_X_M = 1.5, LEAN_MOST_RAD = 0.25, LEAN_SEEN_M = 1200, OFF_GROUND_M = 0.6;   // how a vehicle stands on a slope
+const LEAN_SEEN_M = 1200, OFF_GROUND_M = 0.6;   // how a vehicle stands on a slope (troop-view.js)
 const ROLLED_MOST_M = 6;                      // more than this from one frame to the next and it did not drive there
 const LAMPS_X_M = [-0.96, 0.96], LAMPS_Y_M = 1.32, LAMPS_Z_M = 3.95, LAMPS_SEEN_M = 3500;
 
@@ -122,14 +123,9 @@ function drawHero(heli, dt, moving) {
 
 /** How the ground lies under something that stands on it, as the turns of a group: it stands on its wheels, not in the slope. */
 function leanWithGround(group, ent) {
-  const { map } = game, s = Math.sin(ent.yaw), c = Math.cos(ent.yaw);
-  if (Math.abs(ent.y - map.heightAt(ent.x, ent.z)) > OFF_GROUND_M) return;           // (on a bridge)
-  const along = map.heightAt(ent.x + s * FOOT_Z_M, ent.z - c * FOOT_Z_M) - map.heightAt(ent.x - s * FOOT_Z_M, ent.z + c * FOOT_Z_M);
-  const across = map.heightAt(ent.x + c * FOOT_X_M, ent.z + s * FOOT_X_M) - map.heightAt(ent.x - c * FOOT_X_M, ent.z - s * FOOT_X_M);
-  group.rotation.x = lean(along / (2 * FOOT_Z_M));
-  group.rotation.z = lean(across / (2 * FOOT_X_M));
+  if (Math.abs(ent.y - game.map.heightAt(ent.x, ent.z)) > OFF_GROUND_M) return;           // (on a bridge)
+  leanOnGround(group, game.map, ent.x, ent.z, ent.yaw);
 }
-const lean = slope => Math.max(-LEAN_MOST_RAD, Math.min(LEAN_MOST_RAD, Math.atan(slope)));
 /** One of the vehicles with joints: its turret after the helicopter while it has it, its wheels with the road, what is on its rack. */
 function drawUnit(view, ent, dt, distance) {
   const { group } = view, { heli } = scene, aim = AIMS[ent.kind], turn = unitPose;
@@ -256,6 +252,7 @@ export function updateViews(pose, dt, time) {
   for (const ent of pose.ents) drawEntity(ent, dt, eye, moving);
   drawField(pose, eye);
   drawGuards(pose, game.map, eye, scene.pixels, dt, viewOf);
+  drawTroops(pose, game.map, eye, scene.pixels, dt, viewOf);
   if (pose.wing) drawWing(pose.wing, dt, eye);
   drawTanker(pose.heli, pose.tanker, game.map, eye, dt, time);
   drawBaseLife(pose, game.map, eye, dt, time);

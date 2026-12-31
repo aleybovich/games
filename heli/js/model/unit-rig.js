@@ -7,6 +7,8 @@ import * as STRELA from './actors/strela.js';
 import * as GUN_TRUCK from './actors/gun-truck.js';
 import * as GEPARD from './actors/gepard.js';
 import * as LAUNCHER from './actors/drone-launcher.js';
+import * as T72 from './actors/tank-t72.js';
+import * as BMP from './actors/ifv-bmp.js';
 import { clamp, angleDelta } from './rng.js';
 
 /**
@@ -17,6 +19,9 @@ export const AIMS = {
   tor: { module: TOR, turret: 'turret', tilt: 'trackRadar', least: -0.41, most: 0.2, missiles: ['missile'], guns: null },
   pantsir: { module: PANTSIR, turret: 'turret', tilt: 'arms', least: -0.42, most: 0.1, missiles: ['missileL', 'missileR'], guns: ['gunL', 'gunR'] },
   strela: { module: STRELA, turret: 'turret', tilt: 'launcher', least: -0.65, most: 0.1, missiles: ['missile'], guns: null },
+  // (the ground war's: a tank only turns toward what it cannot reach)
+  tank: { module: T72, turret: 'turret', tilt: 'gun', least: -0.25, most: 0.08, missiles: null, guns: ['muzzle'] },
+  ifv: { module: BMP, turret: 'turret', tilt: 'gun', least: -1.2, most: 0.08, missiles: null, guns: ['muzzle'] },
   // (ours: guard.js)
   guntruck: { module: GUN_TRUCK, turret: 'turret', tilt: 'gun', least: -1.35, most: 0.17, missiles: null, guns: ['gunL', 'gunR'] },
   gepard: { module: GEPARD, turret: 'turret', tilt: 'guns', least: -1.45, most: 0.12, missiles: null, guns: ['gunL', 'gunR'] },

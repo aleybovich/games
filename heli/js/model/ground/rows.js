@@ -38,3 +38,21 @@ export function trenchOf(id) {
   const lay = ((h ^ (h >>> 15)) >>> 0) % LAYS;
   return { lay, pieces: laid[lay] };
 }
+/** A module like those of model/actors that is a whole row, or the whole trench of a way of laying one, as one thing. what: a piece that comes by the row, or a lay. */
+export function laidOut(module, what) {
+  const pieces = ROWS[what] || laid[what];
+  return {
+    JOINTS: {}, POINTS: {},
+    build(add, options) {
+      for (const { piece, x, z, yaw } of pieces) {
+        const c = Math.cos(yaw), s = Math.sin(yaw), px = (u, w) => x + u * c + w * s, pz = (u, w) => z + w * c - u * s;
+        module.build({
+          joint() {},
+          face: (colour, tag, ...points) => add.face(colour, tag, ...points.map(([u, v, w]) => [px(u, w), v, pz(u, w)])),
+          box: (u, v, w, wide, high, long, colour, tag, turn = 0) => add.box(px(u, w), v, pz(u, w), wide, high, long, colour, tag, turn + yaw),
+          cyl: (au, av, aw, bu, bv, bw, radius, colour, tag) => add.cyl(px(au, aw), av, pz(au, aw), px(bu, bw), bv, pz(bu, bw), radius, colour, tag),
+        }, { ...options, piece });
+      }
+    },
+  };
+}

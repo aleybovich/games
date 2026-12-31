@@ -55,7 +55,7 @@ const LINES = {
 export function newTalk(seed) {
   return { seed: (seed * 17 + 5) | 0, quietT: 0, idleT: 0, waiting: null, last: { idleWait: 0 }, told: [], sight: [], hp: 100, leaks: 0, clear: true, hello: false };
 }
-const ON_GROUND = { zu23: 'anti-aircraft gun', manpads: 'Igla team', strela: 'Strela', launcher: 'launcher', depot: 'ammunition', radar: 'radar', truck: 'lorry', btr: 'BTR', artillery: 'howitzer', tank: 'tank' };
+const ON_GROUND = { zu23: 'anti-aircraft gun', manpads: 'Igla team', strela: 'Strela', launcher: 'launcher', depot: 'ammunition', radar: 'radar', truck: 'lorry', btr: 'BTR', artillery: 'howitzer', tank: 'tank', ifv: 'BMP', gunpit: 'howitzer', mortar: 'mortar', nest: 'machine gun' };
 const short = kind => ON_GROUND[kind] || (kind === 'geran2armed' ? 'Geran' : AIR[kind] ? AIR[kind].name : kind);
 /** Any line of the kind but the one said last. */
 function pick(talk, name) {

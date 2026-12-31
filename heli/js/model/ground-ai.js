@@ -23,6 +23,7 @@ const REACH_M = 25;
 function stepRoute(ent, spec, dt) {
   const ai = ent.ai, route = ent.route;
   if (ai.mode === 'convoy') return;                    // (front-supply.js has set it down on its road)
+  if (ai.mode === 'field') { ent.x += ent.vx * dt; ent.z += ent.vz * dt; return; }          // (front-field.js says where to)
   ent.speed = 0;
   ent.vx = 0;
   ent.vz = 0;
@@ -107,7 +108,7 @@ function stepDefence(state, map, ent, spec, easy, dt) {
   const sees = clearSight(state, map, ent.x, ent.y + eyeM, ent.z, heli.x, heli.y, heli.z);
   if (spec.sam) stepSam(state, map, ent, spec, range, sees, easy, dt);
   if (spec.gunRangeM && sees && range <= spec.gunRangeM && !heli.landed) {
-    enemyGun(state, ent, spec.gunRangeM, easy ? DEFENCE.EASY_GUN_FACTOR : 1, dt);
+    enemyGun(state, ent, spec.gunRangeM, (easy ? DEFENCE.EASY_GUN_FACTOR : 1) * (spec.gunShare || 1), dt);
   }
 }
 
@@ -149,7 +150,7 @@ export function threatRings(state) {
     const rangeM = defenceRangeM(kind, threats, cue);
     if (rangeM > 0) rings.push({ id, x, z, rangeM, kind });
   };
-  for (const ent of state.ents) if (ent.alive && ent.seen && isAirDefence(ent)) add(ent.id, ent.x, ent.z, ent.kind, ent.ai.cue);
+  for (const ent of state.ents) if (ent.alive && ent.seen && isAirDefence(ent) && !GROUND[ent.kind].near) add(ent.id, ent.x, ent.z, ent.kind, ent.ai.cue);
   if (!state.front) return rings;
   POSTS.forEach((place, i) => place.units.forEach(([kind], k) => {
     const unit = holderAt(state.front, i).units[k];

@@ -170,4 +170,4 @@ export function wreckOf(group) {
 
 export { KILL_MARKS };
 export { dimLamps } from './models-paint.js';
-export { dimUnits, leaveAsItWas, poseUnit, restUnit } from './models-units.js';
+export { dimUnits, footOf, isShown, leaveAsItWas, poseUnit, restUnit } from './models-units.js';

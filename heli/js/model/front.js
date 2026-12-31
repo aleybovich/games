@@ -29,6 +29,7 @@ import { adviceNow, newAdvice, tickAdvice } from './front-advice.js';
 import { newDay, tickDay } from './front-day.js';
 import { newBorder, tickBorder } from './front-border.js';
 import { groundFor, showWar, tickWar } from './front-war.js';
+import { tickTroops } from './front-field.js';
 import { endFpv, newFpv, tickFpv } from './fpv.js';
 import { mendPosts, passHunt } from './guard-hunt.js';
 import { mendGuard, newGuard, passGuard, restGuard, stepGuard } from './guard.js';
@@ -500,6 +501,7 @@ export function stepFront(state, map, dt) {
   front.tickT = 0;
   tickLedger(state, map);
   tickWar(state, map, passed);
+  tickTroops(state, map);
   tickStrikes(state, map, (i, base, size) => sendRaid(state, map, i, base, 'base:' + base.id, size));
   tickRaids(state, map);
   tickPatrol(state, map);

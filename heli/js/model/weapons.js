@@ -10,6 +10,7 @@ import { nextRandom, clamp, angleDelta, approach } from './rng.js';
 import { isBeyond } from './front-border.js';
 import { clearSight, wallOnWay, wreck, blastSolids, ownFireOn, treeScreen } from './obstacles.js';
 import { muzzleOf } from './unit-rig.js';
+import { burstOnTroops } from './front-field.js';
 
 const G_MS2 = 9.81;
 const BURST_S = 1 / GUNNERY.BURSTS_PER_S;
@@ -150,7 +151,8 @@ export function damageEntity(state, ent, dmg, by) {
   if (ent.hp <= 0) killEntity(state, ent, by);
 }
 /** Everything on the ground or the water within `radius` of a burst takes its share. */
-function blast(state, x, y, z, radius, damage, by, direct) {
+function blast(state, map, x, y, z, radius, damage, by, direct) {
+  burstOnTroops(state, map, x, z, radius, damage);
   const ents = state.ents;
   for (let i = 0; i < ents.length; i++) {
     const ent = ents[i];
@@ -889,12 +891,12 @@ function stepAtgm(state, map, shot, dt) {
     shot.y = shot.ty;
     shot.z = shot.tz;
     endShot(state, shot, ATGM.BLAST_M, surfaceKind(map, shot.x, shot.z));
-    blast(state, shot.x, shot.y, shot.z, ATGM.BLAST_M, spec.damage, 'atgm', ent && ent.alive ? ent : null);
+    blast(state, map, shot.x, shot.y, shot.z, ATGM.BLAST_M, spec.damage, 'atgm', ent && ent.alive ? ent : null);
     return;
   }
   if (shot.y <= map.heightAt(shot.x, shot.z)) {
     endShot(state, shot, ATGM.BLAST_M, surfaceKind(map, shot.x, shot.z));
-    blast(state, shot.x, shot.y, shot.z, ATGM.BLAST_M, spec.damage, 'atgm', null);
+    blast(state, map, shot.x, shot.y, shot.z, ATGM.BLAST_M, spec.damage, 'atgm', null);
     blastSolids(state, map, shot.x, shot.y, shot.z, SOLID.SHOT_RUIN_M, SOLID.OWN_KG.shturm, SOLID.OWN_FIRE_M.shturm);
     return;
   }
@@ -928,7 +930,7 @@ function stepRocket(state, map, shot, dt) {
   if (shot.y <= ground) {
     shot.y = ground;
     endShot(state, shot, ROCKET.BLAST_M * 0.6, surfaceKind(map, shot.x, shot.z));
-    blast(state, shot.x, shot.y, shot.z, ROCKET.BLAST_M, ROCKET.DAMAGE, 'rocket', null);
+    blast(state, map, shot.x, shot.y, shot.z, ROCKET.BLAST_M, ROCKET.DAMAGE, 'rocket', null);
     blastSolids(state, map, shot.x, shot.y, shot.z, SOLID.SHOT_RUIN_M, SOLID.OWN_KG.s8, SOLID.OWN_FIRE_M.s8);
     return;
   }
@@ -1038,10 +1040,10 @@ function meetWall(state, map, shot, fromX, fromY, fromZ) {
   shot.z = fromZ + (shot.z - fromZ) * hit.t;
   if (shot.kind === 's8') {
     endShot(state, shot, ROCKET.BLAST_M * 0.6, 'ground');
-    blast(state, shot.x, shot.y, shot.z, ROCKET.BLAST_M, ROCKET.DAMAGE, 'rocket', null);
+    blast(state, map, shot.x, shot.y, shot.z, ROCKET.BLAST_M, ROCKET.DAMAGE, 'rocket', null);
   } else if (shot.kind === 'shturm') {
     endShot(state, shot, ATGM.BLAST_M, 'ground');
-    blast(state, shot.x, shot.y, shot.z, ATGM.BLAST_M, SHOT.shturm.damage, 'atgm', null);
+    blast(state, map, shot.x, shot.y, shot.z, ATGM.BLAST_M, SHOT.shturm.damage, 'atgm', null);
   } else {
     endShot(state, shot, MISSILE.MISS_POP_M, 'ground');
   }

@@ -23,6 +23,16 @@ import * as FPV from '../model/actors/fpv.js';
 import * as F16 from '../model/actors/f16.js';
 import * as INTERCEPTOR from '../model/actors/interceptor.js';
 import * as STAND from '../model/actors/interceptor-stand.js';
+import * as T72 from '../model/actors/tank-t72.js';
+import * as LEOPARD from '../model/actors/tank-leopard.js';
+import * as BMP from '../model/actors/ifv-bmp.js';
+import * as M113 from '../model/actors/apc-m113.js';
+import * as GUN_PIT from '../model/actors/gun-pit.js';
+import * as MORTAR_PIT from '../model/actors/mortar-pit.js';
+import * as SQUAD from '../model/actors/squad.js';
+import * as TRENCH from '../model/actors/trench-kit.js';
+import * as WORKS from '../model/actors/field-works.js';
+import { LAYS, laidOut } from '../model/ground/rows.js';
 import { GUARD } from '../model/config.js';
 
 // The module of the dumps paints its second look, the rocket boxes, in the colours it has for what is burnt out: these are the
@@ -34,7 +44,8 @@ const UNBURNT = { 0x393635: 0x49563b, 0x524b43: 0x64704c, 0x242425: 0x333f2e, 0x
  * spin: [joint, rad/s] of an aerial that goes round; reachM: nothing of it is farther than this from a metre over its origin;
  * px: pixels a metre of it is on the screen down to which it is drawn whole, under that its body alone (else NEAR_PX): what has
  * large parts that the body alone lacks keeps them longer; repaint: colours to change; also: more joints that go round as `spin` does;
- * rest: angles about x that joints have while nothing moves them.
+ * rest: angles about x that joints have while nothing moves them; options: more for its module's build(); least: pixels a metre under
+ * which it is not drawn at all; foot: how far from its middle it feels how the ground lies, [along, across].
  */
 const KINDS = {
   tor: { module: TOR, looks: [0], burnt: 1, spin: ['searchRadar', 3], reachM: 6.5 },
@@ -57,7 +68,24 @@ const KINDS = {
   f16: { module: F16, looks: [0], spin: null, reachM: 9 },
   jammer: { module: JAMMER, looks: [0], burnt: 1, spin: null, reachM: 7 },
   stand: { module: STAND, looks: [0], burnt: 1, spin: null, reachM: 4 },
+  // the ground war's, theirs and ours (model/front-field.js: modelOf)
+  tank: { module: T72, looks: [0], burnt: 1, spin: null, reachM: 8, options: { cage: true } },
+  leopard: { module: LEOPARD, looks: [0], burnt: 1, spin: null, reachM: 8 },
+  ifv: { module: BMP, looks: [0], burnt: 1, spin: null, reachM: 6 },
+  m113: { module: M113, looks: [0], burnt: 1, spin: null, reachM: 5 },
 };
+for (const [whose, theirs] of [['us', false], ['them', true]]) {
+  const mine = theirs ? '' : 'us', add = (kind, module, options, rest) => { KINDS[kind] = { module, looks: [0], burnt: 1, spin: null, options: { theirs, ...options }, ...rest }; };
+  add('gunpit' + mine, GUN_PIT, {}, { reachM: 8 });
+  add('mortar' + mine, MORTAR_PIT, {}, { reachM: 5, px: 5 });
+  add('nest' + mine, WORKS, { piece: 'nest' }, { reachM: 6, px: 5 });
+  add('dugout' + whose, TRENCH, { piece: 'dugout' }, { reachM: 7, px: 3, least: 0.25 });
+  add('crates' + whose, WORKS, { piece: 'crates' }, { reachM: 6, px: 5, least: 0.4 });
+  for (const piece of ['kneeling', 'lying', 'walking']) add(piece + whose, SQUAD, { piece }, { reachM: 9, px: 6, least: 0.8 });
+  add('walking' + whose + '2', SQUAD, { piece: 'walking', step: 1 }, { reachM: 9, px: 6, least: 0.8 });
+  for (const piece of ['teeth', 'wire']) add(piece + whose, laidOut(WORKS, piece), {}, { reachM: 52, px: piece === 'wire' ? 6 : 2.5, least: piece === 'wire' ? 0.8 : 0.35, foot: [3, 40] });
+  for (let lay = 0; lay < LAYS; lay++) add('trench' + whose + lay, laidOut(TRENCH, lay), {}, { reachM: 52, px: 2.5, least: 0.2, foot: [4, 36] });
+}
 export const UNIT_KINDS = Object.keys(KINDS);
 
 const NEAR_PX = 2, KEEP = 0.88;        // see px above; and it changes back only when it is smaller by this
@@ -74,7 +102,7 @@ let rackPaint = null;
 export function buildUnits(geran) {
   for (const kind of UNIT_KINDS) {
     if (cut[kind]) continue;
-    const { module, looks, burnt, repaint } = KINDS[kind], make = (variant, detail) => actorGeometry(module, { variant, detail }, [], repaint);
+    const { module, looks, burnt, repaint, options } = KINDS[kind], make = (variant, detail) => actorGeometry(module, { ...options, variant, detail }, [], repaint);
     cut[kind] = { near: looks.map(look => make(look, true)), far: looks.map(look => make(look, false)), burntNear: burnt ? make(burnt, true) : null, burntFar: burnt ? make(burnt, false) : null };
   }
   if (!racks) buildRacks(geran);
@@ -158,6 +186,9 @@ export function restUnit(group) {
   rest(unit);
   unit.moved = true;
 }
+/** Whether a kind is drawn at all at so many pixels a metre; and how far from its middle it feels the ground, or null. */
+export const isShown = (kind, px) => px >= (KINDS[kind].least || 0);
+export const footOf = kind => KINDS[kind].foot || null;
 /** What is left of a vehicle stands as it stood when it was hit: its turret, its wheels. */
 export function leaveAsItWas(group, before) {
   const from = before.userData.unit.rig.joints, to = group.userData.unit;

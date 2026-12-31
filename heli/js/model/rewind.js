@@ -124,6 +124,7 @@ export function poseAt(history, t) {
     for (const key of ['yaw', 'pitch', 'roll', 'turretYaw', 'turretPitch']) pose.wing[key] = turn(wing[key], (then || wing)[key], share);
   }
   if (from.state.front && from.state.front.guard) pose.guard = guardPose(from.state.front.guard, to.state.front && to.state.front.guard, share, ahead);
+  if (from.state.front) pose.front = { ground: from.state.front.ground };       // (that there is a war on the ground: game/troop-view.js)
   pose.tanker = tankerPose(from.state.tanker, to.state.tanker, ahead);
   pose.crew = from.state.crew ? { ...from.state.crew, t: from.state.crew.t + ahead } : null;       // (a clock too: crew-act.js)
   pose.ruins = from.state.ruins;

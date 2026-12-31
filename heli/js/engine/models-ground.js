@@ -166,40 +166,6 @@ function buildBtr() {
   return unit(shapes, glass, { muzzle: [0.15, 2.8, -3.9], exhausts: [[1.15, 2.2, 3.2]] });
 }
 
-function buildTank() {
-  const shapes = [];
-  // T-72: a low hull, the tracks half hidden by skirts, the round turret and a very long gun
-  shapes.push(green(slab([[-3.45, 1.0], [-2.55, 1.42], [3.3, 1.42], [3.45, 1.2], [3.45, 0.8], [3.0, 0.5], [-2.9, 0.5]], 2.2)));
-  tracks(shapes, belt(-3.42, 3.45, 1.0), 0.58, 2.8, 0.38, [-2.6, -1.6, -0.6, 0.4, 1.4, 2.4]);
-  for (const side of [-1, 1]) {
-    shapes.push(green(move(box(0.7, 0.07, 6.6), side * 1.42, 1.42, 0), 0.9));
-    shapes.push(worn(move(box(0.05, 0.5, 5.6), side * 1.73, 1.15, 0.2), dusty(mix(GREEN, DARK, 0.3), 1.6, 0.7)));
-  }
-  const turretZ = -0.35;
-  headlamps(shapes, 0.85, 1.28, -2.95);
-  shapes.push(dark(move(box(1.7, 0.03, 0.9), 0, 1.435, 2.5)));
-  // blocks of reactive armour on the glacis and round the front of the turret
-  for (let i = 0; i < 4; i++) shapes.push(green(move(turn(box(0.46, 0.09, 0.5), 0.44, 0, 0), -0.78 + i * 0.52, 1.24, -3.02), 0.82));
-  for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
-    const angle = side * (0.42 + i * 0.36);
-    shapes.push(green(move(turn(box(0.42, 0.3, 0.14), 0.35, -angle, 0), Math.sin(angle) * 1.4, 1.72, turretZ - Math.cos(angle) * 1.52), 0.82));
-  }
-  const dome = turn(spin([[0, 1.38], [0.22, 1.36], [0.52, 1.05], [0.72, 0.5], [0.78, 0]], 14, 50), -Math.PI / 2, 0, 0);
-  shapes.push(green(move(stretch(dome, 1, 1, 1.12), 0, 1.42, turretZ)));
-  const gunFrom = [0, 1.85, turretZ - 1.3], gunTo = [0, 1.98, turretZ - 6.1];
-  shapes.push(green(rod(gunFrom, gunTo, 0.085, 8)));
-  shapes.push(green(rod([0, 1.91, turretZ - 3.3], [0, 1.935, turretZ - 4.2], 0.13, 8)));
-  shapes.push(green(move(box(0.7, 0.5, 0.7), 0, 1.85, turretZ - 1.25), 0.9));
-  // the commander's cupola with its machine gun, the searchlight, and the stowage round the back of the turret
-  shapes.push(green(move(post(0.32, 0.36, 0.22, 8), 0.55, 2.25, turretZ + 0.1)));
-  shapes.push(dark(rod([0.55, 2.5, turretZ + 0.4], [0.55, 2.62, turretZ - 1.0], 0.03, 5)));
-  shapes.push(steel(move(box(0.36, 0.3, 0.2), 0.75, 1.95, turretZ - 1.2)));
-  shapes.push(green(move(box(1.5, 0.35, 0.45), 0, 1.85, turretZ + 1.45), 0.85));
-  // two fuel drums and the unditching log across the tail
-  for (const side of [-1, 1]) shapes.push(green(move(turn(tube(0.29, 0.29, 0.95, 8), 0, Math.PI / 2, 0), side * 0.55, 1.5, 3.62), 0.9));
-  shapes.push(worn(move(turn(tube(0.13, 0.13, 2.6, 6), 0, Math.PI / 2, 0), 0, 1.0, 3.6), lin(0x5a442c)));
-  return unit(shapes, null, { muzzle: gunTo, exhausts: [[-1.5, 1.3, 1.0]] });
-}
 
 /* ---------- on the water ---------- */
 
@@ -275,4 +241,4 @@ function buildArtillery() {
   return unit(shapes, null, { muzzle });
 }
 
-export const GROUND_BUILDERS = { manpads: buildManpads, zu23: buildZu23, btr: buildBtr, tank: buildTank, boat: buildBoat, artillery: buildArtillery };
+export const GROUND_BUILDERS = { manpads: buildManpads, zu23: buildZu23, btr: buildBtr, boat: buildBoat, artillery: buildArtillery };
