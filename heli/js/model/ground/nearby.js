@@ -137,11 +137,11 @@ export function thingsNear(war, front, x, z, reachM, fits) {
         const hurt = front.hits[id], destroyed = hurt && hurt[0] >= code.hp;
         const one = { id, kind: Array.isArray(code.kind) ? code.kind[side] : code.kind, side: SIDES[side], x: at.x, z: at.z, headingDeg: (at.headingDeg + thing.turn + 360) % 360, state: destroyed ? 'burnt' : thing.state };
         if (thing.piece) one.piece = thing.piece;
-        out.push([m, one]);
+        out.push([thing.drives ? m / 4 : m, one]);
       });
     }
   }
-  // the nearest first; what is far off is left out when there is too much
+  // the nearest first, and an attack before what only stands there; what is far off is left out when there is too much
   return out.sort((a, b) => a[0] - b[0] || (a[1].id < b[1].id ? -1 : 1)).slice(0, MOST).map(([, one]) => one);
 }
 
