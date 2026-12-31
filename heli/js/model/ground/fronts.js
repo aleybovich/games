@@ -4,8 +4,9 @@
 import { readLanes } from './lanes.js';
 import { LANES as south } from '../../regions/south/lanes.js';
 import { LANES as kharkiv } from '../../regions/kharkiv/lanes.js';
+import { LANES as donbas } from '../../regions/donbas/lanes.js';
 
-const FILES = [south, kharkiv];
+const FILES = [south, kharkiv, donbas];
 const opened = new Map();
 export const FRONT_IDS = FILES.map(file => file.id);
 /** A region's lanes, read once. */

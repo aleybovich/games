@@ -84,3 +84,20 @@ test('without the map nothing is stood where the lanes know of water', () => {
     }
   }
 });
+
+test('of an attack only the vehicle that was hit is lost, however few there are', () => {
+  for (const phase of ['gathering', 'attacking']) {
+    const war = newWar(3);
+    let hot;
+    for (let q = 0; q < 2400 && !hot; q++) { stepWar(war, 0.25); hot = hotLanes(war, 'kharkiv').find(one => one.side === 'them' && one.phase === phase && !one.crossing && one.hoursLeft < 3); }
+    const lane = war.fronts.find(front => front.id === 'kharkiv').lanes[hot.laneId];
+    lane.side[1][1] = 4; lane.op.vehicles = phase === 'attacking' ? 4 : 0;
+    const see = () => nearby(war, 'kharkiv', hot.x, hot.z, 14000).filter(one => one.id.startsWith(`${hot.laneId}t-`) && /-(ta|if)1\d-/.test(one.id));
+    const before = see(), alive = before.filter(one => one.state !== 'burnt').map(one => one.id);
+    assert.ok(alive.length >= 3, `${phase}: ${alive.length} vehicles`);
+    for (const id of alive.slice(0, 2)) assert.equal(hit(war, 'kharkiv', id, 999).destroyed, true);
+    const now = see();
+    assert.deepEqual(now.map(one => one.id).sort(), before.map(one => one.id).sort(), phase);
+    assert.deepEqual(now.filter(one => one.state !== 'burnt').map(one => one.id).sort(), alive.slice(2).sort(), phase);
+  }
+});

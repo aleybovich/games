@@ -93,10 +93,17 @@ function thingsOf(war, front, own, lane, side, each) {
     return;
   }
   // an attack: they come up from far behind, stand together out of reach of mortars, and go forward one after another
-  const vehicles = Math.min(8, Math.max(mine.vehicles || 0, Math.round(row[ARMOUR]))), gone = Math.min(vehicles, Math.max(0, Math.round((mine.vehicles || row[ARMOUR]) - row[ARMOUR])));
-  const hours = mine.whole - mine.left + (war.hours - war.ticks * WAR.TICK_H), stamp = Math.round(mine.begun * 4), middle = first + perLane * 0.5;
+  const codeOf = i => (i % 3 === 2 ? 'ta' : 'if'), stampOf = Math.round(mine.begun * 4);
+  // (what the player destroyed has left the lane's numbers already, and burns where it was hit: it is neither missing nor lost twice)
+  let shot = 0, cost = 0;
+  for (let i = 0; i < 8; i++) {
+    const code = codeOf(i), hurt = front.hits[`${own.index}${side ? 't' : 'u'}-${code}${10 + i}-${stampOf}`];
+    if (hurt && hurt[0] >= KINDS[code].hp) { shot += 1; cost += KINDS[code].costs[1]; }
+  }
+  const armour = row[ARMOUR] + cost, vehicles = Math.min(8, Math.max(mine.vehicles || 0, Math.round(armour), shot)), gone = Math.min(vehicles, Math.max(0, Math.round((mine.vehicles || armour) - armour)));
+  const hours = mine.whole - mine.left + (war.hours - war.ticks * WAR.TICK_H), stamp = stampOf, middle = first + perLane * 0.5;
   for (let i = 0; i < vehicles + 3; i++) {
-    const onFoot = i >= vehicles, code = onFoot ? 'sq' : i % 3 === 2 ? 'ta' : 'if', slot = onFoot ? 10 + i - vehicles : 10 + i;
+    const onFoot = i >= vehicles, code = onFoot ? 'sq' : codeOf(i), slot = onFoot ? 10 + i - vehicles : 10 + i;
     const camp = 4300 + 130 * (i % 4), side1 = (Math.floor(i / 4) - 0.5) * 0.22 + (mark(own.index, i, 16) - 0.5) * 0.08, goal = 130 + 260 * mark(own.index, i, 17) ** 2, wide = ((i * 0.31) % 1 - 0.5) * perLane * 0.09;
     if (!mine.phase) {
       const way = (hours - i * 0.3) / 1.1;
