@@ -400,7 +400,11 @@ export function initFlow() {
   on('cmd:start', id => (id === 'world' ? newWorld() : start(id)));
   on('cmd:world', goOn);
   on('cmd:new-heli', nextHelicopter);
-  on('cmd:new-war', () => { toTitle(); emit('cmd:brief', 'world'); });
+  on('cmd:new-war', () => {
+    toTitle();
+    // (unless another window has one already: it is on the title now)
+    if (!game.war || game.war.over) emit('cmd:brief', 'world');
+  });
   if (current().campaign) {
     on('cmd:campaign-new', () => {
       game.campaign = newCampaign((Math.random() * 1e9) | 0);
