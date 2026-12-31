@@ -203,6 +203,8 @@ test('an end cannot be undone: not by a fight in the same tick, by help, by a hi
   const mended = mendWar({ ...JSON.parse(text(war)), over: [1, 3] });
   assert.equal(mended.over, undefined);
   assert.equal(mended.fronts[2].told, 0);
+  third.told = { toString: 0 };
+  assert.equal(mendWar(JSON.parse(text(war))).fronts[2].told, 0);
 });
 
 test('good play wins a front in the time in which none loses it, and wearing out is told once until it is better', () => {

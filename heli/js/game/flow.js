@@ -15,7 +15,7 @@ import { current } from '../model/region.js';
 import { newCampaign, nightOf, applyNight, saveCampaign } from '../model/campaign.js';
 import { newHelicopter } from '../model/front.js';
 import { readWorld, resumeWorld, saveWorld, forgetWar } from '../model/front-save.js';
-import { endHere, isOver, isStale, keptStatus, readGround, showWar } from '../model/front-war.js';
+import { endHere, frontsOver, isAtWar, isOver, isStale, keptStatus, readGround, showWar } from '../model/front-war.js';
 import { forgetFronts, recordSortie, bookFront, saveCareer, saveSettings } from '../model/career.js';
 import { liftWords } from '../model/tanker.js';
 import { AIR, GROUND, WORLD } from '../model/config.js';
@@ -73,6 +73,7 @@ function readyNight() {
 const inWorld = () => Boolean(game.sim && game.sim.front);
 /** Saves the world as it is this moment, and books what was shot down since the last time. */
 let keptSim = null, keptAt = '';
+let overs = 0;                        // how many fronts were over a moment ago
 let unkept = null;                    // an end that could not be written down: it holds all the same while the page is open
 const moment = () => game.sim.t + game.sim.front.down + game.sim.front.lost;
 function keepWorld() {
@@ -98,7 +99,7 @@ function newWorld() {
   const anew = game.world || Boolean(game.war && (game.war.over || game.war.fronts.some(front => front.over && front.id === current().id)));
   // (a storage that keeps what it has: a new war is flown, and not saved)
   const clean = !anew || forgetWar(storage);
-  if (clean) forgetFronts(game.career, anew);
+  if (clean) forgetFronts(game.career, anew && isAtWar);
   unkept = null;
   game.world = false;
   start('world', clean);
@@ -134,6 +135,7 @@ function takeOff(missionId, sim) {
   game.missionId = missionId;
   game.sim = sim;
   game.history = createHistory();
+  overs = frontsOver(sim.front);
   game.nav = null;
   game.fast = 0;
   careerBefore = null;
@@ -204,6 +206,8 @@ export function updateFlow(dt) {
   if (game.mode !== 'flight' || game.paused) return;
   sinceKept += dt;
   if (sinceKept > WORLD.SAVE_EVERY_S && inWorld()) keepWorld();
+  // (what has fallen has fallen, on another front too: the rewind goes back no further than that)
+  if (frontsOver(game.sim && game.sim.front) !== overs) { overs = frontsOver(game.sim.front); game.history = createHistory(); keepWorld(); }
   if (endTimer < 0 && inWorld() && isOver(game.sim.front)) {
     endTimer = DEBRIEF_AFTER_FRONT_S;
     endFast();

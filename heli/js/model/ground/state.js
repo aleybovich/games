@@ -91,7 +91,7 @@ function mendFront(was, id, seed, hours) {
     moves: Array.isArray(was.moves) ? was.moves.filter(row => Array.isArray(row) && row.length === 5 && row.every(Number.isFinite)).slice(-WAR.MOVES) : [],
     taken: Array.isArray(was.taken) ? [...new Set(was.taken.filter(index => Number.isInteger(index) && index >= 0 && index < lanes.villages.length))] : [],
     sites: lanes.sites.map((site, i) => { const row = Array.isArray(was.sites) && was.sites.length === lanes.sites.length ? was.sites[i] : null; return row ? [number(row[0], 0, 1e7, 0), [0, 1, 2].includes(row[1]) ? row[1] : 0] : [0, 0]; }),
-    hits: {}, balance: number(was.balance, -100, 100, 0), told: WAR.END.TOLD.includes(Math.abs(was.told)) ? was.told : 0,
+    hits: {}, balance: number(was.balance, -100, 100, 0), told: Number.isFinite(was.told) && WAR.END.TOLD.includes(Math.abs(was.told)) ? was.told : 0,
   };
   for (const [key, row] of Object.entries(was.hits && typeof was.hits === 'object' ? was.hits : {}).slice(-WAR.HITS)) if (Array.isArray(row) && Number.isFinite(row[0]) && Number.isFinite(row[1])) front.hits[key] = [row[0], row[1]];
   if (mendOver(was.over)) front.over = mendOver(was.over);

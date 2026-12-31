@@ -4,7 +4,7 @@
 import { current } from './region.js';
 import { FRONTS } from '../regions/list.js';
 import { newBorder } from './front-border.js';
-import { GROUND_KEY, groundFor, isStale, readGround, saveGround, showWar } from './front-war.js';
+import { GROUND_KEY, groundFor, isAtWar, isStale, readGround, saveGround, showWar } from './front-war.js';
 import { newFpv } from './fpv.js';
 import { newFighter } from './fighter.js';
 import { mendGuard } from './guard.js';
@@ -53,9 +53,9 @@ export function saveWorld(storage, state) {
     return false;
   }
 }
-/** Everything begins anew: the war is one for all fronts, so the world of each goes with it. Returns whether it is all gone. */
+/** Everything begins anew: the war is one for all fronts, so the world of each goes with it. (A region without a part in it has only its own.) Returns whether it is all gone. */
 export function forgetWar(storage) {
-  const keys = [GROUND_KEY, WORLD_KEY, ...FRONTS.map(front => keyOf(front.id))];
+  const keys = isAtWar ? [GROUND_KEY, ...FRONTS.map(front => keyOf(front.id))] : [WORLD_KEY];
   try {
     for (const key of keys) storage.removeItem(key);
     return keys.every(key => storage.getItem(key) === null);

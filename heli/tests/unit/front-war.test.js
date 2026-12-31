@@ -5,7 +5,7 @@ import { realMap } from './real-map.mjs';
 import { createSim, stepSim } from '../../js/model/sim.js';
 import { COVER } from '../../js/model/mapdata.js';
 import { STEP_S } from '../../js/model/config.js';
-import { GROUND_KEY, attacksOf, endHere, isLost, isOver, isStale, keptStatus, showWar, tickWar } from '../../js/model/front-war.js';
+import { GROUND_KEY, attacksOf, endHere, frontsOver, isLost, isOver, isStale, keptStatus, showWar, tickWar } from '../../js/model/front-war.js';
 import { balanceLines, standWords, warLine, wordsOf } from '../../js/model/front-war-words.js';
 import { forgetWar, readWorld, resumeWorld, saveWorld } from '../../js/model/front-save.js';
 import { hasFront, heldByThem, newWar, stepWar } from '../../js/model/ground/index.js';
@@ -124,6 +124,14 @@ test('a war that was begun anew elsewhere is not overwritten by the old one, and
   assert.equal(isStale(storage, old), true);
   assert.equal(saveWorld(storage, old), false);
   assert.equal(JSON.stringify(storage.data), before);
+  // the same war, and a front was won in the other window
+  const ahead = JSON.parse(JSON.stringify(old.front.ground));
+  ahead.fronts[1].over = [0, 5];
+  storage.setItem(GROUND_KEY, JSON.stringify(ahead));
+  assert.equal(saveWorld(storage, old), false);
+  old.front.ground.fronts[1].over = [0, 5];
+  assert.ok(saveWorld(storage, old));
+  assert.equal(frontsOver(old.front), 1);
   storage.setItem(GROUND_KEY, JSON.stringify({ seed: 5, fronts: 'none' }));
   assert.ok(saveWorld(storage, old), 'a kept war nobody can read is no reason to lose this one');
   assert.equal(forgetWar({ ...storage, removeItem() {} }), false);

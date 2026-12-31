@@ -38,8 +38,7 @@ bookFront(career, { drone: 2 });
 assert.equal(career.kills.drone, 10);
 forgetWar(storage);
 assert.equal(data[WORLD_KEY], undefined);
-assert.equal(data['shahedhunter.world.v1'], undefined);          // (one war: every front begins anew)
-data['shahedhunter.world.v1'] = south;
+assert.equal(data['shahedhunter.world.v1'], south);              // (a region without a part in the war has only its own world to forget)
 career[FRONT_KEY] = {};
 bookFront(career, { drone: 1 });
 saveCareer(storage, career);

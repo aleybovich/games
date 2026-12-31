@@ -138,11 +138,15 @@ export function readGround(storage) {
   try { return JSON.parse(storage.getItem(GROUND_KEY)) || null; } catch (error) { return null; }
 }
 export const saveGround = (storage, ground) => { if (ground) storage.setItem(GROUND_KEY, JSON.stringify(ground)); };
-/** Whether the war that is kept is another than this one: begun anew in another window since. (A kept one that cannot be read does not count.) */
+/** Whether this region has a part in the war at all. */
+export const isAtWar = hasFront(id);
+/** Whether the war that is kept has gone past this one in another window: begun anew, or with a front over that is not over here. (One that cannot be read does not count.) */
 export function isStale(storage, state) {
-  const { ground } = state.front, kept = ground ? readGround(storage) : null;
-  return Boolean(kept && kept.seed !== ground.seed && mendWar(kept));
+  const { ground } = state.front, kept = ground ? mendWar(readGround(storage)) : null;
+  return Boolean(kept && (kept.seed !== ground.seed || kept.fronts.some((front, i) => front.over && !(ground.fronts[i].over && ground.fronts[i].over[0] === front.over[0]))));
 }
+/** How many fronts are over in a flight. */
+export const frontsOver = front => (front && front.ground ? front.ground.fronts.filter(one => one.over).length : 0);
 /** How the war stands that is kept, for the title (ground/end.js: statusOf), or null when there is none. */
 export function keptStatus(storage) {
   const war = hasFront(id) ? mendWar(readGround(storage)) : null;
