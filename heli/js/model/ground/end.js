@@ -59,12 +59,12 @@ export function wear(war, front, hours, counts) {
 }
 const endOf = one => (one.over ? { side: SIDES[one.over[0]], at: one.over[1] } : null);
 /**
- * How it stands, for the screens: { over: null or { side: who won, at }, fronts: [{ id, balance, over, lostKm (less than nothing: won),
+ * How it stands, for the screens: { seed: which war it is, over: null or { side: who won, at }, fronts: [{ id, balance, over, lostKm (less than nothing: won),
  * ours: [places out of work, of how many], theirs }] }.
  */
 export function statusOf(war) {
   return {
-    over: endOf(war),
+    seed: war.seed, over: endOf(war),
     fronts: war.fronts.map(front => {
       const [ours, theirs] = placesOut(front, war.hours);
       return { id: front.id, balance: front.balance, over: endOf(front), lostKm: Math.round(lostKm(front) * 10) / 10, ours, theirs };
