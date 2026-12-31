@@ -90,7 +90,7 @@ export function describeTwo(state, put) {
   return wing.order === 'stay' ? 'It takes the guards, then the launchers, where you attack. It keeps out of the reach of the big radar missiles, and flies home when it is hurt or empty.'
     : wing.order === 'guard' ? 'It stops slow drones that come for that place.' : 'It goes for slow drones over our side by itself. Told to come along, it attacks with you.';
 }
-const PLACES = new Set(['site', 'radar', 'dump', 'guns', 'convoy', 'two']);
+const PLACES = new Set(['site', 'radar', 'dump', 'guns', 'convoy', 'attack', 'two']);
 /** What Two can be told with this picked, in the endless world: [[words, order, goal]]. goal: what of it Two can guard, or ''. id: the contact's. */
 export function ordersFor(state, type, goal, id = 0) {
   const { wing } = state, list = [], along = ['Two: come along', 'stay', ''], coast = ['Two: defend ' + WORDS.home, 'hunt', ''];

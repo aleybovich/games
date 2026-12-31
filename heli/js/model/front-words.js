@@ -1,5 +1,6 @@
 // What the screens say about the endless world: the line of what goes on now, a site in a few words, and where things
 // stand. Pure: it reads the state and changes nothing.
+import { isLost } from './front-war.js';
 import { WORDS } from './words.js';
 import { isHunted } from './fpv.js';
 import { GUARDS } from './guard-posts.js';
@@ -61,9 +62,9 @@ export function batteryFacts(front, b) {
 }
 /** What hit a closed base of ours, how long it takes and where to go instead; '' for one that is open. */
 export function shutNote(state, base) {
-  const { shut } = state.front;
+  const { shut, ground } = state.front, other = nearestBase(state, base.x, base.z, true);
+  if (isLost(ground, base.id)) return 'The front has gone past it. It opens again some hours after our side has driven them back.' + (other ? ` The nearest open one is ${other.name}.` : '');
   if (!shut || shut.base !== base.id) return '';
-  const other = nearestBase(state, base.x, base.z, true);
   return `${shut.by === 'guns' ? 'Shelled by howitzers' : 'Hit by drones'}: no fuel or weapons here until it is mended.`
     + (hasBridge(state) ? '' : ' With the bridge down that takes longer.') + (other ? ` The nearest open one is ${other.name}.` : '');
 }

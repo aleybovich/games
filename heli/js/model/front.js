@@ -115,7 +115,7 @@ export function mendLedger(saved) {
 /** Fills the state for the world, with a ledger kept from before or a new one. */
 export function setupFront(state, map, kept, ground = null) {
   state.front = kept ? mendLedger(kept.front) : newLedger();
-  state.front.ground = groundFor(ground || (kept && kept.front.ground), state.seed);
+  state.front.ground = map.layers ? groundFor(ground || (kept && kept.front.ground), state.seed) : null;
   showWar(map, state);
   for (const asset of state.assets) {
     asset.maxHp = WORLD.PLACE_HP;

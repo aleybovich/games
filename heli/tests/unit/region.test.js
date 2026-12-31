@@ -95,11 +95,17 @@ test('a region with only the endless front', () => {
   execFileSync(process.execPath, [child]);
 });
 
+/** The help as it was before the line moved: without the three pieces about that. */
+function withoutWar(pages) {
+  const told = ['The war on the ground', 'Attacks', 'Starving them'], list = pages.find(page => page.id === 'front').blocks.find(block => block.sections).sections;
+  for (const title of told) list.splice(list.findIndex(([one]) => one === title), 1);
+  return pages;
+}
 test('the south says what it always said: help, briefing and help pictures', async () => {
   const { helpFacts, helpPages } = await import('../../js/ui/help-pages.js');
   const { SCENES } = await import('../../js/ui/help-scenes.js');
   const { WORLD_MISSION } = await import('../../js/model/missions.js');
-  assert.equal(digest([[true, false].map(helpPages), helpFacts(), WORLD_MISSION, SCENES]), 'df070106e7a7693c376a16a79deceda359e6a2d2e746f35d8adcc8e7bb3c9b71');
+  assert.equal(digest([[true, false].map(touch => withoutWar(helpPages(touch))), helpFacts(), WORLD_MISSION, SCENES]), 'df070106e7a7693c376a16a79deceda359e6a2d2e746f35d8adcc8e7bb3c9b71');
 });
 
 test('a second front: the made-up region, whole and with each thing it may lack', async () => {

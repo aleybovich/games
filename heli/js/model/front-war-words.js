@@ -11,8 +11,8 @@ const WORDS = {
   bridgeheadLost: { them: at => `Their men ${at} are back over the river.`, us: at => `Our men ${at} had to come back over the river.` },
   fellBack: { them: at => `They are pulling back ${at}: they have run out of supplies.`, us: at => `Our infantry is pulling back ${at}: it has run out of supplies.` },
 };
-/** A whole sentence for the radio, or '' when it is nothing for this pilot. here: the region the player is in; bases: places.js BASES. */
-export function wordsOf(news, here, bases) {
+/** A whole sentence for the radio, or '' when it is nothing for this pilot. here: the region the player is in; places: the bases and the enemy's sites, by id and name. */
+export function wordsOf(news, here, places) {
   const { type, side, place } = news, name = place && place.name;
   // (from the other fronts only what will be remembered: a town that has changed hands)
   if (type === 'villageLost' || type === 'villageTaken') {
@@ -21,8 +21,12 @@ export function wordsOf(news, here, bases) {
     return name ? `Control: ${what}.` : '';
   }
   if (news.regionId !== here) return '';
+  if (type === 'siteOverrun') {
+    const site = places.find(one => one.id === news.site);
+    return site ? `Control: our side has gone past ${site.name}. What they had there is gone.` : '';
+  }
   if (type.startsWith('base')) {
-    const base = bases.find(one => one.id === news.site);
+    const base = places.find(one => one.id === news.site);
     if (!base) return '';
     return 'Control: ' + (type === 'baseThreatened' ? `they are ${Math.max(1, Math.round(news.km))} kilometres from ${base.name}. If the line moves on, we lose it.`
       : type === 'baseLost' ? `${base.name} is lost. Do not land there.` : `they have been driven back from ${base.name}. The crews will open it again.`);

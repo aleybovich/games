@@ -8,6 +8,7 @@ import { GUARDS } from '../model/guard-posts.js';
 import { gunsUp, isPlotted } from '../model/front-strikes.js';
 import { areaOf, convoyAt, dumpOf, isOnRoad, meetConvoy, wayTo } from '../model/front-supply.js';
 import { batteryFacts, cargoWords, convoyFacts, dumpFacts, playTime, radarFacts } from '../model/front-words.js';
+import { attacksOf } from '../model/front-war.js';
 import { worldToScreen } from '../model/map-model.js';
 
 const TAU = Math.PI * 2, AREA_DASH = [2, 7], WAY_DASH = [7, 5], NO_DASH = [];
@@ -20,7 +21,7 @@ const ways = LAUNCH_SITES.map((place, i) => {
   return [{ pts: Float32Array.from(points.flatMap(p => [p[0], p[1]])), minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) }];
 });
 const areas = RADARS.map(areaOf);
-const kept = { front: null, t: -1, radars: [], dumps: [] };
+const kept = { front: null, t: -1, radars: [], dumps: [], attacks: [] };
 /** What stands of the radars and dumps, worked out twice a second. */
 function factsNow(state) {
   if (kept.front !== state.front || Math.abs(state.t - kept.t) > 0.5) {
@@ -28,6 +29,7 @@ function factsNow(state) {
     kept.t = state.t;
     kept.radars = RADARS.map((place, i) => radarFacts(state.front, i));
     kept.dumps = DUMPS.map((place, i) => dumpFacts(state.front, i));
+    kept.attacks = attacksOf(state.front);
   }
   return kept;
 }
@@ -110,6 +112,41 @@ function cross(ctx, r) {
   ctx.moveTo(P.x + r, P.y - r);
   ctx.lineTo(P.x - r, P.y + r);
 }
+const ARROW_M = 5200, ARROW_LEAST_PX = 17, ARROW_MOST_PX = 60;
+/** The attacks: an arrow over the line the way they go, theirs red, ours blue; hollow while they gather, grey when hardly a vehicle is left. */
+export function paintAttacks(ctx, v, state, map, time, kit) {
+  const { C, isSelected, onScreen, brackets, addTaken, addLabel } = kit;
+  for (const attack of factsNow(state).attacks) {
+    worldToScreen(v, attack.x, attack.z, P);
+    if (!onScreen(v, P, 40)) continue;
+    const theirs = attack.side === 'them', colour = attack.broken ? C.muted : theirs ? C.red : C.blue, long = Math.max(ARROW_LEAST_PX, Math.min(ARROW_MOST_PX, ARROW_M / v.mPerPx));
+    const turn = wayOver(map, attack), s = Math.sin(turn), c = -Math.cos(turn), chosen = isSelected('attack', attack.id);
+    const point = (along, across, to) => ctx[to](P.x + s * along * long - c * across * long, P.y + c * along * long + s * across * long);
+    ctx.beginPath();
+    point(-0.6, 0.16, 'moveTo'); point(0, 0.13, 'lineTo'); point(0, 0.34, 'lineTo'); point(0.55, 0, 'lineTo'); point(0, -0.34, 'lineTo'); point(0, -0.13, 'lineTo'); point(-0.6, -0.16, 'lineTo');
+    ctx.closePath();
+    ctx.fillStyle = attack.phase === 'attacking' && !attack.broken ? colour : theirs ? C.redFill : C.blueFill;
+    ctx.globalAlpha = 0.85;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    addTaken(P.x, P.y, long * 0.5);
+    if (chosen) brackets(ctx, P.x, P.y, long * 0.6 + 4, time);
+    addLabel(attack.name, attack.x, attack.z, chosen ? 20 : theirs ? 9 : 4, 10.5, long * 0.5 + 3, attack.broken ? C.muted : theirs ? C.redText : '#a9d6ff', 600);
+  }
+}
+const ways8 = Array.from({ length: 16 }, (unused, i) => i * Math.PI / 8);
+/** The way an attack goes, as a heading: from the ground of the side that attacks to the other's. */
+function wayOver(map, { x, z, side }) {
+  let sx = 0, sz = 0;
+  for (const a of ways8) for (const far of [1500, 3500]) {
+    const dx = Math.sin(a), dz = -Math.cos(a), way = map.isOccupied(x + dx * far, z + dz * far) === (side === 'them') ? -1 : 1;
+    sx += dx * way; sz += dz * way;
+  }
+  return Math.atan2(sx, -sz);
+}
 /** The radars (a dish), the dumps (stacked boxes), the convoys (a lorry). */
 export function paintPosts(ctx, v, state, time, kit) {
   const { C, isSelected, onScreen, brackets, addTaken, addLabel } = kit, facts = factsNow(state), r = v.mPerPx > 220 ? 6.5 : 8;
@@ -177,6 +214,7 @@ export function paintPosts(ctx, v, state, time, kit) {
 
 /** What of it a tap can land on, added to `items` as map-ui.js: pick has them. */
 export function postItems(state, items) {
+  for (const { id, x, z, name } of attacksOf(state.front)) items.push({ type: 'attack', id, x, z, name, bias: 8 });
   for (const place of RADARS) items.push({ type: 'radar', id: place.id, x: place.x, z: place.z, name: place.name, bias: 5 });
   for (const place of DUMPS) items.push({ type: 'dump', id: place.id, x: place.x, z: place.z, name: place.name, bias: 5 });
   BATTERIES.forEach((place, b) => { if (isPlotted(state.front, b)) items.push({ type: 'guns', id: place.id, x: place.x, z: place.z, name: place.name, bias: 5 }); });
@@ -191,6 +229,7 @@ export function postOf(state, sel) {
   if (sel.type === 'radar') return RADARS.find(place => place.id === sel.id) || null;
   if (sel.type === 'dump') return DUMPS.find(place => place.id === sel.id) || null;
   if (sel.type === 'guns') return BATTERIES.find(place => place.id === sel.id) || null;
+  if (sel.type === 'attack') return (state && state.front && attacksOf(state.front).find(one => one.id === sel.id)) || null;
   const convoy = state && state.front ? state.front.convoys.find(one => one.id === sel.id) : null;
   return convoy && isOnRoad(convoy) ? { ...convoyAt(convoy, spot), convoy } : null;
 }
@@ -199,6 +238,7 @@ export function convoyPoint(state, thing) {
   return meetConvoy(thing.convoy, state.heli, Math.max(HELI.CRUISE_SPEED_MS, state.heli.speed), { x: 0, z: 0, deck: 0 });
 }
 export const POST_ROWS = {
+  attack: [['stands', 'Vehicles'], ['arrives', 'Goes on for'], ['dist', 'Distance'], ['eta', 'Flight time']],
   radar: [['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
   dump: [['stacks', 'Stacks'], ['feeds', 'Feeds'], ['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
   guns: [['stands', 'Howitzers'], ['shells', 'In its reach'], ['guards', 'Guards'], ['behind', 'Behind the front'], ['dist', 'Distance'], ['eta', 'Flight time']],
@@ -208,6 +248,15 @@ const guardWords = guards => (guards.length ? guards.map(kind => GROUND[kind].na
 /** Fills the panel's rows for one of them; put(key, text) and flag(bad) are map-ui.js's. Returns the note under them. */
 export function describePost(state, sel, thing, put, flag) {
   const { front } = state;
+  if (sel.type === 'attack') {
+    const theirs = thing.side === 'them', going = thing.phase === 'attacking';
+    put('eyebrow', `${theirs ? 'Their' : 'Our'} attack · ${going ? 'under way' : 'gathering'}`);
+    flag(theirs);
+    put('stands', `about ${thing.vehicles}`);
+    put('arrives', playTime(thing.hours));
+    return !theirs ? 'Destroy the guns and posts in its way, and it gets further.' : thing.broken ? 'It is broken: hardly a vehicle is left.'
+      : going ? 'If it gets through, the line moves toward us here. Destroy the tanks and carriers.' : 'Their tanks and carriers stand together behind the line. Destroyed there, they do not attack.';
+  }
   if (sel.type === 'convoy') {
     const facts = convoyFacts(front, thing.convoy);
     put('eyebrow', 'Convoy');

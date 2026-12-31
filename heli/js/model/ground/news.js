@@ -30,6 +30,11 @@ function nearestPlace(land, x, z) {
   });
   return [best, roundKm(far)];
 }
+/** The same by its name, for whoever words it: { name, km }. */
+export function placeAt(land, x, z) {
+  const [index, km] = nearestPlace(land, x, z);
+  return { name: index < 0 ? 'the front' : land.lanes.villages[index][0], km };
+}
 const spot = [0, 0];
 /** Where the line is on a lane now, into out [x, z]. */
 export function lanePoint(front, l, out = spot) {

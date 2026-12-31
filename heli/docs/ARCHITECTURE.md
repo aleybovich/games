@@ -86,6 +86,10 @@ heli/
     front-units.js         what every place with units there has in common: awake near the helicopter, numbers elsewhere; which radar is whose
     front-supply.js        its radars, ammunition dumps and convoys: what is sent, what arrives, the lorries on the road
     supply-roads.js        the region's lorry routes by launch site
+    ground/                the war on the ground of all fronts, a sealed piece with its own report (docs/ground/REPORT.md): lanes, supplies, attacks, what stands where
+    front-war.js           that war in the endless world: its clock, the line written into the map, what it is told and what it says, its save
+    front-war-words.js     its news as sentences for the radio
+    front-field.js         its troops near the helicopter: what is a target, what is only seen, what the war hears of a hit
     front-strikes.js       how they hit back at a forward base: anger, howitzer batteries, shells, a base closed and mended
     front-patrol.js        the pair of Ka-52s that looks for a player who has done damage
     front-advice.js        the one thing Control suggests, and why
@@ -149,6 +153,7 @@ heli/
     quality.js             the level of the picture and the scenery: the start, the governor at work, what is remembered, every lever set in one place
     views.js               keeps a 3D object in step with every entity of the simulation
     guard-view.js          our air defence, drawn: vehicles, drones on their pads and in the air, missiles
+    troop-view.js          the troops along the front, drawn, and the shooting between the lines
     camera.js              chase and front-seat cameras, the replay and title cameras, shake
     title.js               what flies behind the title
     tips.js                the tips of the first flights, on the message line; which one about rockets, and when
@@ -461,6 +466,16 @@ come without a show. In the designer's `crew-moves.js` `travel` is metres a seco
   units: a new kind of thing at a site is a row in the region's `places.js` (at the end of its `units`, so that old saves still fit)
   and a price in hours in `WORLD`. `front.radars` and `front.dumps` are kept the same way, by the same code
   (`front-units.js`: `POSTS` is all the places in one list, `holderAt` the ledger's row of each).
+- *The line moves* (`front-war.js`). `front.ground` is the war of all fronts as `model/ground/index.js` keeps it, stepped with the
+  ledger, quietly while the clock runs on without the player. Whoever asks who holds a place asks the map (`isOccupied`), and
+  `showWar` writes the war's line into that layer of the map: always for the state that is being flown, so a rewind, another
+  world or a mission gets its own line back. The first morning is the map as it was baked, to the last cell. `map.heldMark`
+  goes up when the layer has changed: the chart paints the touched pieces anew (`map-model.js: movedPieces`). What is destroyed goes
+  to the war once: the ledger's losses as `help` (`front.losses`, filled by `rile`), the war's own troops by `hit`, never both.
+  It is saved in the world and once more by itself for all fronts (`GROUND_KEY`), which is the one that counts.
+- *The troops near the line* (`front-field.js`). Once a second `nearby()` says what stands there. Tanks, carriers, guns, mortars and
+  machine-gun posts of theirs are in `state.ents` with the war's name for them in `ai.war`; trenches, men and all of ours are a list
+  for the picture (`troopsOf(map)`), never saved. The shooting between the lines (`game/troop-view.js`) is a show.
 - *What stands on the racks.* A site's drones stand on its launchers: `ent.load` of a launcher that is awake, shared out by
   `front.js: fillRacks`. With the helicopter nearer than `RACK_FAR_M` only a launch changes it, so nothing appears or
   vanishes before its eyes. A drone leaves from its own rail (`unit-rig.js: railOf`), straight up the rack's slope

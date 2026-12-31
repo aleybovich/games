@@ -11,7 +11,7 @@ import { AIR, GROUND, HELI } from '../model/config.js';
 import { TOWNS, ASSETS, BASES, LAUNCH_SITES, isPoint } from '../model/places.js';
 import { feederOf, playTime, shutNote, siteFacts, whenLine } from '../model/front-words.js';
 import { TWO_ROWS, describeTwo, ordersFor, paintAdvice, showAdvice, spots, spotterNote, suggested } from './map-orders.js';
-import { POST_ROWS, convoyPoint, describePost, paintGuards, paintPosts, paintSupply, postItems, postOf } from './map-front.js';
+import { POST_ROWS, convoyPoint, describePost, paintAttacks, paintGuards, paintPosts, paintSupply, postItems, postOf } from './map-front.js';
 import { GUARDS } from '../model/guard-posts.js';
 import { missionById } from '../model/missions.js';
 import { CELL_X_M, CELL_Z_M, HALF_W_M, HALF_H_M, WORLD_W_M, WORLD_H_M, lonToX, latToZ } from '../model/geo.js';
@@ -21,6 +21,7 @@ import {
   formatEta, formatKm, formatBearing, formatHour, nearestOpenBase, knownThreatRings, interceptAt, fuelRangeM, prepareLines, shadeChart, frontLines, movedPieces,
 } from '../model/map-model.js';
 import { COVER } from '../model/mapdata.js';
+import { isLost } from '../model/front-war.js';
 
 const TAU = Math.PI * 2;
 
@@ -743,6 +744,7 @@ const ALL_NIGHT_S = 1e6;                  // a base that is closed for longer th
 const closedWords = left => (left > ALL_NIGHT_S ? 'closed tonight' : 'closed ' + formatEta(left));
 /** "FARP Ochakiv · closed 2:14", built once a second, not once a frame. */
 function closedName(base, t) {
+  if (game.sim && game.sim.front && isLost(game.sim.front.ground, base.id)) return base.name + ' · lost';
   const left = Math.ceil(base.closedUntil - t);
   let rec = closedNames.get(base.id);
   if (!rec) closedNames.set(base.id, rec = { left: -1, text: '' });
@@ -1286,6 +1288,7 @@ export function paintMap(ctx, v, base, host, lines, time) {
   paintAssets(ctx, v, world, time);
   if (world && world.front) {
     paintSites(ctx, v, world, time);
+    if (host.map) paintAttacks(ctx, v, world, host.map, time, KIT);
     paintPosts(ctx, v, world, time, KIT);
     paintAdvice(ctx, v, world, time, KIT);
   }
@@ -1832,7 +1835,7 @@ function refreshInfo() {
   let steerWord = 'Fly there';
   if (sel.type === 'base') {
     const left = world ? (thing.closedUntil || 0) - world.t : 0;
-    put('eyebrow', `${isPoint(thing) ? 'Rearm point' : KIND_WORDS[thing.kind] || 'Base'} · ${left > 0 ? closedWords(left) : 'open'}`);
+    put('eyebrow', `${isPoint(thing) ? 'Rearm point' : KIND_WORDS[thing.kind] || 'Base'} · ${left > 0 && world.front && isLost(world.front.ground, thing.id) ? 'lost' : left > 0 ? closedWords(left) : 'open'}`);
     flag(left > 0);
     noteText = left > 0 && world.front ? shutNote(world, thing) : left > ALL_NIGHT_S ? 'It was hit: no fuel or weapons here tonight.' : left > 0 ? 'Hit by a missile strike: no fuel or weapons here until it reopens.' : isPoint(thing) ? 'Land on the pad to rearm and refuel. Nothing is mended here: that takes a base.' : 'Land on the pad to rearm, refuel and repair.';
   } else if (sel.type === 'air') {
@@ -1930,6 +1933,8 @@ const LEGEND = [
   [SVG(`<rect x="5" y="2" width="12" height="12" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/><path d="M7 10.500l8-5" stroke="${C.red}" stroke-width="1.5"/><circle cx="10" cy="10.500" r="1.700" fill="none" stroke="${C.red}" stroke-width="1.1"/>`), 'Howitzers that shell a base'],
   [SVG(`<path d="M5 11l6-7 6 7" fill="none" stroke="${C.red}" stroke-width="1.9"/><path d="M11 9l8-5" stroke="${C.red}" stroke-width="1.2"/>`), 'Air contact, 1 min ahead'],
   [SVG(`<circle cx="11" cy="8" r="7" fill="none" stroke="${C.amber}" stroke-width="1.4"/><path d="M7.500 10l3.500-4.500 3.500 4.500" fill="none" stroke="${C.amber}" stroke-width="1.7"/>`), 'Spotter drone: shoot it first'],
+  [SVG(`<path d="M2 6.500h8V3.500L18 8l-8 4.500v-3H2z" fill="${C.red}" stroke="${C.red}" stroke-width="1.3"/>`), 'Their attack (blue: ours)'],
+  [SVG(`<path d="M2 6.500h8V3.500L18 8l-8 4.500v-3H2z" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/>`), 'Attack that gathers'],
   [SVG(`<path d="M11 3l5 5-5 5-5-5z" fill="#3a0a08" stroke="${C.red}" stroke-width="1.5"/>`), 'Ground unit, boat'],
   [SVG(`<circle cx="11" cy="8" r="6.2" fill="rgba(255,70,54,.12)" stroke="${C.red}" stroke-width="1.3"/>`), 'Air defence: radar'],
   [SVG(`<circle cx="11" cy="8" r="6.2" fill="rgba(255,70,54,.12)" stroke="${C.red}" stroke-width="1.3" stroke-dasharray="3 2.4"/>`), 'Air defence: heat-seeking'],

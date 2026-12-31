@@ -4,7 +4,9 @@
 import { lanesOf, FRONT_IDS } from './fronts.js';
 import { hitThing, thingsNear } from './nearby.js';
 import { drawnLine, heldAt, paint } from './line.js';
-import { lookAtSites, openNews } from './news.js';
+import { lookAtSites, openNews, placeAt } from './news.js';
+import { landOf } from './land.js';
+import { ARMOUR } from './numbers.js';
 import { mendWar as mend, newWar as begin } from './state.js';
 import { step } from './step.js';
 
@@ -59,13 +61,13 @@ export function newsOf(war) {
   war.news = [];
   return news.map(openNews);
 }
-/** The attacks gathering or under way: { laneId, side, phase 'gathering' 'attacking', x, z, hoursLeft, crossing }, for the map and the radio. */
+/** The attacks gathering or under way: { laneId, side, phase 'gathering' 'attacking', x, z, hoursLeft, crossing, vehicles, place { name, km } }, for the map and the radio. */
 export function hotLanes(war, regionId) {
   const front = frontOf(war, regionId), lanes = lanesOf(regionId), out = [], spot = [0, 0];
   front.lanes.forEach((lane, l) => {
     if (!lane.op) return;
     lanes.pointAt((l + 0.5) * lanes.perLane, lane.at, spot);
-    out.push({ laneId: l, side: lane.op.side ? 'them' : 'us', phase: lane.op.phase ? 'attacking' : 'gathering', x: Math.round(spot[0]), z: Math.round(spot[1]), hoursLeft: lane.op.left, crossing: lane.op.crossing });
+    out.push({ laneId: l, side: lane.op.side ? 'them' : 'us', phase: lane.op.phase ? 'attacking' : 'gathering', x: Math.round(spot[0]), z: Math.round(spot[1]), hoursLeft: lane.op.left, crossing: lane.op.crossing, vehicles: Math.round(lane.side[lane.op.side][ARMOUR]), place: placeAt(landOf(regionId), spot[0], spot[1]) });
   });
   return out;
 }

@@ -5,13 +5,14 @@ import { realMap } from './real-map.mjs';
 import { createSim, stepSim } from '../../js/model/sim.js';
 import { COVER } from '../../js/model/mapdata.js';
 import { STEP_S } from '../../js/model/config.js';
-import { GROUND_KEY, isLost, showWar, tickWar } from '../../js/model/front-war.js';
+import { GROUND_KEY, attacksOf, isLost, showWar, tickWar } from '../../js/model/front-war.js';
 import { wordsOf } from '../../js/model/front-war-words.js';
 import { forgetWorld, readWorld, resumeWorld, saveWorld } from '../../js/model/front-save.js';
 import { hasFront, heldByThem, newWar, stepWar } from '../../js/model/ground/index.js';
 import { lanesOf } from '../../js/model/ground/fronts.js';
 import { CHART_H, CHART_W, frontLines, movedPieces, prepareLines, shadeChart } from '../../js/model/map-model.js';
-import { BASES } from '../../js/model/places.js';
+import { adviceNow, tickAdvice } from '../../js/model/front-advice.js';
+import { BASES, LAUNCH_SITES } from '../../js/model/places.js';
 import { MISSIONS } from '../../js/model/missions.js';
 
 const map = await realMap(), layer = map.layers[COVER.occupied], baked = layer.slice();
@@ -85,6 +86,13 @@ test('a base the line has gone over is closed until it is back, and never the la
   tickWar(state, map, 0.001);
   assert.ok(state.bases.some(one => one.closedUntil <= state.t));
 });
+test('a site of theirs the line has gone over is empty, and stays so until it is theirs again', () => {
+  const state = world(), { sites } = lanesOf('south'), index = sites.findIndex(site => site.kind === 'launch'), n = LAUNCH_SITES.findIndex(site => site.id === sites[index].id), all = () => state.front.sites[n].units;
+  south(state).sites[index][1] = 2;
+  tickWar(state, map, 0.001);
+  assert.ok(all().every(unit => unit.back > state.front.hours));
+  assert.match(wordsOf({ type: 'siteOverrun', side: 'us', regionId: 'south', site: sites[index].id }, 'south', LAUNCH_SITES), /gone past \S/);
+});
 test('it is saved for all fronts at once: what went on elsewhere is there, and only this front begins anew', () => {
   const state = world(), storage = store();
   push(state, 6);
@@ -151,4 +159,18 @@ test('the chart painted anew in pieces is the chart painted whole, and only a sm
   assert.ok(cells > 0 && cells < CHART_W * CHART_H / 8, String(cells));
   assert.deepEqual(movedPieces(was, layer), []);
   assert.notEqual(JSON.stringify(frontLines(map).front), before);
+});
+test('an attack is on the map and is what Control suggests, until it is broken', () => {
+  const state = world();
+  for (let q = 0; q < 2000 && !attacksOf(state.front).some(one => one.side === 'them' && !one.broken); q++) tickWar(state, map, 0.25);
+  const attack = attacksOf(state.front).find(one => one.side === 'them' && !one.broken);
+  assert.match(attack.name, /^Attack (at|near) \S/);
+  Object.assign(state.heli, { x: attack.x, z: attack.z, landed: false });
+  state.front.advice.rest = 0;
+  tickAdvice(state, map);
+  const advice = adviceNow(state);
+  assert.equal(advice.type, 'attack');
+  assert.match(advice.why, /vehicles?\. Destroy/);
+  south(state).lanes[advice.id].side[1][1] = 1;
+  assert.equal(adviceNow(state), null);
 });

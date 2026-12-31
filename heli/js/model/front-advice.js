@@ -11,6 +11,7 @@ import { POSTS, away, hasRadar, holderAt, standing, unitAt } from './front-units
 import { arrivesIn, cargoOf, isOnRoad, meetConvoy, sitesOf, stacksUp } from './front-supply.js';
 import { gunsUp, isPlotted } from './front-strikes.js';
 import { cargoWords, siteFacts } from './front-words.js';
+import { attacksOf } from './front-war.js';
 
 export const newAdvice = () => ({ pick: null, rest: WORLD.ADVICE_FIRST_S, quiet: 0, told: -1e6, said: false });
 const DUMP_BLIND = 30;
@@ -66,10 +67,16 @@ function ofConvoy(state, convoy, still) {
   if (!still && isCovered(state, meet)) return null;
   return { type: 'convoy', id: convoy.id, name: 'Convoy to ' + to, x: meet.x, z: meet.z, key: 'convoy', cost: cargo.launchers ? 8 : 14, why: `A convoy with ${cargoWords(cargo)} is on the road to ${to}.` };
 }
+/** An attack on our line, while there are vehicles left to destroy: before everything else that is as near. */
+function ofAttack({ front }, attack) {
+  if (!attack || attack.side !== 'them' || attack.broken) return null;
+  const { id, name, x, z, vehicles, phase } = attack, going = phase === 'attacking';
+  return { type: 'attack', id, name, x, z, key: 'attack', cost: going ? 2 : 9, why: `${going ? 'They are coming with' : 'They are gathering'} about ${many(vehicles, 'vehicle')}. Destroy most of them, and ${going ? 'the line holds' : 'they do not attack'}.` };
+}
 function every(state) {
   const { front } = state;
   return [...LAUNCH_SITES.map((place, i) => ofSite(state, i)), ...RADARS.map((place, i) => ofRadar(state, i)), ...DUMPS.map((place, i) => ofDump(state, i)),
-    ...BATTERIES.map((place, b) => ofBattery(state, b)), ...front.convoys.map(convoy => ofConvoy(state, convoy, false))].filter(Boolean);
+    ...BATTERIES.map((place, b) => ofBattery(state, b)), ...front.convoys.map(convoy => ofConvoy(state, convoy, false)), ...attacksOf(front).map(attack => ofAttack(state, attack))].filter(Boolean);
 }
 const at = (list, id) => list.findIndex(place => place.id === id);
 /**
@@ -79,7 +86,7 @@ const at = (list, id) => list.findIndex(place => place.id === id);
 function look(state, { type, id, key }) {
   const { front } = state, convoy = type === 'convoy' ? front.convoys.find(one => one.id === id) : null;
   const now = type === 'site' ? ofSite(state, at(LAUNCH_SITES, id)) : type === 'radar' ? ofRadar(state, at(RADARS, id)) : type === 'dump' ? ofDump(state, at(DUMPS, id))
-    : type === 'guns' ? ofBattery(state, at(BATTERIES, id)) : convoy ? ofConvoy(state, convoy, true) : null;
+    : type === 'guns' ? ofBattery(state, at(BATTERIES, id)) : type === 'attack' ? ofAttack(state, attacksOf(front).find(one => one.id === id && one.side === 'them')) : convoy ? ofConvoy(state, convoy, true) : null;
   const harder = now && now.key !== key && (now.key === 'deep' || (now.key === 'dump' && now.cost > DUMP_BLIND));
   return harder ? null : now;
 }
@@ -92,7 +99,7 @@ function isQuiet(state, map) {
   if (!heli.alive || front.strike || front.patrol.told || state.shots.length || (heli.auto && !heli.landed) || map.isOccupied(heli.x, heli.z)) return false;
   return !state.ents.some(ent => ent.alive && ent.seen && ent.cls === 'air' && away(ent, heli) < WORLD.ADVICE_CLEAR_M);
 }
-const saidName = ({ type, name }) => (type === 'site' ? 'the launch site at ' + name : type === 'convoy' ? 'a convoy' : 'the ' + name);
+const saidName = ({ type, name }) => (type === 'site' ? 'the launch site at ' + name : type === 'convoy' ? 'a convoy' : type === 'attack' ? 'the attack' + name.slice(6) : 'the ' + name);
 /** Once a second. */
 export function tickAdvice(state, map) {
   const { advice } = state.front;

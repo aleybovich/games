@@ -10,7 +10,9 @@ import { current } from './region.js';
 import { BASES, DUMPS, LAUNCH_SITES } from './places.js';
 import { COVER } from './mapdata.js';
 import { radio } from './spawn.js';
-import { hasFront, mendWar, newWar, newsOf, paintHeld, stepWar, versionOf } from './ground/index.js';
+import { POSTS, entOf, holderAt } from './front-units.js';
+import { killEntity } from './weapons.js';
+import { hasFront, hotLanes, mendWar, newWar, newsOf, paintHeld, stepWar, versionOf } from './ground/index.js';
 import { lanesOf } from './ground/fronts.js';
 import { wordsOf } from './front-war-words.js';
 
@@ -77,9 +79,17 @@ function helpFrom(state) {
   return help;
 }
 
+// ---- the attacks, for the map and for Control's advice -----------------------------------------------------------
+
+const FEW = 2;
+/** The attacks on this front, theirs and ours: { id, side, phase, name, x, z, hours left, vehicles, broken (hardly a vehicle is left), crossing }. */
+export const attacksOf = front => (front.ground ? hotLanes(front.ground, id).map(({ laneId, side, phase, x, z, hoursLeft, vehicles, crossing, place }) => ({
+  id: laneId, side, phase, x, z, hours: hoursLeft, vehicles, crossing, broken: vehicles < FEW, name: `${side === 'them' ? 'Attack' : 'Our attack'} ${place.km < 1.5 ? 'at' : 'near'} ${place.name}`,
+})) : []);
+
 // ---- what the war does here -------------------------------------------------------------------------------------
 
-const LOST = 2;
+const LOST = 2, PLACES = [...BASES, ...POSTS];
 /** Whether the line stands over one of the war's places: a base of ours, or a site of theirs. */
 export function isLost(ground, placeId) {
   const front = ground && ground.fronts.find(one => one.id === id);
@@ -96,6 +106,19 @@ function closeLost(state) {
   }
 }
 
+/** What of theirs the line has gone over is gone, and nothing new comes there while it stays so. */
+function closeTaken(state) {
+  const { front } = state;
+  POSTS.forEach((place, n) => {
+    if (!isLost(front.ground, place.id)) return;
+    for (const unit of holderAt(front, n).units) {
+      const ent = unit.ent && !unit.back ? entOf(state, unit.ent) : null;
+      if (ent && ent.alive) killEntity(state, ent, 'guns');
+      unit.back = Math.max(unit.back, front.hours + SOON_H);
+      unit.sent = 0;
+    }
+  });
+}
 /** The war goes on by so many hours of the world. quiet: nobody hears of it (the hours between two helicopters). */
 export function tickWar(state, map, hours, quiet = false) {
   const { front } = state;
@@ -103,8 +126,9 @@ export function tickWar(state, map, hours, quiet = false) {
   stepWar(front.ground, hours, id, helpFrom(state));
   showWar(map, state);
   closeLost(state);
+  closeTaken(state);
   for (const news of newsOf(front.ground)) {
-    const text = quiet ? '' : wordsOf(news, id, BASES);
+    const text = quiet ? '' : wordsOf(news, id, PLACES);
     if (text) radio(state, text);
   }
 }
