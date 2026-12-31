@@ -83,7 +83,7 @@ for (const thing of nearby(war, 'kharkiv', heli.x, heli.z, 6000, clear)) {
     // place: thing.x + x * cos(yaw) + z * sin(yaw), thing.z + z * cos(yaw) - x * sin(yaw), turned by yaw + turn
   }
 }
-hit(war, 'kharkiv', thing.id, damage);                        // { kind, side, destroyed }
+hit(war, 'kharkiv', thing.id, damage, thing);                 // { kind, side, destroyed }; with the place, a vehicle destroyed on its way burns there
 ```
 
 The types of news are listed at the top of `news.js`, the kinds of help at the top of `help.js`, and every number of the war, with its unit, is in
