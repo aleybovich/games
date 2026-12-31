@@ -385,6 +385,7 @@ try {
   await press('#tWorld');
   await press('#brGo');
   assert.ok(await page.evaluate(() => !globalThis.ShahedHunter.game.sim.front.ground.over), 'a new war');
+  await frames(3);
   await press('#bMenu');
   await press(named('#mnFoot', 'Quit to title'));
   await press(named('#mnFoot', 'Press again to quit'));

@@ -7,10 +7,9 @@
 //   front.told     the mark last told of (END.TOLD), with the balance's sign, or 0
 //   front.over     [who won it, the hour], once it is over
 //   war.over       the same for the war
-import { FRONT_IDS } from './fronts.js';
 import { goneKm, landOf } from './land.js';
 import { isOurs, tell } from './news.js';
-import { round } from './state.js';
+import { round, warEnd } from './state.js';
 import { SIDES, THEM, US, WAR } from './numbers.js';
 
 const { END } = WAR;
@@ -33,15 +32,16 @@ function drift(front, hours) {
   const out = placesOut(front, hours);
   return { ground: -END.GROUND * lostKm(front), places: END.PLACES * (share(out[THEM]) - share(out[US])) };
 }
-export function weigh(front, amount) { front.balance = round(Math.min(100, Math.max(-100, front.balance + amount))); }
+/** (Once it is at either end nothing brings it back: wear then ends the front.) */
+export function weigh(front, amount) { if (Math.abs(front.balance) < 100) front.balance = round(Math.min(100, Math.max(-100, front.balance + amount))); }
 /** The part of its help a side that has lost ground still gets: a worn out army has nothing left to send. */
 export const holdsOn = (front, side) => 1 - Math.max(0, side === US ? -front.balance : front.balance) / 100;
-const majority = Math.floor(FRONT_IDS.length / 2) + 1;
-const wonBy = (war, side) => war.fronts.filter(front => front.over && front.over[0] === side).length;
-/** Once a tick for a front that is not over. here: whether the player is on it: without them it wears down more slowly. */
-export function wear(war, front, hours, here) {
+/** How much of what happens on a front counts: all of it where the player is, less elsewhere. */
+export const countsFor = (front, regionId) => (front.id === regionId ? 1 : END.AWAY);
+/** Once a tick for a front that is not over. counts: see countsFor. */
+export function wear(war, front, hours, counts) {
   const { ground, places } = drift(front, hours);
-  weigh(front, (ground + places) * WAR.TICK_H / 24 * (here ? 1 : END.AWAY));
+  weigh(front, (ground + places) * WAR.TICK_H / 24 * counts);
   const now = front.balance;
   const mark = Math.sign(now) * END.TOLD.reduce((most, one) => (Math.abs(now) >= one ? one : most), 0);
   if (mark && (mark * front.told <= 0 || Math.abs(mark) > Math.abs(front.told))) { front.told = mark; tell(war, front, 'wornOut', mark < 0 ? US : THEM, -1, { by: Math.abs(mark) }); }
@@ -52,8 +52,9 @@ export function wear(war, front, hours, here) {
   front.over = [winner, round(hours)];
   for (const lane of front.lanes) { delete lane.op; delete lane.dry; }
   tell(war, front, 'frontOver', winner, -1);
-  if (wonBy(war, winner) < majority) return;
-  war.over = [winner, round(hours)];
+  const over = warEnd(war.fronts);
+  if (!over) return;
+  war.over = over;
   tell(war, front, 'warOver', winner, -1);
 }
 const endOf = one => (one.over ? { side: SIDES[one.over[0]], at: one.over[1] } : null);

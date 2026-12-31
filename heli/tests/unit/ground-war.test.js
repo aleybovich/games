@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { hasFront, heldByThem, hit, hotLanes, mendWar, nearby, newWar, newsOf, statusOf, stepWar } from '../../js/model/ground/index.js';
 import { landOf } from '../../js/model/ground/land.js';
 import { isOurs } from '../../js/model/ground/news.js';
+import { weigh } from '../../js/model/ground/end.js';
 import { vehiclesOf } from '../../js/model/ground/help.js';
 import { MEN, SUPPLIES, THEM, US } from '../../js/model/ground/numbers.js';
 import { FRONT_IDS, frontOf, goOn, goodPlayer, villagesLost } from './ground-helpers.mjs';
@@ -179,6 +180,29 @@ test('a front that is won or has fallen stays so: its line stands still, a save 
     stepWar(war, 200, third.id);
     assert.equal(text(third.lanes), last, 'the war is over everywhere');
   }
+});
+
+test('an end cannot be undone: not by a fight in the same tick, by help, by a hit or by a damaged save', () => {
+  const war = newWar(4), [first, second, third] = war.fronts;
+  stepWar(war, 30, first.id);
+  first.balance = 100;
+  weigh(first, -5);
+  assert.equal(first.balance, 100);
+  first.balance = 80;
+  first.over = [0, 20];
+  second.over = [0, 25];
+  const enemy = nearby(war, first.id, landOf(first.id).list[10].x, landOf(first.id).list[10].z, 20000).find(one => one.side === 'them' && one.kind !== 'trench'), lanes = text(first.lanes);
+  assert.ok(enemy);
+  assert.equal(hit(war, first.id, enemy.id, 1e4), null);
+  stepWar(war, 0, first.id, { vehicles: [{ x: enemy.x, z: enemy.z, n: 5 }] });
+  assert.equal(text(first.lanes), lanes);
+  // the war's end is what its fronts say, whatever stands in the save
+  assert.deepEqual(mendWar(JSON.parse(text(war))).over, [0, 25]);
+  delete second.over;
+  third.told = -99;
+  const mended = mendWar({ ...JSON.parse(text(war)), over: [1, 3] });
+  assert.equal(mended.over, undefined);
+  assert.equal(mended.fronts[2].told, 0);
 });
 
 test('good play wins a front in the time in which none loses it, and wearing out is told once until it is better', () => {

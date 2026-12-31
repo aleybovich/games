@@ -4,7 +4,7 @@
 import { current } from './region.js';
 import { FRONTS } from '../regions/list.js';
 import { newBorder } from './front-border.js';
-import { GROUND_KEY, groundFor, readGround, saveGround, showWar } from './front-war.js';
+import { GROUND_KEY, groundFor, isStale, readGround, saveGround, showWar } from './front-war.js';
 import { newFpv } from './fpv.js';
 import { newFighter } from './fighter.js';
 import { mendGuard } from './guard.js';
@@ -42,6 +42,7 @@ export function packWorld(state) {
 export function saveWorld(storage, state) {
   let was = null, changed = false;
   try {
+    if (isStale(storage, state)) return false;
     was = storage.getItem(WORLD_KEY);
     storage.setItem(WORLD_KEY, packWorld(state));
     changed = true;
@@ -52,9 +53,13 @@ export function saveWorld(storage, state) {
     return false;
   }
 }
-/** Everything begins anew: the war is one for all fronts, so the world of each goes with it. */
+/** Everything begins anew: the war is one for all fronts, so the world of each goes with it. Returns whether it is all gone. */
 export function forgetWar(storage) {
-  try { for (const key of [GROUND_KEY, WORLD_KEY, ...FRONTS.map(front => keyOf(front.id))]) storage.removeItem(key); } catch (error) { /* nothing was kept */ }
+  const keys = [GROUND_KEY, WORLD_KEY, ...FRONTS.map(front => keyOf(front.id))];
+  try {
+    for (const key of keys) storage.removeItem(key);
+    return keys.every(key => storage.getItem(key) === null);
+  } catch (error) { return false; }
 }
 /** What is kept: { region, v, kept, state, ground (the war of all fronts, if it was kept) }, or null when there is nothing that can be used. */
 export function readWorld(storage) {

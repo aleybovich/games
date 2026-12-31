@@ -90,7 +90,7 @@ function begin(war, front, l, lane) {
   tell(war, front, 'attack', op.side, l, op.crossing ? { crossing: true } : null);
 }
 /** It is over: won, stopped, or a crossing that held or did not. */
-function settle(war, front, l, own, lane, hours) {
+function settle(war, front, l, own, lane, hours, counts) {
   const { op } = lane, row = lane.side[op.side], foe = lane.side[other(op.side)], steps = (lane.at - op.from) * forward(op.side), km = Math.round(steps * stepMAt(own, lane.at) / 100) / 10;
   delete lane.op;
   lane.rest[op.side] = round(hours + between(front, ...WAR.REST_LANE_H) * (op.crossing ? 0.7 : 1));
@@ -102,7 +102,7 @@ function settle(war, front, l, own, lane, hours) {
   if (steps < WAR.WON && (byPlayer || nextRandom(front) < WAR.ANSWER)) front.plan[other(op.side)] = Math.min(front.plan[other(op.side)], round(hours + between(front, ...WAR.ANSWER_H)));
   if (byPlayer && op.side === THEM) front.focus = [l, round(hours + WAR.FOCUS_H)];
   if (steps >= WAR.WON) row[DUG] = Math.min(row[DUG], 0.25);
-  if (steps >= WAR.WON) weigh(front, op.side === US ? WAR.END.WON : -WAR.END.WON); else if (byPlayer && op.side === THEM) weigh(front, WAR.END.BROKEN);
+  if (steps >= WAR.WON) weigh(front, (op.side === US ? WAR.END.WON : -WAR.END.WON) * counts); else if (byPlayer && op.side === THEM) weigh(front, WAR.END.BROKEN * counts);
   tell(war, front, steps >= WAR.WON ? 'gained' : 'stopped', op.side, l, { steps: Math.round(steps * 10) / 10, km, byPlayer });
 }
 /** Boats over a wide water: mostly a raid and back; once in a while a strip on the far bank is held. */
@@ -138,13 +138,13 @@ export function limitOf(own, lane, side) {
   for (const [a, b] of own.waters) { const near = go > 0 ? a : b; if ((near - lane.at) * go > -1.2 && (limit - near) * go > 0) limit = near; }
   return limit;
 }
-function fight(war, front, l, own, lane, hours, behind) {
+function fight(war, front, l, own, lane, hours, behind, counts) {
   const { op } = lane, side = op.side, foeSide = other(side), go = forward(side), row = lane.side[side], foe = lane.side[foeSide];
   op.left = round(op.left - T);
   if (!op.phase) {
     // (no supplies, or the player has destroyed most of what stood there)
     if (row[SUPPLIES] < WAR.SPENT * 1.5 || isCalledOff(lane)) {
-      if (op.hurt >= 3 && side === THEM) weigh(front, WAR.END.BROKEN);
+      if (op.hurt >= 3 && side === THEM) weigh(front, WAR.END.BROKEN * counts);
       delete lane.op; lane.rest[side] = round(hours + 24); tell(war, front, 'stopped', side, l, { steps: 0, km: 0, byPlayer: op.hurt >= 3, before: true }); return; }
     if (op.left <= 0) begin(war, front, l, lane);
     return;
@@ -171,7 +171,7 @@ function fight(war, front, l, own, lane, hours, behind) {
     if (!op.broke && odds > WAR.BREAK_ODDS && hold < 3 && (lane.at - op.from) * go > 2) { op.broke = true; op.left += 4; op.whole += 4; tell(war, front, 'breakthrough', side, l); }
   }
   const spent = row[MEN] < op.men * WAR.BROKEN || row[SUPPLIES] < WAR.SPENT, deep = (lane.at - op.from) * go >= (op.broke ? 2 : 1) * WAR.BREAK_STEPS;
-  if (op.left <= 0 || spent || deep) settle(war, front, l, own, lane, hours);
+  if (op.left <= 0 || spent || deep) settle(war, front, l, own, lane, hours, counts);
 }
 /** Ground given up without a fight: by a side long out of supplies, or that stands far out with nobody beside it. */
 function giveUp(war, front, l, own, lane) {
@@ -186,11 +186,11 @@ function giveUp(war, front, l, own, lane) {
     if (back > 0 && (limit - lane.at) * go > back && (!own.barred || lane.head)) lane.at += go * back;
   }
 }
-/** One tick of one lane. behind: how much each side is helped for the ground it has lost. */
-export function tickLane(war, front, land, l, hours, behind) {
+/** One tick of one lane. behind: how much each side is helped for the ground it has lost; counts: how much an attack's end counts (end.js). */
+export function tickLane(war, front, land, l, hours, behind, counts) {
   const own = land.list[l], lane = front.lanes[l], was = lane.at;
   for (const side of [US, THEM]) { supply(front, land, own, lane, side, hours, behind); if ((war.ticks + l) % SLOW === 0) refill(war, own, lane, side); }
-  if (lane.op) fight(war, front, l, own, lane, hours, behind);
+  if (lane.op) fight(war, front, l, own, lane, hours, behind, counts);
   giveUp(war, front, l, own, lane);
   lookAtHead(war, front, l, own, lane);
   for (const row of lane.side) for (let k = 0; k < row.length; k++) row[k] = round(row[k]);

@@ -5,7 +5,7 @@ import { realMap } from './real-map.mjs';
 import { createSim, stepSim } from '../../js/model/sim.js';
 import { COVER } from '../../js/model/mapdata.js';
 import { STEP_S } from '../../js/model/config.js';
-import { GROUND_KEY, attacksOf, endHere, isLost, isOver, keptStatus, showWar, tickWar } from '../../js/model/front-war.js';
+import { GROUND_KEY, attacksOf, endHere, isLost, isOver, isStale, keptStatus, showWar, tickWar } from '../../js/model/front-war.js';
 import { balanceLines, standWords, warLine, wordsOf } from '../../js/model/front-war-words.js';
 import { forgetWar, readWorld, resumeWorld, saveWorld } from '../../js/model/front-save.js';
 import { hasFront, heldByThem, newWar, stepWar } from '../../js/model/ground/index.js';
@@ -114,6 +114,21 @@ test('it is saved for all fronts at once: what went on elsewhere is there, and s
   assert.equal(keptStatus(storage), null);
   world();
   assert.ok(same());
+});
+test('a war that was begun anew elsewhere is not overwritten by the old one, and a storage that keeps everything says so', () => {
+  const old = world(), storage = store();
+  assert.ok(saveWorld(storage, old));
+  assert.ok(saveWorld(storage, old));
+  storage.setItem(GROUND_KEY, JSON.stringify(newWar(old.front.ground.seed + 1)));
+  const before = JSON.stringify(storage.data);
+  assert.equal(isStale(storage, old), true);
+  assert.equal(saveWorld(storage, old), false);
+  assert.equal(JSON.stringify(storage.data), before);
+  storage.setItem(GROUND_KEY, JSON.stringify({ seed: 5, fronts: 'none' }));
+  assert.ok(saveWorld(storage, old), 'a kept war nobody can read is no reason to lose this one');
+  assert.equal(forgetWar({ ...storage, removeItem() {} }), false);
+  assert.equal(forgetWar({ ...storage, removeItem() { throw Error('no'); } }), false);
+  assert.equal(forgetWar(storage), true);
 });
 test('how the war stands is in words, and an end is known here whether it came here or elsewhere', () => {
   const state = world(), { ground } = state.front, [here, second] = ground.fronts;

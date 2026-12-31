@@ -15,7 +15,7 @@ import { current } from '../model/region.js';
 import { newCampaign, nightOf, applyNight, saveCampaign } from '../model/campaign.js';
 import { newHelicopter } from '../model/front.js';
 import { readWorld, resumeWorld, saveWorld, forgetWar } from '../model/front-save.js';
-import { isOver, keptStatus, readGround, showWar } from '../model/front-war.js';
+import { endHere, isOver, isStale, keptStatus, readGround, showWar } from '../model/front-war.js';
 import { forgetFronts, recordSortie, bookFront, saveCareer, saveSettings } from '../model/career.js';
 import { liftWords } from '../model/tanker.js';
 import { AIR, GROUND, WORLD } from '../model/config.js';
@@ -73,6 +73,7 @@ function readyNight() {
 const inWorld = () => Boolean(game.sim && game.sim.front);
 /** Saves the world as it is this moment, and books what was shot down since the last time. */
 let keptSim = null, keptAt = '';
+let unkept = null;                    // an end that could not be written down: it holds all the same while the page is open
 const moment = () => game.sim.t + game.sim.front.down + game.sim.front.lost;
 function keepWorld() {
   if (!inWorld() || game.mode === 'title') return;
@@ -81,20 +82,26 @@ function keepWorld() {
   keptSim = game.sim;
   keptAt = moment();
   sinceKept = 0;
+  // (a new war was begun in another window: this one is no more)
+  if (isStale(storage, game.sim)) return;
   bookFront(game.career, game.sim.kills);
   saveCareer(storage, game.career);
-  game.world = saveWorld(storage, game.sim) || game.world;
+  const kept = saveWorld(storage, game.sim);
+  game.world = kept || game.world;
+  unkept = !kept && isOver(game.sim.front) ? endHere(game.sim.front).war : null;
 }
 /** How the war stands, for the title: the menu shows it. */
-export function lookAtWar() { game.war = keptStatus(storage); }
+export function lookAtWar() { game.war = unkept || keptStatus(storage); }
 /** On to a front for the first time; or, where there is a world already or the war is over here, everything anew: the war is one. */
 function newWorld() {
   lookAtWar();
   const anew = game.world || Boolean(game.war && (game.war.over || game.war.fronts.some(front => front.over && front.id === current().id)));
-  if (anew) forgetWar(storage);
-  forgetFronts(game.career, anew);
+  // (a storage that keeps what it has: a new war is flown, and not saved)
+  const clean = !anew || forgetWar(storage);
+  if (clean) forgetFronts(game.career, anew);
+  unkept = null;
   game.world = false;
-  start('world');
+  start('world', clean);
   keepWorld();
 }
 /** Takes up the world that was kept, standing still until the player says so: the pause menu shows where things stand. */
@@ -116,10 +123,10 @@ function nextHelicopter() {
 }
 
 /* ---------- a sortie ---------- */
-function start(missionId) {
+function start(missionId, goesOn = true) {
   const { threats, raids, fuel, aim } = game.settings;
   readying = missionId;
-  takeOff(missionId, createSim(game.map, missionId, { seed: (Math.random() * 1e9) | 0, threats, raids, fuel, aim, ready: false, night: missionId === 'campaign' ? game.night : null, ground: missionId === 'world' ? readGround(storage) : null }));
+  takeOff(missionId, createSim(game.map, missionId, { seed: (Math.random() * 1e9) | 0, threats, raids, fuel, aim, ready: false, night: missionId === 'campaign' ? game.night : null, ground: missionId === 'world' && goesOn ? readGround(storage) : null }));
 }
 /** To the flight screen with this simulation; nothing of what was flown before is left. */
 function takeOff(missionId, sim) {
@@ -212,7 +219,7 @@ export function updateFlow(dt) {
 
 /* ---------- the replay ---------- */
 function openReplay() {
-  if (!game.history || !game.sim) return;
+  if (!game.history || !game.sim || isOver(game.sim.front)) return;       // (what has fallen has fallen)
   const { from, to } = span(game.history);
   if (to - from < 1) return;
   leaveMap();

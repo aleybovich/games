@@ -184,7 +184,7 @@ const PARTS = /^(\d+)([ut])-([a-z]{2})(\d+)-(-?\d*)$/;
 /** Notes a hit in the state. The lane loses what was destroyed, and an attack it belonged to feels it. */
 export function hitThing(war, front, id, damage, place = null) {
   const found = PARTS.exec(id), lane = found && front.lanes[Number(found[1])], code = found && KINDS[found[3]];
-  if (!lane || !code || !(damage > 0)) return null;
+  if (!lane || !code || !(damage > 0) || front.over || war.over) return null;
   const side = found[2] === 't' ? THEM : US, kind = Array.isArray(code.kind) ? code.kind[side] : code.kind, was = front.hits[id] || [0, 0];
   const slot = Number(found[4]), gone = code.costs && code.costs[0] === ARMOUR && slot >= COLUMN && lane.op && lane.op.side === side && lane.op.shot && lane.op.shot.includes(slot);
   if (!code.hp || was[0] >= code.hp || gone) return { kind, side: SIDES[side], destroyed: false };

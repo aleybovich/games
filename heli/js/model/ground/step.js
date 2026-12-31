@@ -5,7 +5,7 @@
 import { landOf } from './land.js';
 import { redraw } from './line.js';
 import { tickLane } from './fight.js';
-import { holdsOn, lostKm, wear } from './end.js';
+import { countsFor, holdsOn, lostKm, wear } from './end.js';
 import { plan } from './staff.js';
 import { lookAtSites, lookAtVillages } from './news.js';
 import { takeHelp } from './help.js';
@@ -28,20 +28,20 @@ function tick(war, regionId) {
   for (const side of [US, THEM]) { const lanes = lanesFor(war, side); war.pool[side].forEach((v, what) => { war.pool[side][what] = round(Math.min(WAR.POOL_MOST[side][what] * lanes, v + WAR.POOL_DAY[side][what] * lanes * WAR.TICK_H / 24)); }); }
   for (const front of war.fronts) {
     if (front.over) continue;
-    const land = landOf(front.id), behind = behindIn(front);
+    const land = landOf(front.id), behind = behindIn(front), counts = countsFor(front, regionId);
     plan(war, front, land, hours, behind);
-    for (let l = 0; l < front.lanes.length; l++) tickLane(war, front, land, l, hours, behind);
+    for (let l = 0; l < front.lanes.length; l++) tickLane(war, front, land, l, hours, behind, counts);
     if (redraw(front)) { lookAtVillages(war, front); lookAtSites(war, front, hours); }
     // (what a lost base or site is worth goes on being lost while the line is there)
     else if (front.sites.some(row => row[1] === 2)) lookAtSites(war, front, hours);
-    wear(war, front, hours, front.id === regionId);
+    wear(war, front, hours, counts);
     if (war.over) return;
   }
   if (war.ticks % 4 === 0) for (const front of war.fronts) forgetHits(front, hours);
   for (const side of [US, THEM]) war.pool[side] = war.pool[side].map(round);
 }
 export function step(war, hours, regionId, help) {
-  if (help) { const front = war.fronts.find(one => one.id === regionId); if (front) takeHelp(war, front, help, war.hours); }
+  if (help) { const front = war.fronts.find(one => one.id === regionId); if (front && !front.over && !war.over) takeHelp(war, front, help, war.hours); }
   if (!(hours > 0)) return war;
   war.hours += hours;
   while ((war.ticks + 1) * WAR.TICK_H <= war.hours + 1e-6) tick(war, regionId);

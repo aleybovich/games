@@ -68,7 +68,7 @@ const settingsNow = () => game.settings || DEFAULT_SETTINGS;
 
 /** True when there is something to rewind: in flight, paused, or at the debrief. */
 export function rewindOnOffer() {
-  if ((game.mode !== 'flight' && game.mode !== 'debrief') || !game.history) return false;
+  if ((game.mode !== 'flight' && game.mode !== 'debrief') || !game.history || isOver(game.sim && game.sim.front)) return false;
   const kept = span(game.history);
   return !!kept && kept.to - kept.from >= MIN_REWIND_S;
 }
