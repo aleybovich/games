@@ -15,7 +15,7 @@ export function frame(faces) {
 export function view(faces, { size, angle, up, middle, scale }) {
   const right = [Math.cos(angle), 0, -Math.sin(angle)], toward = [Math.sin(angle) * Math.cos(up), Math.sin(up), Math.cos(angle) * Math.cos(up)];
   const over = [toward[1] * right[2] - toward[2] * right[1], toward[2] * right[0] - toward[0] * right[2], toward[0] * right[1] - toward[1] * right[0]];
-  const depth = new Float32Array(size * size).fill(-1e9), face = new Uint16Array(size * size), front = new Uint8Array(size * size);
+  const depth = new Float32Array(size * size).fill(-1e9), face = new Uint32Array(size * size), front = new Uint8Array(size * size);
   faces.forEach(({ points }, index) => {
     const on = points.map(p => { const v = p.map((w, k) => w - middle[k]); return [size / 2 + dot(v, right) * scale, size / 2 - dot(v, over) * scale, dot(v, toward)]; });
     for (let i = 2; i < on.length; i++) {

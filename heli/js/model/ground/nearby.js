@@ -3,7 +3,9 @@
 //
 //   { id, kind, piece, side: 'us' 'them', x, z, headingDeg, state: 'dug in' 'waiting' 'moving' 'firing' 'burnt' }
 //
-// kind is the name of a model of js/model/actors, and piece the option it is built with. What is built stands by the line as it was when
+// kind is the name of a model of js/model/actors, and piece the option it is built with (a trench, a row of teeth and a wire are many
+// pieces: rows.js says which, and is to be asked for everything that is drawn). Most of a lane's men sit in three strong points, not
+// strung out evenly: six kilometres of front with a trench here and there look empty from the air, and three places worth a visit do not. What is built stands by the line as it was when
 // drawn last, to the nearest quarter of a kilometre: it is built anew only when the line has gone that far. An id says all there is
 // to know of a thing: <lane><u or t>-<what><number>-<where or when>.
 import { STEPS } from './lanes.js';
@@ -26,7 +28,7 @@ const KINDS = {
   ta: { kind: ['tank-leopard', 'tank-t72'], hp: 240, costs: [ARMOUR, 1] },
   if: { kind: ['apc-m113', 'ifv-bmp'], hp: 110, costs: [ARMOUR, 0.7] },
 };
-const TRENCHES = ['straight', 'bend', 'straight', 'T', 'straight', 'firing', 'bend', 'end'], POSES = ['kneeling', 'lying', 'kneeling', 'lying'];
+const POSES = ['kneeling', 'lying', 'kneeling', 'lying'];
 
 /** A number 0..1 that is always the same for the same three. */
 function mark(a, b, c) {
@@ -68,19 +70,23 @@ function placeOf(land, own, column, line, backM, side) {
 function thingsOf(war, front, own, lane, side, each) {
   const row = lane.side[side], { perLane } = landOf(front.id).lanes, first = own.index * perLane, across = (share, slot, code) => first + perLane * Math.min(0.98, Math.max(0.02, share + (mark(own.index, slot, code) - 0.5) * 0.06));
   const { op } = lane, struck = op && op.phase === 1 && op.side !== side, mine = op && op.side === side ? op : null;
-  const trenches = 2 + Math.round(6 * row[DUG]);
-  for (let i = 0; i < trenches; i++) each({ code: 'tr', slot: i, column: across((i + 0.5) / trenches, i, 1), backM: 260 + 90 * mark(own.index, i, 2), state: 'dug in', piece: TRENCHES[i % TRENCHES.length], turn: (mark(own.index, i, 3) - 0.5) * 30 });
-  for (let i = 0; i < 2; i++) each({ code: 'du', slot: i, column: across(0.27 + 0.46 * i, i, 4), backM: 420 + 80 * i, state: 'dug in', piece: 'dugout', turn: 180 });
-  for (let i = 0; i < 2; i++) each({ code: 'ne', slot: i, column: across(0.33 + 0.4 * i, i, 5), backM: 300, state: struck ? 'firing' : 'dug in', piece: 'nest', turn: 0 });
-  each({ code: 'te', slot: 0, column: across(0.55, 0, 6), backM: 900, state: 'dug in', piece: 'teeth', turn: 0 });
-  each({ code: 'te', slot: 1, column: across(0.2, 1, 6), backM: 240, state: 'dug in', piece: 'wire', turn: 0 });
+  // what stands together round one middle: a strong point, a battery. [metres to the right, metres back] from there
+  const point = i => ({ key: 10 + i, column: across([0.5, 0.2, 0.8][i], i, 1), backM: 270 + 90 * mark(own.index, i, 2) }), points = [point(0), point(1), point(2)];
+  const trenches = 2 + Math.round(6 * row[DUG]), rows = [[0, 0], [88, 28], [-52, 72]];
+  for (let i = 0; i < trenches; i++) each({ code: 'tr', slot: i, group: points[i % 3], off: rows[Math.floor(i / 3)], state: 'dug in', piece: 'firing', turn: (mark(own.index, i, 3) - 0.5) * 16 });
+  for (let i = 0; i < 2; i++) each({ code: 'du', slot: i, group: points[i], off: [-20, 34], state: 'dug in', piece: 'dugout', turn: 0 });
+  for (let i = 0; i < 2; i++) each({ code: 'ne', slot: i, group: points[i], off: [-54, -6], state: struck ? 'firing' : 'dug in', piece: 'nest', turn: 0 });
+  each({ code: 'te', slot: 0, group: points[0], off: [30, -95], state: 'dug in', piece: 'teeth', turn: 0 });
+  each({ code: 'te', slot: 1, group: points[0], off: [-6, -48], state: 'dug in', piece: 'wire', turn: 0 });
+  each({ code: 'te', slot: 2, group: points[1], off: [4, -46], state: 'dug in', piece: 'wire', turn: 0 });
   if (row[SUPPLIES] > 0.25) each({ code: 'cr', slot: 0, column: across(0.45, 0, 7), backM: 1900, state: 'waiting', piece: 'crates', turn: 40 });
   // (the more there are, the more are seen; a destroyed one keeps its place, and the next one stands beside it)
   const squads = Math.min(5, Math.round(row[MEN] / 3.4)), burnt = (code, slot) => { const hurt = front.hits[`${own.index}${side ? 't' : 'u'}-${code}${slot}-`]; return Boolean(hurt) && hurt[0] >= KINDS[code].hp; };
-  const live = (code, count, make) => { for (let slot = 0, alive = 0; alive < count && slot < count + 6; slot++) { if (!burnt(code, slot)) alive += 1; make(slot); } };
-  live('sq', squads, i => each({ code: 'sq', slot: i, stamp: '', column: across((i * 0.37 + 0.18) % 1, i, 8), backM: 290 + 260 * mark(own.index, i, 9), state: struck || (mine && mine.phase) ? 'firing' : 'dug in', piece: POSES[i % 4], turn: 0 }));
-  live('mo', Math.min(2, Math.round(row[GUNS] / 2)), i => each({ code: 'mo', slot: i, stamp: '', column: across(0.3 + 0.35 * i, i, 10), backM: 2600 + 700 * i, state: op && op.phase ? 'firing' : 'waiting', turn: 0 }));
-  live('gu', Math.min(4, Math.round(row[GUNS] * 0.7)), i => each({ code: 'gu', slot: i, stamp: '', column: across(0.42 + 0.05 * i, i, 11), backM: 8000 + 160 * i, state: op && op.phase ? 'firing' : 'waiting', turn: 0 }));
+  const live = (code, count, make) => { for (let slot = 0, alive = 0; alive < count && slot < count + 6; slot++) { if (!burnt(code, slot)) alive += 1; make(slot); } }, spots = [[14, 13], [-34, 15], [60, 45], [-70, 30]];
+  live('sq', squads, i => each({ code: 'sq', slot: i, stamp: '', group: points[i % 3], off: spots[Math.floor(i / 3)], state: struck || (mine && mine.phase) ? 'firing' : 'dug in', piece: POSES[i % 4], turn: (mark(own.index, i, 9) - 0.5) * 20 }));
+  const mortars = { key: 20, column: across(0.35, 0, 10), backM: 2600 }, battery = { key: 21, column: across(0.45, 0, 11), backM: 8000 };
+  live('mo', Math.min(2, Math.round(row[GUNS] / 2)), i => each({ code: 'mo', slot: i, stamp: '', group: mortars, off: [38 * i, 12 * i], state: op && op.phase ? 'firing' : 'waiting', turn: 0 }));
+  live('gu', Math.min(4, Math.round(row[GUNS] * 0.7)), i => each({ code: 'gu', slot: i, stamp: '', group: battery, off: [48 * i, 14 * (i % 2)], state: op && op.phase ? 'firing' : 'waiting', turn: 0 }));
   if (!mine || mine.crossing) {
     live('ta', Math.min(3, Math.round(row[ARMOUR] * 0.5)), i => each({ code: 'ta', slot: i, stamp: '', column: across(0.25 + 0.27 * i, i, 12), backM: 2300 + 900 * mark(own.index, i, 13), state: 'waiting', turn: 0 }));
     live('if', Math.min(2, Math.round(row[ARMOUR] * 0.35)), i => each({ code: 'if', slot: i, stamp: '', column: across(0.38 + 0.3 * i, i, 14), backM: 1500 + 700 * mark(own.index, i, 15), state: 'waiting', turn: 0 }));
@@ -91,7 +97,7 @@ function thingsOf(war, front, own, lane, side, each) {
   const hours = mine.whole - mine.left + (war.hours - war.ticks * WAR.TICK_H), stamp = Math.round(mine.begun * 4), middle = first + perLane * 0.5;
   for (let i = 0; i < vehicles + 3; i++) {
     const onFoot = i >= vehicles, code = onFoot ? 'sq' : i % 3 === 2 ? 'ta' : 'if', slot = onFoot ? 10 + i - vehicles : 10 + i;
-    const camp = 4300 + 130 * (i % 4), side1 = (Math.floor(i / 4) - 0.5) * 0.22 + (mark(own.index, i, 16) - 0.5) * 0.08, goal = 150 + 450 * mark(own.index, i, 17) ** 2, wide = ((i * 0.31) % 1 - 0.5) * perLane * 0.4;
+    const camp = 4300 + 130 * (i % 4), side1 = (Math.floor(i / 4) - 0.5) * 0.22 + (mark(own.index, i, 16) - 0.5) * 0.08, goal = 130 + 260 * mark(own.index, i, 17) ** 2, wide = ((i * 0.31) % 1 - 0.5) * perLane * 0.09;
     if (!mine.phase) {
       const way = (hours - i * 0.3) / 1.1;
       if (way < 0) continue;
@@ -105,16 +111,21 @@ function thingsOf(war, front, own, lane, side, each) {
     each({ code, slot, stamp, column: middle + side1 + (wide - side1) * t, backM: camp + (goal - camp) * t, state: stopped ? 'burnt' : t <= 0 ? 'waiting' : t < 1 ? 'moving' : 'firing', piece: onFoot ? (t > 0 && t < 1 ? 'walking' : 'kneeling') : undefined, turn: stopped ? (mark(own.index, i, 20) - 0.5) * 160 : 0, drives: true });
   }
 }
-/** Tries a few places round one until one fits. */
-function settleAt(at, fits, a, b) {
+/** Tries a few places round one until one fits. first and more: how far off, in metres. */
+function settleAt(at, fits, a, b, first = 40, more = 32) {
   // (without the map the lanes themselves know where it is mostly water)
   if (!fits) return at.wet ? null : at;
   if (fits(at.x, at.z)) return at;
   for (let n = 0; n < 14; n++) {
-    const turn = mark(a, b, n) * 2 * Math.PI, far = 40 + 32 * n, x = at.x + Math.cos(turn) * far, z = at.z + Math.sin(turn) * far;
-    if (fits(x, z)) return { x, z, headingDeg: at.headingDeg };
+    const turn = mark(a, b, n) * 2 * Math.PI, far = first + more * n, x = at.x + Math.cos(turn) * far, z = at.z + Math.sin(turn) * far;
+    if (fits(x, z)) return { ...at, x, z };
   }
   return null;
+}
+/** So many metres to the right of a place and behind it, as one sees it who looks toward the enemy. */
+function beside(at, [right, back]) {
+  const turn = at.headingDeg * Math.PI / 180, c = Math.cos(turn), s = Math.sin(turn);
+  return { ...at, x: at.x + right * c - back * s, z: at.z + right * s + back * c };
 }
 export function thingsNear(war, front, x, z, reachM, fits) {
   const land = landOf(front.id), { steps, points } = drawnLine(front), { perLane } = land.lanes, out = [];
@@ -125,12 +136,29 @@ export function thingsNear(war, front, x, z, reachM, fits) {
     const lane = front.lanes[own.index];
     for (const side of [US, THEM]) {
       const shore = dryFrom(land, own, shownAt(lane), side) * stepMAt(own, shownAt(lane));
+      const middles = new Map();
+      /** Where a group has its middle: a place where a trench fits, or null. */
+      const middleOf = ({ key, column, backM }, anchor) => {
+        if (!middles.has(key)) {
+          const rough = placeOf(land, own, column, anchor / 2, backM + shore, side), far = Math.hypot(rough.x - x, rough.z - z) > reachM + 700;
+          middles.set(key, far ? null : settleAt(rough, fits && ((px, pz) => [0, -34, 34].every(right => { const at = beside({ x: px, z: pz, headingDeg: rough.headingDeg }, [right, 0]); return fits(at.x, at.z); })), own.index * 97 + key, side));
+        }
+        return middles.get(key);
+      };
       thingsOf(war, front, own, lane, side, thing => {
-        const c = Math.min(steps.length - 2, Math.floor(thing.column)), line = steps[c] + (steps[c + 1] - steps[c]) * (thing.column - c);
+        const column = thing.group ? thing.group.column : thing.column, c = Math.min(steps.length - 2, Math.floor(column)), line = steps[c] + (steps[c + 1] - steps[c]) * (column - c);
         // (what is built keeps to its quarter of a kilometre; what drives follows the line itself)
-        const anchor = Math.round(line * 2), rough = placeOf(land, own, thing.column, thing.drives ? line : anchor / 2, thing.backM + shore, side);
-        if (Math.hypot(rough.x - x, rough.z - z) > reachM + 500) return;
-        const id = `${own.index}${side ? 't' : 'u'}-${thing.code}${thing.slot}-${thing.stamp ?? anchor}`, code = KINDS[thing.code], at = settleAt(rough, fits, own.index * 97 + thing.slot, thing.code.charCodeAt(0) * 31 + thing.code.charCodeAt(1) + side);
+        const anchor = Math.round(line * 2), code = KINDS[thing.code], a = own.index * 97 + thing.slot, b = thing.code.charCodeAt(0) * 31 + thing.code.charCodeAt(1) + side;
+        const id = `${own.index}${side ? 't' : 'u'}-${thing.code}${thing.slot}-${thing.stamp ?? anchor}`;
+        let at;
+        if (thing.group) {
+          const middle = middleOf(thing.group, anchor);
+          at = middle && settleAt(beside(middle, thing.off), fits, a, b, 8, 5);
+        } else {
+          const rough = placeOf(land, own, thing.column, thing.drives ? line : anchor / 2, thing.backM + shore, side);
+          if (Math.hypot(rough.x - x, rough.z - z) > reachM + 500) return;
+          at = settleAt(rough, fits, a, b);
+        }
         if (!at || heldAt(front, at.x, at.z) !== (side === THEM)) return;
         const m = Math.hypot(at.x - x, at.z - z);
         if (m > reachM) return;

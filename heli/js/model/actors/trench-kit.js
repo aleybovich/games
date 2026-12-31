@@ -1,13 +1,14 @@
 // Pieces of a trench at the edge of a field. The ground cannot be cut, so a trench is shown by its banks: a high one toward the enemy (+z), a
 // lower one behind, bare trodden earth between them with planks on it. Pieces run along x, each 6 m from joint to joint, and fit end to end.
-//   piece: 'straight', 'bend' (turns 45 degrees at its middle: comes in along x, goes on to +x and back, -z), 'T' (a way off to the rear), 'end' (closed at +x),
+//   piece: 'straight', 'bend' (turns 45 degrees at its middle: comes in along x, goes on to +x and back, -z),
+//          'bend in' (the same toward the enemy, +z), 'T' (a way off to the rear), 'end' (closed at +x),
 //          'firing' (a step, a parapet of bags with gaps), 'dugout' (an earth mound with a door), 'shelter' (a roof of logs over the way)
 // theirs: the enemy's look: darker earth, no planks but logs. Foot at y = 0.
 import { EARTH, bank, tools } from './ground-parts.js';
 
 export const JOINTS = {};
-export const PIECES = ['straight', 'bend', 'T', 'end', 'firing', 'dugout', 'shelter'];
-/** Metres from the middle of a piece to either joint, and where the bend's far one lies and how it is turned (radians about y). */
+export const PIECES = ['straight', 'bend', 'bend in', 'T', 'end', 'firing', 'dugout', 'shelter'];
+/** Metres from the middle of a piece to either joint, and where the bend's far one lies and how it is turned (radians about y; 'bend in': z and yaw the other way). */
 export const HALF = 3;
 export const BEND = { x: HALF * Math.SQRT1_2, z: -HALF * Math.SQRT1_2, yaw: Math.PI / 4 };
 export const POINTS = { step: { joint: null, at: [0, 0.35, 0.75] } };
@@ -27,19 +28,19 @@ export function build(add, { detail = true, piece = 'straight', theirs = false }
   const bags = (x0, x1, n, y, z, gap = -1) => { for (let i = 0; i < n; i++) if (i !== gap) t.fine(x0 + (x1 - x0) * (i + 0.5) / n, y, z, (x1 - x0) / n - 0.05, 0.2, 0.42, i % 3 ? EARTH.bag : EARTH.bagDark, i % 2 ? 0.06 : -0.05); };
   const clods = (list) => { if (detail) for (const [x, z, r] of list) t.body(crown, [0, r, r * 0.9, z, x], [r * 0.45, r * 0.4, r * 0.4, z, x]); };
 
-  if (piece === 'bend') {
+  if (piece === 'bend' || piece === 'bend in') {
     // both arms: the way along x, then turned to the rear
-    const c = Math.SQRT1_2, turn = z => [[-HALF, z], [z * Math.tan(Math.PI / 8), z], [HALF * c + z * c, -HALF * c + z * c]];
+    const c = Math.SQRT1_2, k = piece === 'bend' ? 1 : -1, turn = z => [[-HALF, z], [k * z * Math.tan(Math.PI / 8), z], [HALF * c + k * z * c, -k * HALF * c + z * c]];
     wall(turn(FRONT), true);
     wall(turn(REAR), false);
     const a = turn(0.75), b = turn(-0.8);
     ground(a[0], a[1], b[1], b[0]);
     ground(a[1], a[2], b[2], b[1]);
     boards(-2.95, -0.2);
-    if (detail) for (let i = 0; i < 3; i++) { const [z, m] = [-0.36 + i * 0.36, 1.5]; t.fine(m * c + z * c, 0.08, -m * c + z * c, 2.6, 0.05, 0.28, i % 2 ? wood : EARTH.plank, Math.PI / 4); }
-    lining(-2.95, 0.1);
-    bags(-2.6, 0.4, 5, H + 0.08, FRONT);
-    clods([[1.6, 1.9, 0.5], [-1.9, 2.7, 0.4], [-1, -2.4, 0.45]]);
+    if (detail) for (let i = 0; i < 3; i++) { const z = -0.36 + i * 0.36, m = 1.5; t.fine(m * c + k * z * c, 0.08, -k * m * c + z * c, 2.6, 0.05, 0.28, i % 2 ? wood : EARTH.plank, k * Math.PI / 4); }
+    lining(-2.95, k > 0 ? 0.1 : -0.35);
+    bags(-2.6, k > 0 ? 0.4 : -0.8, k > 0 ? 5 : 3, H + 0.08, FRONT);
+    clods([[-1.9, 2.7, 0.4], [-1, -2.4, 0.45]]);
     return;
   }
   if (piece === 'T') {

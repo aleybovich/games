@@ -4,6 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { useThreeInNode } from '../harness/three-cache.mjs';
 import { frame, view } from '../../tools/raster.mjs';
+import { LAYS, trenchOf } from '../../js/model/ground/rows.js';
+import { BEND, HALF } from '../../js/model/actors/trench-kit.js';
 
 useThreeInNode();
 const { actorGeometry, facesOf } = await import('../../js/engine/actor.js');
@@ -16,7 +18,7 @@ const MODELS = {
   'tank-leopard': [1800, 250, [{}, { burnt: true }], ['turret', 'gun']],
   'ifv-bmp': [1400, 200, [{}, { burnt: true }], ['turret', 'gun']],
   'apc-m113': [1000, 150, [{}, { burnt: true }], ['gun']],
-  'trench-kit': [500, 80, pieces('straight', 'bend', 'T', 'end', 'firing', 'dugout', 'shelter'), []],
+  'trench-kit': [500, 80, pieces('straight', 'bend', 'bend in', 'T', 'end', 'firing', 'dugout', 'shelter'), []],
   'mortar-pit': [900, 120, [...both([{}]), { burnt: true }], ['tube']],
   'gun-pit': [1500, 200, [...both([{}]), { burnt: true }], ['carriage', 'gun']],
   'field-works': [400, 60, pieces('teeth', 'wire', 'nest', 'crates'), []],
@@ -83,5 +85,23 @@ test('our side and theirs are told apart by tone, whole ones from burnt ones too
 test('the pieces of a trench join: their banks meet at the same height and place', () => {
   const cut = (options, x) => facesOf(modules['trench-kit'], options).flatMap(face => face.points).filter(p => Math.abs(p[0] - x) < 0.02 && p[2] > 0).map(p => p.slice(1).map(v => v.toFixed(2)).join());
   const wanted = new Set(cut({ piece: 'straight', detail: false }, 3));
-  for (const piece of ['T', 'firing', 'shelter', 'dugout', 'bend']) { const ends = new Set(cut({ piece, detail: false }, -3)); for (const point of wanted) assert.ok(ends.has(point), `${piece} has ${point} at its joint: ${[...ends]}`); }
+  for (const piece of ['T', 'firing', 'shelter', 'dugout', 'bend', 'bend in']) { const ends = new Set(cut({ piece, detail: false }, -3)); for (const point of wanted) assert.ok(ends.has(point), `${piece} has ${point} at its joint: ${[...ends]}`); }
+});
+
+test('a trench is laid of pieces that go on where the last one ended, always the same for the same one', () => {
+  const lays = new Set();
+  for (let i = 0; i < 40; i++) {
+    const id = `${i}t-tr${i % 7}-${i - 20}`, { lay, pieces } = trenchOf(id);
+    assert.deepEqual(trenchOf(id), { lay, pieces }, id);
+    lays.add(lay);
+    const at = ({ x, z, yaw }, [px, pz]) => [x + px * Math.cos(yaw) + pz * Math.sin(yaw), z + pz * Math.cos(yaw) - px * Math.sin(yaw)];
+    const far = piece => (piece === 'bend' ? [BEND.x, BEND.z] : piece === 'bend in' ? [BEND.x, -BEND.z] : [HALF, 0]);
+    for (let k = 1; k < pieces.length; k++) {
+      const a = pieces[k - 1], b = pieces[k], from = at(a, k === 1 ? [-HALF, 0] : far(a.piece)), to = at(b, [-HALF, 0]);
+      assert.ok(Math.hypot(from[0] - to[0], from[1] - to[1]) < 0.01, `${id}: piece ${k} is off by ${from} ${to}`);
+    }
+    assert.ok(pieces[0].piece === 'end' && pieces[pieces.length - 1].piece === 'end');
+    for (const { x, z } of pieces) assert.ok(Math.hypot(x, z) < 50, `${id}: ${x}, ${z}`);
+  }
+  assert.equal(lays.size, LAYS);
 });
