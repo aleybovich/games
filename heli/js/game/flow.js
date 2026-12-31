@@ -96,12 +96,12 @@ export function lookAtWar() { game.war = unkept || keptStatus(storage); }
 /** On to a front for the first time; or, where there is a world already or the war is over here, everything anew: the war is one. */
 function newWorld() {
   // (as it is now: another window may have begun a new war while this title stood open)
-  const known = game.world, shown = game.war && game.war.seed;
+  const known = game.world, shown = game.war && game.war.seed, stored = keptStatus(storage), another = Boolean(stored && stored.seed !== shown);
+  if (another) unkept = null;
   lookAtWar();
   game.world = Boolean(readWorld(storage));
   // nobody was asked about that one: back to the title, where it can be gone on with
-  const stored = keptStatus(storage);
-  if (game.world && (!known || (stored && stored.seed !== shown))) { unkept = null; toTitle(); return; }
+  if (another || (game.world && !known)) { toTitle(); return; }
   const anew = game.world || Boolean(game.war && (game.war.over || game.war.fronts.some(front => front.over && front.id === current().id)));
   // (a storage that keeps what it has: a new war is flown, and not saved)
   const clean = !anew || forgetWar(storage);
