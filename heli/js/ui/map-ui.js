@@ -18,8 +18,9 @@ import { CELL_X_M, CELL_Z_M, HALF_W_M, HALF_H_M, WORLD_W_M, WORLD_H_M, lonToX, l
 import {
   CHART_W, CHART_H, createMapView, fit, resizeView, worldToScreen, screenToWorld, zoomAt, pan, centreOn, chartRect, boxOnScreen,
   pickAt, placeLabels, overlaps, townShown, graticule, formatLon, formatLat, formatPosition, scaleBar, distanceM, bearingDeg, etaSeconds,
-  formatEta, formatKm, formatBearing, formatHour, nearestOpenBase, knownThreatRings, interceptAt, fuelRangeM, prepareLines, shadeChart,
+  formatEta, formatKm, formatBearing, formatHour, nearestOpenBase, knownThreatRings, interceptAt, fuelRangeM, prepareLines, shadeChart, frontLines, movedPieces,
 } from '../model/map-model.js';
+import { COVER } from '../model/mapdata.js';
 
 const TAU = Math.PI * 2;
 
@@ -248,6 +249,26 @@ export function renderChart(map, makeCanvas) {
   }
   chartLevels.set(full, levels);
   return full;
+}
+// ---- the line moves (model/front-war.js): the chart and the line are brought up to date
+let drawnHeld = null, drawnMark = 0, drawnAt = 0;
+const REDRAW_S = 60;                       // in flight, for the scope, no more often than this
+/** Paints what has changed since the chart was drawn. now: seconds; soon: at once (the map is being opened). */
+function followLine(map, now, soon) {
+  if (!map || !chart || (map.heldMark || 0) === drawnMark || (!soon && now - drawnAt < REDRAW_S && now >= drawnAt)) return;
+  const levels = chartLevels.get(chart);
+  if (!drawnHeld || !levels) return;
+  drawnMark = map.heldMark;
+  drawnAt = now;
+  const pieces = movedPieces(drawnHeld, map.layers[COVER.occupied]);
+  if (!pieces.length) return;
+  for (const piece of pieces) {
+    const ctx = levels[0].getContext('2d'), image = ctx.createImageData(piece.w, piece.h);
+    shadeChart(map, image.data, piece);
+    ctx.putImageData(image, piece.x, piece.z);
+    for (let k = 1; k < levels.length; k++) levels[k].getContext('2d').drawImage(levels[k - 1], piece.x >> (k - 1), piece.z >> (k - 1), piece.w >> (k - 1), piece.h >> (k - 1), piece.x >> k, piece.z >> k, piece.w >> k, piece.h >> k);
+  }
+  if (layers) Object.assign(layers, frontLines(map));
 }
 /** The copy of the chart to draw when one of its pixels covers `scale` screen pixels. */
 function chartLevel(base, scale) {
@@ -1319,6 +1340,7 @@ export function setScopeChart(chartCanvas, vectors) {
 export function paintScope(ctx, box, host, time, bare) {
   const world = host ? host.sim : null;
   if (!world) return;
+  followLine(host.map, host.sim.t, false);
   trackContacts(world);
   const heli = world.heli;
   const cx = box.x + box.w / 2, cy = box.y + box.h / 2, R = Math.min(box.w, box.h) / 2 - 1;
@@ -1576,6 +1598,7 @@ export function setMapFonts(fonts) {
 export function openMap() {
   if (!canvas || ui.open) return;
   ui.open = true;
+  followLine(game.map, game.sim ? game.sim.t : 0, true);
   el('mapov').hidden = false;
   fitCanvas(true);
   if (!ui.everOpened) {
@@ -1970,6 +1993,7 @@ export function initMap(options = {}) {
       return made;
     });
   }
+  if (map) { drawnHeld = map.layers[COVER.occupied].slice(); drawnMark = map.heldMark || 0; }
   setScopeChart(chart);
   if (options.lines) layers = prepareLines(options.lines, map);
   else {

@@ -373,6 +373,31 @@ function lonLatToChunks(polylines) {
   }
   return chunks;
 }
+/** The edge of the held ground as it is now, in the pieces of prepareLines: { front, rear }. */
+export function frontLines(map) {
+  const out = { front: [], rear: [] }, near = contactZone(map), isFront = (x, z) => near[cellIndex(x, z)] > CONTACT_SHARE;
+  for (const line of contourLines(map.layers[COVER.occupied], 127.5, 6)) splitLine(simplifyLine(line, FRONT_SIMPLIFY_M), isFront, out.front, out.rear);
+  return out;
+}
+const PIECE = 64;                        // cells
+/** Which pieces of the chart have to be painted anew when the held ground was `was` and is `now`: [{ x, z, w, h }] in cells, and `was` brought up to date. */
+export function movedPieces(was, now) {
+  const across = Math.ceil(GRID_W / PIECE), down = Math.ceil(GRID_H / PIECE), touched = new Uint8Array(across * down), out = [];
+  for (let r = 0, i = 0; r < GRID_H; r++) for (let c = 0; c < GRID_W; c++, i++) {
+    if (was[i] === now[i]) continue;
+    was[i] = now[i];
+    // (the glow of the line reaches into the next piece)
+    for (let pr = Math.max(0, r - GLOW_PAD) / PIECE | 0; pr <= Math.min(GRID_H - 1, r + GLOW_PAD) / PIECE | 0; pr++) for (let pc = Math.max(0, c - GLOW_PAD) / PIECE | 0; pc <= Math.min(GRID_W - 1, c + GLOW_PAD) / PIECE | 0; pc++) touched[pr * across + pc] = 1;
+  }
+  for (let pr = 0; pr < down; pr++) for (let pc = 0; pc < across; pc++) {
+    if (!touched[pr * across + pc]) continue;
+    let end = pc + 1;
+    while (end < across && touched[pr * across + end]) end++;
+    out.push({ x: pc * PIECE, z: pr * PIECE, w: Math.min(GRID_W, end * PIECE) - pc * PIECE, h: Math.min(GRID_H, (pr + 1) * PIECE) - pr * PIECE });
+    pc = end;
+  }
+  return out;
+}
 /**
  * Everything the map draws as lines, ready to stroke: world metres in short pieces, each with its bounding box.
  *   lines: data/lines.json { roads: [[[lon, lat], ...]], rails: [...] }
@@ -383,9 +408,7 @@ function lonLatToChunks(polylines) {
 export function prepareLines(lines, map) {
   const out = { roads: lonLatToChunks(lines && lines.roads), rails: lonLatToChunks(lines && lines.rails), front: [], rear: [], coast: [], coastFar: [] };
   if (map) {
-    const near = contactZone(map);
-    const isFront = (x, z) => near[cellIndex(x, z)] > CONTACT_SHARE;
-    for (const line of contourLines(map.layers[COVER.occupied], 127.5, 6)) splitLine(simplifyLine(line, FRONT_SIMPLIFY_M), isFront, out.front, out.rear);
+    Object.assign(out, frontLines(map));
     for (const line of contourLines(map.layers[COVER.water], 127.5, COAST_MIN_POINTS)) {
       chunkLine(simplifyLine(line, COAST_SIMPLIFY_M), out.coast);
       if (line.length / 2 >= COAST_FAR_MIN_POINTS) chunkLine(simplifyLine(line, COAST_FAR_SIMPLIFY_M), out.coastFar);
@@ -662,6 +685,8 @@ function blurField(field, scratch, w, h, radius) {
   }
 }
 
+/** So far beyond a cell a glow is made of (two passes of the wider one). */
+const GLOW_PAD = 2 * Math.max(TOWN_GLOW_RADIUS, FRONT_GLOW_RADIUS) + 2;
 /** The colour of open water for each value of the shore-distance layer: 256 × [r, g, b]. */
 function seaColours() {
   const table = new Float32Array(256 * 3);
@@ -677,9 +702,13 @@ function seaColours() {
 /**
  * Paints the chart into `rgba` (CHART_W × CHART_H × 4 bytes, one pixel per grid cell, row 0 north): shaded relief,
  * land cover, water with lighter shallows, the coastline, Russian-held ground hatched red and the front line.
+ * box: only a piece of it, { x, z, w, h } in cells; rgba is then w × h × 4 bytes.
  */
-export function shadeChart(map, rgba) {
-  const w = GRID_W, h = GRID_H, n = w * h;
+export function shadeChart(map, rgba, box = null) {
+  // the glows reach over the edge of a piece: they are worked out on a window that is wider all round by as much as they can
+  const x0 = box ? box.x : 0, z0 = box ? box.z : 0, x1 = box ? box.x + box.w : GRID_W, z1 = box ? box.z + box.h : GRID_H;
+  const wx = Math.max(0, x0 - GLOW_PAD), wz = Math.max(0, z0 - GLOW_PAD), ww = Math.min(GRID_W, x1 + GLOW_PAD) - wx, wh = Math.min(GRID_H, z1 + GLOW_PAD) - wz;
+  const w = GRID_W, h = GRID_H, n = ww * wh;
   const height = map.h, depth = map.shoreDepth;
   const water = map.layers[COVER.water], trees = map.layers[COVER.trees], built = map.layers[COVER.built];
   const crop = map.layers[COVER.crop], wetland = map.layers[COVER.wetland], sand = map.layers[COVER.sand];
@@ -690,33 +719,33 @@ export function shadeChart(map, rgba) {
   // the glow of towns, and the glow of the front: both are blurred copies of a mask
   const scratch = new Float32Array(n);
   const townGlow = new Float32Array(n);
-  for (let i = 0; i < n; i++) townGlow[i] = built[i] / 255;
-  blurField(townGlow, scratch, w, h, TOWN_GLOW_RADIUS);
+  for (let r = 0; r < wh; r++) for (let c = 0, i = (wz + r) * w + wx; c < ww; c++) townGlow[r * ww + c] = built[i + c] / 255;
+  blurField(townGlow, scratch, ww, wh, TOWN_GLOW_RADIUS);
   const edge = new Uint8Array(n);        // 1: the held ground's edge in the rear, 2: the front
   const frontGlow = new Float32Array(n);
-  for (let r = 0; r < h; r++) {
-    for (let c = 0; c < w; c++) {
-      const i = r * w + c;
+  for (let r = wz; r < wz + wh; r++) {
+    for (let c = wx; c < wx + ww; c++) {
+      const i = r * w + c, k = (r - wz) * ww + c - wx;
       const mine = held[i] > 127;
       if (!mine) continue;                                     // the line is one cell wide, on the held side
       const border = (c > 0 && held[i - 1] <= 127) || (c < w - 1 && held[i + 1] <= 127) || (r > 0 && held[i - w] <= 127) || (r < h - 1 && held[i + w] <= 127);
       if (!border) continue;
       const isFront = near[i] > CONTACT_SHARE;
-      edge[i] = isFront ? 2 : 1;
-      frontGlow[i] = isFront ? 1 : 0;
+      edge[k] = isFront ? 2 : 1;
+      frontGlow[k] = isFront ? 1 : 0;
     }
   }
-  blurField(frontGlow, scratch, w, h, FRONT_GLOW_RADIUS);
+  blurField(frontGlow, scratch, ww, wh, FRONT_GLOW_RADIUS);
 
   const flat = LIGHT[1];
-  for (let r = 0; r < h; r++) {
+  for (let r = z0; r < z1; r++) {
     const up = r > 0 ? -w : 0, down = r < h - 1 ? w : 0;
     const spanZ = ((down - up) / w || 1) * CELL_Z_M;
-    for (let c = 0; c < w; c++) {
-      const i = r * w + c, o = i * 4;
+    for (let c = x0; c < x1; c++) {
+      const i = r * w + c, k = (r - wz) * ww + c - wx, o = ((r - z0) * (x1 - x0) + c - x0) * 4;
       const share = water[i] / 255, heldShare = held[i] / 255;
       let red, green, blue;
-      if (share >= 1 && heldShare <= 0 && !edge[i] && frontGlow[i] < 0.004) {
+      if (share >= 1 && heldShare <= 0 && !edge[k] && frontGlow[k] < 0.004) {
         // open water: most of the sea, straight from the table
         const s = depth[i] * 3;
         rgba[o] = sea[s];
@@ -740,7 +769,7 @@ export function shadeChart(map, rgba) {
       let shade = 1 + (lit / flat - 1) * RELIEF_STRENGTH;
       shade = shade < 0.5 ? 0.5 : shade > 1.7 ? 1.7 : shade;
       shade *= 0.94 + height[i] * 0.0012;                      // higher ground a touch lighter
-      const glow = townGlow[i];
+      const glow = townGlow[k];
       red = red * shade + TOWN_GLOW[0] * glow;
       green = green * shade + TOWN_GLOW[1] * glow;
       blue = blue * shade + TOWN_GLOW[2] * glow;
@@ -774,18 +803,18 @@ export function shadeChart(map, rgba) {
         blue += (COAST[2] - blue) * line;
       }
       // the front line and its glow; the rest of the held ground's edge only a quiet outline
-      const halo = frontGlow[i] * 2.2;
+      const halo = frontGlow[k] * 2.2;
       if (halo > 0.01) {
         const k = (halo > 1 ? 1 : halo) * 0.42;
         red += FRONT_GLOW[0] * k;
         green += FRONT_GLOW[1] * k;
         blue += FRONT_GLOW[2] * k;
       }
-      if (edge[i] === 2) {
+      if (edge[k] === 2) {
         red += (FRONT[0] - red) * FRONT_LINE;
         green += (FRONT[1] - green) * FRONT_LINE;
         blue += (FRONT[2] - blue) * FRONT_LINE;
-      } else if (edge[i] === 1) {
+      } else if (edge[k] === 1) {
         red += (FRONT[0] - red) * REAR_EDGE_TINT;
         green += (FRONT[1] - green) * REAR_EDGE_TINT;
         blue += (FRONT[2] - blue) * REAR_EDGE_TINT;

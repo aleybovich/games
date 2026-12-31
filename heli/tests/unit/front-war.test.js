@@ -10,6 +10,7 @@ import { wordsOf } from '../../js/model/front-war-words.js';
 import { forgetWorld, readWorld, resumeWorld, saveWorld } from '../../js/model/front-save.js';
 import { hasFront, heldByThem, newWar, stepWar } from '../../js/model/ground/index.js';
 import { lanesOf } from '../../js/model/ground/fronts.js';
+import { CHART_H, CHART_W, frontLines, movedPieces, prepareLines, shadeChart } from '../../js/model/map-model.js';
 import { BASES } from '../../js/model/places.js';
 import { MISSIONS } from '../../js/model/missions.js';
 
@@ -131,4 +132,23 @@ test('every kind of news is a whole sentence or nothing, on any front', () => {
   }
   assert.ok(kinds.size >= 8, [...kinds].join());
   assert.ok(hasFront('south') && !hasFront('test'));
+});
+test('the chart painted anew in pieces is the chart painted whole, and only a small part of it is', () => {
+  const state = world(), chart = new Uint8ClampedArray(CHART_W * CHART_H * 4), was = layer.slice();
+  shadeChart(map, chart);
+  const lines = prepareLines(null, map), before = JSON.stringify(lines.front);
+  push(state, 6);
+  const pieces = movedPieces(was, layer);
+  let cells = 0;
+  for (const piece of pieces) {
+    const rgba = new Uint8ClampedArray(piece.w * piece.h * 4);
+    shadeChart(map, rgba, piece);
+    for (let r = 0; r < piece.h; r++) chart.set(rgba.subarray(r * piece.w * 4, (r + 1) * piece.w * 4), ((piece.z + r) * CHART_W + piece.x) * 4);
+    cells += piece.w * piece.h;
+  }
+  const whole = shadeChart(map, new Uint8ClampedArray(chart.length));
+  assert.equal(chart.findIndex((v, i) => v !== whole[i]), -1);
+  assert.ok(cells > 0 && cells < CHART_W * CHART_H / 8, String(cells));
+  assert.deepEqual(movedPieces(was, layer), []);
+  assert.notEqual(JSON.stringify(frontLines(map).front), before);
 });
