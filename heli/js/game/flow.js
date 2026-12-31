@@ -100,7 +100,8 @@ function newWorld() {
   lookAtWar();
   game.world = Boolean(readWorld(storage));
   // nobody was asked about that one: back to the title, where it can be gone on with
-  if (game.world && (!known || (game.war && game.war.seed) !== shown)) { toTitle(); return; }
+  const stored = keptStatus(storage);
+  if (game.world && (!known || (stored && stored.seed !== shown))) { unkept = null; toTitle(); return; }
   const anew = game.world || Boolean(game.war && (game.war.over || game.war.fronts.some(front => front.over && front.id === current().id)));
   // (a storage that keeps what it has: a new war is flown, and not saved)
   const clean = !anew || forgetWar(storage);
