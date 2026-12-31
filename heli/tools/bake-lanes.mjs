@@ -370,6 +370,17 @@ for (let c = 0; c + 1 < columnsN; c++) for (const side of [columns[c], columns[c
   for (let k = ZERO - 1; k >= Math.max(0, side.lo); k--) if (bad(c, k)) side.lo = k + 1;
 }
 
+// on a spit no lane goes on where it would be over the sea: the line must never meet the coast it ends on
+if (coast) {
+  const dry = (x, z) => soft[Math.min(GRID_H - 1, Math.max(0, Math.floor((z + HALF_H_M) / CELL_Z_M))) * GRID_W + Math.min(GRID_W - 1, Math.max(0, Math.floor((x + HALF_W_M) / CELL_X_M)))] > 0.5;
+  for (let c = 0; c + 2 < columnsN; c++) for (const side of [columns[c], columns[c + 1]]) for (let k = ZERO - 1; k >= side.lo; k--) {
+    const [p, q, r, s] = [columns[c].points[k], columns[c + 1].points[k], columns[c + 1].points[k + 1], columns[c].points[k + 1]];
+    let wet = false;
+    for (let u = 0; u <= 1; u += 0.2) for (let v = 0; v <= (k === ZERO - 1 ? 0.6 : 1); v += 0.2) wet ||= !dry(...[0, 1].map(a => (p[a] * (1 - u) + q[a] * u) * (1 - v) + (s[a] * (1 - u) + r[a] * u) * v));
+    if (wet) side.lo = k + 1;
+  }
+}
+
 // ---- the lanes and their ground ---------------------------------------------------------------------------------
 const lanesN = (columnsN - 1) / LANE_COLUMNS, ends = [];
 for (let l = 0; l < lanesN; l++) {

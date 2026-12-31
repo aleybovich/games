@@ -2,19 +2,21 @@
 // places, which keeps a save small and makes one that is read back the very same war. Pure.
 //
 //   war      v, seed, hours (since the first morning), ticks (how many times the rules were worked out), pool: for each side
-//            [squads, vehicles] in reserve for all fronts, news: what has happened and not been fetched, fronts
+//            [squads, vehicles] in reserve for all fronts, news: what has happened and not been fetched (news.js: tell), fronts
 //   front    id, seed (its own run of chance), version (goes up when its line moves), lanes, plan: for each side the hour it looks for a
 //            place to attack, focus: [lane, until]: where the player has just broken up an attack, and ours look for a way back, moves: [version, x0, z0, x1, z1] in cells of the held layer, taken: villages that are not whose they were
 //            on the first day, sites: for each of the region's sites [the hour it works again, 0 clear 1 threatened 2 lost], hits: { id: [damage, hour] }
-//   lane     at (the step the line stands at), shown (where it is drawn), side: [ours, theirs], each a row of numbers (numbers.js:
-//            MEN and so on), op: the attack under way or null, rest: for each side the hour from which it can attack again, dry: hours each has
-//            been without supplies, head: null, or [side, the step it came from]: that side is over a wide water there
+//   lane     at (the step the line stands at), side: [ours, theirs], each a row of numbers (numbers.js: MEN and so on), rest: for each side the hour
+//            from which it can attack again; and only while there is something to say (so that a save stays small): shown (where the line is
+//            drawn, when that is not where it stands), op: the attack under way, dry: hours each side has been without supplies,
+//            head: [side, the step it came from]: that side is over a wide water there
 //   op       side, phase 0 gathering 1 attacking, left (hours of it), whole (hours it was given), luck, from (the step it began at), men (squads it
 //            began with), vehicles, hurt (how much the player did to it), crossing (it has wide water before it), broke (its breakthrough was told), begun (the hour)
 import { nextRandom } from '../rng.js';
 import { FRONT_IDS } from './fronts.js';
 import { landOf } from './land.js';
 import { WAR } from './numbers.js';
+import { isNews } from './news.js';
 
 export const round = v => Math.round(v * 1000) / 1000;
 export const between = (holder, a, b) => a + (b - a) * nextRandom(holder);
@@ -24,7 +26,7 @@ export const movableLanes = () => FRONT_IDS.reduce((sum, id) => sum + landOf(id)
 function newLane(front) {
   const vary = () => between(front, 0.8, 1.2);
   const row = norm => [...norm.map(v => round(v * vary())), round(between(front, 0.7, 1)), round(between(front, 0.6, 1)), round(between(front, 0, 0.2))];
-  return { at: 0, shown: 0, side: [row(WAR.NORM[0]), row(WAR.NORM[1])], op: null, rest: [0, 0], dry: [0, 0], head: null };
+  return { at: 0, side: [row(WAR.NORM[0]), row(WAR.NORM[1])], rest: [0, 0] };
 }
 export function newFront(id, seed) {
   const front = { id, seed: seed | 0, version: 1, lanes: [], plan: [0, 0], focus: [-1, 0], moves: [], taken: [], sites: [], hits: {} };
@@ -46,7 +48,7 @@ const number = (value, lo, hi, fallback) => (Number.isFinite(value) ? round(Math
 const pair = (value, lo, hi, fallback) => (Array.isArray(value) ? [number(value[0], lo, hi, fallback[0]), number(value[1], lo, hi, fallback[1])] : fallback);
 const MOST = [60, 40, 20, 60, 1, 1, 1];
 function mendOp(op, hours) {
-  if (!op || typeof op !== 'object' || (op.side !== 0 && op.side !== 1)) return null;
+  if (!op || typeof op !== 'object' || (op.side !== 0 && op.side !== 1)) return undefined;
   return {
     side: op.side, phase: op.phase === 1 ? 1 : 0, left: number(op.left, 0, 48, 1), whole: number(op.whole, 0.25, 48, 8), luck: number(op.luck, 0.1, 3, 1), from: number(op.from, -50, 50, 0),
     men: number(op.men, 0, 60, 15), vehicles: number(op.vehicles, 0, 40, 4), hurt: number(op.hurt, 0, 1e4, 0), crossing: op.crossing === true, broke: op.broke === true, begun: number(op.begun, 0, 1e7, hours),
@@ -55,10 +57,10 @@ function mendOp(op, hours) {
 function mendLane(was, own, fresh, hours) {
   if (!was || typeof was !== 'object' || !Array.isArray(was.side)) return fresh;
   const at = number(was.at, own.ends[0], own.ends[1], 0);
-  const lane = {
-    at, shown: number(was.shown, own.ends[0], own.ends[1], at), rest: pair(was.rest, 0, 1e7, [0, 0]), dry: pair(was.dry, 0, 1e5, [0, 0]), op: mendOp(was.op, hours),
-    side: [0, 1].map(s => MOST.map((most, k) => number(was.side[s] && was.side[s][k], 0, most, fresh.side[s][k]))), head: null,
-  };
+  const lane = { at, side: [0, 1].map(s => MOST.map((most, k) => number(was.side[s] && was.side[s][k], 0, most, fresh.side[s][k]))), rest: pair(was.rest, 0, 1e7, [0, 0]) };
+  if (Number.isFinite(was.shown)) lane.shown = number(was.shown, own.ends[0], own.ends[1], at);
+  if (Array.isArray(was.dry)) lane.dry = pair(was.dry, 0, 1e5, [0, 0]);
+  if (was.op) lane.op = mendOp(was.op, hours);
   if (Array.isArray(was.head) && (was.head[0] === 0 || was.head[0] === 1)) lane.head = [was.head[0], number(was.head[1], -50, 50, 0)];
   return lane;
 }
@@ -90,7 +92,7 @@ export function mendWar(saved) {
     pool: Array.isArray(saved.pool) ? saved.pool.slice(0, 2).map((row, s) => pair(row, 0, 1e5, fresh.pool[s])) : fresh.pool, news: [], fronts: [],
   };
   if (war.pool.length !== 2) war.pool = fresh.pool;
-  if (Array.isArray(saved.news)) war.news = saved.news.filter(one => one && typeof one.type === 'string' && FRONT_IDS.includes(one.regionId)).slice(-WAR.NEWS);
+  if (Array.isArray(saved.news)) war.news = saved.news.filter(row => isNews(row) && FRONT_IDS.includes(row[2]) && row[3] < landOf(row[2]).list.length).slice(-WAR.NEWS);
   war.fronts = FRONT_IDS.map(id => mendFront(saved.fronts.find(one => one && one.id === id), id, seedOf(fresh.seed, id), hours));
   return war;
 }

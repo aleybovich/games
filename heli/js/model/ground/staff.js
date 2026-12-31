@@ -62,7 +62,7 @@ export function plan(war, front, land, hours, behind) {
     if (l < 0) continue;
     const lane = front.lanes[l], own = land.list[l], crossing = Boolean(waterAt(own, side, lane.at)) && !lane.head;
     lane.op = newOp(front, side, crossing, hours);
-    tell(war, front, 'gathering', side, l, crossing ? { crossing } : {});
+    tell(war, front, 'gathering', side, l, crossing ? { crossing } : null);
     if (crossing) continue;
     const sent = send(war, lane, side, WAR.SEND[side]), aid = send(war, lane, other(side), WAR.AID);
     if (sent[MEN] + sent[ARMOUR] >= 8) tell(war, front, 'reservesSent', side, l, { squads: Math.round(sent[MEN]), vehicles: Math.round(sent[ARMOUR]) });

@@ -8,7 +8,7 @@
 // to know of a thing: <lane><u or t>-<what><number>-<where or when>.
 import { STEPS } from './lanes.js';
 import { forward, landOf, stepMAt } from './land.js';
-import { drawnLine, heldAt } from './line.js';
+import { drawnLine, heldAt, shownAt } from './line.js';
 import { hurtLane } from './help.js';
 import { ARMOUR, DUG, GUNS, MEN, SIDES, SUPPLIES, THEM, US, WAR } from './numbers.js';
 
@@ -45,11 +45,23 @@ function dryFrom(land, own, at, side) {
   }
   return 0;
 }
+/** The step that lies so many metres behind another: the steps of a lane are not all as long. */
+function stepBack(own, from, metres, go) {
+  let step = from, left = metres;
+  while (left > 0 && Math.abs(step) < STEPS) {
+    const long = stepMAt(own, go > 0 ? Math.ceil(step) - 1 : step), toEdge = go > 0 ? step - (Math.ceil(step) - 1) : Math.floor(step) + 1 - step, whole = toEdge * long;
+    if (left <= whole) return step - go * left / long;
+    left -= whole;
+    step = go > 0 ? Math.ceil(step) - 1 : Math.floor(step) + 1;
+  }
+  return step;
+}
 function placeOf(land, own, column, line, backM, side) {
-  const go = forward(side), { lanes } = land, step = line - go * backM / stepMAt(own, line);
+  const go = forward(side), { lanes } = land, step = stepBack(own, line, backM, go);
   lanes.pointAt(column, Math.max(-STEPS, Math.min(STEPS, step)), spot);
   lanes.pointAt(column, Math.max(-STEPS, Math.min(STEPS, step + go * 0.6)), ahead);
-  return { x: spot[0], z: spot[1], headingDeg: (Math.atan2(ahead[0] - spot[0], -(ahead[1] - spot[1])) * 180 / Math.PI + 360) % 360 };
+  const ground = lanes.ground[own.index], { water } = ground[Math.max(0, Math.min(ground.length - 1, Math.floor(step) + STEPS))];
+  return { x: spot[0], z: spot[1], wet: water > 0.5, headingDeg: (Math.atan2(ahead[0] - spot[0], -(ahead[1] - spot[1])) * 180 / Math.PI + 360) % 360 };
 }
 
 /** Every thing of one lane and side, before it is known which are near. each(thing) gets { code, slot, stamp, column, backM, state, piece, turn, moves }. */
@@ -79,7 +91,7 @@ function thingsOf(war, front, own, lane, side, each) {
   const hours = mine.whole - mine.left + (war.hours - war.ticks * WAR.TICK_H), stamp = Math.round(mine.begun * 4), middle = first + perLane * 0.5;
   for (let i = 0; i < vehicles + 3; i++) {
     const onFoot = i >= vehicles, code = onFoot ? 'sq' : i % 3 === 2 ? 'ta' : 'if', slot = onFoot ? 10 + i - vehicles : 10 + i;
-    const camp = 4300 + 130 * (i % 4), side1 = (Math.floor(i / 4) - 0.5) * 0.22 + (mark(own.index, i, 16) - 0.5) * 0.08, goal = 170 + 160 * mark(own.index, i, 17), wide = ((i * 0.31) % 1 - 0.5) * perLane * 0.55;
+    const camp = 4300 + 130 * (i % 4), side1 = (Math.floor(i / 4) - 0.5) * 0.22 + (mark(own.index, i, 16) - 0.5) * 0.08, goal = 150 + 450 * mark(own.index, i, 17) ** 2, wide = ((i * 0.31) % 1 - 0.5) * perLane * 0.4;
     if (!mine.phase) {
       const way = (hours - i * 0.3) / 1.1;
       if (way < 0) continue;
@@ -87,14 +99,17 @@ function thingsOf(war, front, own, lane, side, each) {
       each({ code, slot, stamp, column: middle + side1, backM: 9500 + (camp - 9500) * t, state: t < 1 ? 'moving' : 'waiting', piece: onFoot ? (t < 1 ? 'walking' : 'kneeling') : undefined, turn: t < 1 ? 0 : (mark(own.index, i, 18) - 0.5) * 70, drives: true });
       continue;
     }
-    const way = Math.min(1, Math.max(0, (hours - (i / (vehicles + 3)) * mine.whole * 0.55) / (onFoot ? 1.4 : 0.45))), lost = !onFoot && vehicles - 1 - i < gone;
-    const t = lost ? Math.min(way, 0.55 + 0.4 * mark(own.index, i, 19)) : way, stopped = lost && t < way;
+    const way = Math.min(1, Math.max(0, (hours - i * 0.4) / (onFoot ? 1.6 : 0.8))), lost = !onFoot && vehicles - 1 - i < gone;
+    // (what is lost burns where it got to, so that nothing jumps)
+    const t = way, stopped = lost && t >= 1;
     each({ code, slot, stamp, column: middle + side1 + (wide - side1) * t, backM: camp + (goal - camp) * t, state: stopped ? 'burnt' : t <= 0 ? 'waiting' : t < 1 ? 'moving' : 'firing', piece: onFoot ? (t > 0 && t < 1 ? 'walking' : 'kneeling') : undefined, turn: stopped ? (mark(own.index, i, 20) - 0.5) * 160 : 0, drives: true });
   }
 }
 /** Tries a few places round one until one fits. */
 function settleAt(at, fits, a, b) {
-  if (!fits || fits(at.x, at.z)) return at;
+  // (without the map the lanes themselves know where it is mostly water)
+  if (!fits) return at.wet ? null : at;
+  if (fits(at.x, at.z)) return at;
   for (let n = 0; n < 14; n++) {
     const turn = mark(a, b, n) * 2 * Math.PI, far = 40 + 32 * n, x = at.x + Math.cos(turn) * far, z = at.z + Math.sin(turn) * far;
     if (fits(x, z)) return { x, z, headingDeg: at.headingDeg };
@@ -109,7 +124,7 @@ export function thingsNear(war, front, x, z, reachM, fits) {
     if (near > reachM + 12 * KM) continue;
     const lane = front.lanes[own.index];
     for (const side of [US, THEM]) {
-      const shore = dryFrom(land, own, lane.shown, side) * stepMAt(own, lane.shown);
+      const shore = dryFrom(land, own, shownAt(lane), side) * stepMAt(own, shownAt(lane));
       thingsOf(war, front, own, lane, side, thing => {
         const c = Math.min(steps.length - 2, Math.floor(thing.column)), line = steps[c] + (steps[c + 1] - steps[c]) * (thing.column - c);
         // (what is built keeps to its quarter of a kilometre; what drives follows the line itself)

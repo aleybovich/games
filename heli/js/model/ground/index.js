@@ -4,7 +4,7 @@
 import { lanesOf, FRONT_IDS } from './fronts.js';
 import { hitThing, thingsNear } from './nearby.js';
 import { drawnLine, heldAt, paint } from './line.js';
-import { lookAtSites } from './news.js';
+import { lookAtSites, openNews } from './news.js';
 import { mendWar as mend, newWar as begin } from './state.js';
 import { step } from './step.js';
 
@@ -57,7 +57,7 @@ export const hit = (war, regionId, id, damage) => hitThing(war, frontOf(war, reg
 export function newsOf(war) {
   const { news } = war;
   war.news = [];
-  return news;
+  return news.map(openNews);
 }
 /** The attacks gathering or under way: { laneId, side, phase 'gathering' 'attacking', x, z, hoursLeft, crossing }, for the map and the radio. */
 export function hotLanes(war, regionId) {

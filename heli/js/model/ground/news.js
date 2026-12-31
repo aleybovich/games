@@ -21,14 +21,14 @@ import { SIDES, WAR } from './numbers.js';
 
 const KM = 1000;
 const roundKm = m => Math.round(m / 100) / 10;
-/** The village nearest to a point; a town counts as nearer than it is. */
-export function nearestPlace(land, x, z) {
-  let best = null, least = Infinity;
-  for (const [name, vx, vz, size] of land.lanes.villages) {
+/** The village nearest to a point, as [its number, kilometres to it]; a town counts as nearer than it is. */
+function nearestPlace(land, x, z) {
+  let best = -1, far = 0, least = Infinity;
+  land.lanes.villages.forEach(([, vx, vz, size], index) => {
     const m = Math.hypot(vx - x, vz - z), felt = m / (size >= 3 ? 1.6 : 1);
-    if (felt < least) { least = felt; best = { name, x: vx, z: vz, km: roundKm(m), size }; }
-  }
-  return best;
+    if (felt < least) { least = felt; best = index; far = m; }
+  });
+  return [best, roundKm(far)];
 }
 const spot = [0, 0];
 /** Where the line is on a lane now, into out [x, z]. */
@@ -36,16 +36,29 @@ export function lanePoint(front, l, out = spot) {
   const land = landOf(front.id);
   return land.lanes.pointAt(land.list[l].middle, front.lanes[l].at, out);
 }
-export function tell(war, front, type, side, l, more = {}) {
+/**
+ * Notes that something has happened. In the state it is a short row, [type, side, region, lane, hour, number of the village, km to it, the rest];
+ * newsOf (index.js) opens it. at: { village } or { site } where it is about one of those, otherwise the middle of the lane counts.
+ */
+export function tell(war, front, type, side, l, more = null, at = null) {
   const land = landOf(front.id);
-  let { place } = more;
-  if (!place && l >= 0) { const [x, z] = lanePoint(front, l); place = nearestPlace(land, x, z); }
-  war.news.push({ ...more, type, side: SIDES[side], regionId: front.id, laneId: l, place: place || null, at: Math.round(war.ticks * WAR.TICK_H * 100) / 100 });
+  let place = [-1, 0];
+  if (at) place = 'village' in at ? [at.village, 0] : [-1 - at.site - 1, 0];
+  else if (l >= 0) { const [x, z] = lanePoint(front, l); place = nearestPlace(land, x, z); }
+  war.news.push([type, side, front.id, l, Math.round(war.ticks * WAR.TICK_H * 100) / 100, ...place, more && Object.keys(more).length ? more : 0]);
   if (war.news.length <= WAR.NEWS) return;
   // nobody fetched them: the least of them go first
-  const least = war.news.findIndex(one => one.type === 'gathering' || one.type === 'raid' || one.type === 'reservesSent');
+  const least = war.news.findIndex(([kind]) => kind === 'gathering' || kind === 'raid' || kind === 'reservesSent');
   war.news.splice(least >= 0 ? least : 0, 1);
 }
+/** One of those rows as it is handed out. */
+export function openNews([type, side, regionId, laneId, at, number, km, more]) {
+  const { lanes } = landOf(regionId), out = { type, side: SIDES[side], regionId, laneId, place: null, at, ...(more || {}) };
+  if (number >= 0 && lanes.villages[number]) { const [name, x, z, size] = lanes.villages[number]; out.place = { name, x, z, km, size }; }
+  if (number < -1 && lanes.sites[-number - 2]) { const { id, kind, x, z } = lanes.sites[-number - 2]; Object.assign(out, { site: id, kind, place: { name: null, x, z, km: 0, size: 0 } }); }
+  return out;
+}
+export const isNews = row => Array.isArray(row) && row.length === 8 && typeof row[0] === 'string' && (row[1] === 0 || row[1] === 1) && [row[3], row[4], row[5], row[6]].every(Number.isFinite) && (row[7] === 0 || (row[7] && typeof row[7] === 'object'));
 
 // ---- villages ---------------------------------------------------------------------------------------------------
 
@@ -53,12 +66,12 @@ const EDGE = 0.12;                            // steps past a village's middle b
 /** Which villages of a front have changed hands since the last look. */
 export function lookAtVillages(war, front) {
   const land = landOf(front.id), { steps } = drawnLine(front), taken = new Set(front.taken);
-  land.lanes.villages.forEach(([name, x, z, size, column, step], index) => {
+  land.lanes.villages.forEach(([,,,, column, step], index) => {
     const c = Math.min(steps.length - 2, Math.max(0, Math.floor(column))), line = steps[c] + (steps[c + 1] - steps[c]) * (column - c);
     const oursFirst = step > 0, oursNow = oursFirst !== taken.has(index);
     if (oursNow ? line < step + EDGE : line > step - EDGE) return;
     if (oursNow === oursFirst) taken.add(index); else taken.delete(index);
-    tell(war, front, oursNow ? 'villageLost' : 'villageTaken', oursNow ? 1 : 0, Math.min(land.list.length - 1, Math.floor(column / land.lanes.perLane)), { place: { name, x, z, km: 0, size }, first: oursNow === oursFirst });
+    tell(war, front, oursNow ? 'villageLost' : 'villageTaken', oursNow ? 1 : 0, Math.min(land.list.length - 1, Math.floor(column / land.lanes.perLane)), { first: oursNow === oursFirst }, { village: index });
   });
   if (taken.size !== front.taken.length || front.taken.some(index => !taken.has(index))) front.taken = [...taken].sort((a, b) => a - b);
 }
@@ -93,10 +106,10 @@ export function lookAtSites(war, front, hours, quiet = false) {
     if (now === was) return;
     row[1] = now;
     if (quiet) return;
-    const l = laneNear(land, site.x, site.z), more = { site: site.id, kind: site.kind, km: Math.max(0, Math.round(km * 10) / 10), place: { name: null, x: site.x, z: site.z, km: 0, size: 0 } };
-    if (now === 2) tell(war, front, ours ? 'baseLost' : 'siteOverrun', ours ? 1 : 0, l, { ...more, backInH: backH });
-    else if (was === 2) tell(war, front, ours ? 'baseBack' : 'siteBack', ours ? 0 : 1, l, { ...more, backInH: backH });
-    else if (now === 1) tell(war, front, ours ? 'baseThreatened' : 'siteThreatened', ours ? 1 : 0, l, more);
+    const l = laneNear(land, site.x, site.z), more = { km: Math.max(0, Math.round(km * 10) / 10) }, at = { site: i };
+    if (now === 2) tell(war, front, ours ? 'baseLost' : 'siteOverrun', ours ? 1 : 0, l, { ...more, backInH: backH }, at);
+    else if (was === 2) tell(war, front, ours ? 'baseBack' : 'siteBack', ours ? 0 : 1, l, { ...more, backInH: backH }, at);
+    else if (now === 1) tell(war, front, ours ? 'baseThreatened' : 'siteThreatened', ours ? 1 : 0, l, more, at);
   });
 }
 /** The lane whose middle on the first day's line is nearest to a point. */

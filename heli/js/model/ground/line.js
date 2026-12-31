@@ -15,7 +15,7 @@ const HEAD_COLUMNS = [1, 2.4];
  * either (Fritsch and Carlson's way of drawing a curve through points), so there are neither teeth nor waves.
  */
 function stepsOf(front, land, out) {
-  const { lanes: { columns, perLane, count, coast }, list } = land, at = front.lanes.map(lane => (lane.head ? lane.head[1] : lane.shown)), slope = new Float64Array(count);
+  const { lanes: { columns, perLane, count, coast }, list } = land, at = front.lanes.map(lane => (lane.head ? lane.head[1] : shownAt(lane))), slope = new Float64Array(count);
   for (let l = 1; l + 1 < count; l++) {
     const a = at[l] - at[l - 1], b = at[l + 1] - at[l];
     slope[l] = a * b > 0 ? 2 * a * b / (a + b) : 0;
@@ -32,7 +32,7 @@ function stepsOf(front, land, out) {
     const middle = (l + 0.5) * perLane, [whole, none] = HEAD_COLUMNS;
     for (let c = Math.max(0, Math.ceil(middle - none)); c <= Math.min(columns - 1, middle + none); c++) {
       const share = Math.min(1, (none - Math.abs(c - middle)) / (none - whole));
-      out[c] += (lane.shown - out[c]) * share;
+      out[c] += (shownAt(lane) - out[c]) * share;
     }
   });
   // where the front ends at the sea, it ends on their coast
@@ -56,7 +56,11 @@ function pointsOf(land, steps) {
   if (!coast.length) return Float64Array.from(out);
   let near = 0, best = Infinity;
   coast.forEach(([x, z], i) => { const d = Math.hypot(x - spot[0], z - spot[1]); if (d < best) { best = d; near = i; } });
-  for (let i = near + 1; i < coast.length; i++) out.push(coast[i][0], coast[i][1]);
+  for (let i = near + 1; i < coast.length; i++) {
+    [spot[0], spot[1]] = coast[i];
+    if (i === coast.length - 1) toEdge(spot, worldWM / 2, worldHM / 2);
+    out.push(spot[0], spot[1]);
+  }
   return Float64Array.from(out);
 }
 
@@ -156,13 +160,15 @@ export function heldAt(front, x, z) {
 
 // ---- moving -----------------------------------------------------------------------------------------------------
 
+/** Where a lane's line is drawn: where it stands, but for the metres it has moved since. */
+export const shownAt = lane => lane.shown ?? lane.at;
 /** After a tick: draws the line where lanes have moved enough, and notes which cells of the map that changes. True when it did. */
 export function redraw(front) {
   let moved = false;
-  for (const lane of front.lanes) if (Math.abs(lane.at - lane.shown) >= WAR.SHOW || (lane.at !== lane.shown && !lane.op)) moved = true;
+  for (const lane of front.lanes) if (Math.abs(lane.at - shownAt(lane)) >= WAR.SHOW || (lane.at !== shownAt(lane) && !lane.op)) moved = true;
   if (!moved) return false;
   const was = drawnLine(front), { lanes } = landOf(front.id);
-  for (const lane of front.lanes) lane.shown = lane.at;
+  for (const lane of front.lanes) lane.shown = undefined;
   front.version += 1;
   const now = drawnLine(front), cellX = lanes.worldWM / lanes.gridW, cellZ = lanes.worldHM / lanes.gridH;
   let box = null;

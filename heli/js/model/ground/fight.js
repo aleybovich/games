@@ -10,10 +10,10 @@ import { between } from './state.js';
 import { ARMOUR, DRONES, DUG, GUNS, MEN, SUPPLIES, THEM, TIRED, US, WAR } from './numbers.js';
 import { tell } from './news.js';
 
-const KM = 1000, T = WAR.TICK_H;
+const KM = 1000, T = WAR.TICK_H, SLOW = WAR.SLOW_TICKS, SLOW_H = SLOW * T;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-/** The share of a gap that is closed in a tick when two thirds of it are in `hours`. */
-const closing = hours => 1 - Math.exp(-T / hours);
+/** The share of a gap that is closed in one of the slow ticks when two thirds of it are in `hours`. */
+const closing = hours => 1 - Math.exp(-SLOW_H / hours);
 
 // ---- supplies ---------------------------------------------------------------------------------------------------
 
@@ -33,7 +33,8 @@ function supply(front, land, own, lane, side, hours, behind) {
   let use = WAR.USE;
   if (op) use += op.phase ? (op.side === side ? WAR.USE_ATTACK : WAR.USE_DEFEND) : op.side === side ? WAR.USE_GATHER : 0;
   row[SUPPLIES] = clamp(row[SUPPLIES] + (come * (1.05 - row[SUPPLIES]) * 1.6 - use) * T, 0, 1);
-  lane.dry[side] = row[SUPPLIES] < WAR.SPENT ? lane.dry[side] + T : Math.max(0, lane.dry[side] - 3 * T);
+  if (row[SUPPLIES] < WAR.SPENT) { lane.dry ||= [0, 0]; lane.dry[side] += T; }
+  else if (lane.dry) { lane.dry[side] = Math.max(0, lane.dry[side] - 3 * T); if (!lane.dry[0] && !lane.dry[1]) lane.dry = undefined; }
   if (row[SUPPLIES] < WAR.SPENT) row[MEN] *= 1 - WAR.DRY_LOSS * T;
 }
 
@@ -51,8 +52,8 @@ function refill(war, own, lane, side) {
     row[what] += step;
     pool[what] -= step;
   }
-  row[GUNS] = Math.min(norm[GUNS], row[GUNS] + WAR.GUNS_DAY * T / 24);
-  row[DRONES] = Math.min(norm[DRONES] * (0.4 + 0.6 * row[SUPPLIES]) + 1, row[DRONES] + WAR.DRONES_DAY * T / 24);
+  row[GUNS] = Math.min(norm[GUNS], row[GUNS] + WAR.GUNS_DAY * SLOW_H / 24);
+  row[DRONES] = Math.min(norm[DRONES] * (0.4 + 0.6 * row[SUPPLIES]) + 1, row[DRONES] + WAR.DRONES_DAY * SLOW_H / 24);
   row[TIRED] -= row[TIRED] * closing(WAR.REST_H * (row[SUPPLIES] < WAR.SPENT ? 3 : 1));
   if (!(op && op.phase)) row[DUG] += (1 - row[DUG]) * closing(WAR.DIG_H);
 }
@@ -86,12 +87,12 @@ function begin(war, front, l, lane) {
   op.from = lane.at;
   op.men = round(lane.side[op.side][MEN]);
   op.vehicles = Math.round(lane.side[op.side][ARMOUR]);
-  tell(war, front, 'attack', op.side, l, op.crossing ? { crossing: true } : {});
+  tell(war, front, 'attack', op.side, l, op.crossing ? { crossing: true } : null);
 }
 /** It is over: won, stopped, or a crossing that held or did not. */
 function settle(war, front, l, own, lane, hours) {
   const { op } = lane, row = lane.side[op.side], foe = lane.side[other(op.side)], steps = (lane.at - op.from) * forward(op.side), km = Math.round(steps * stepMAt(own, lane.at) / 100) / 10;
-  lane.op = null;
+  lane.op = undefined;
   lane.rest[op.side] = round(hours + between(front, ...WAR.REST_LANE_H) * (op.crossing ? 0.7 : 1));
   row[TIRED] = clamp(row[TIRED] + (op.crossing ? 0.2 : 0.55), 0, 1);
   foe[TIRED] = clamp(foe[TIRED] + (op.crossing ? 0.05 : 0.22), 0, 1);
@@ -121,8 +122,8 @@ function lookAtHead(war, front, l, own, lane) {
   const [side, home] = lane.head, go = forward(side), water = waterAt(own, side, lane.at - go * 0.5), bank = water ? water.far : home;
   if ((lane.at - (go > 0 ? Math.max(bank, home) : Math.min(bank, home))) * go > 0.35) return;
   lane.at = home;
-  lane.head = null;
-  if (lane.op) lane.op = null;
+  lane.head = undefined;
+  lane.op = undefined;
   tell(war, front, 'bridgeheadLost', side, l);
 }
 /** How far a side may go on a lane: to the lane's end, to a wide water, and in a bridgehead not far from it. */
@@ -140,7 +141,7 @@ function fight(war, front, l, own, lane, hours, behind) {
   const { op } = lane, side = op.side, foeSide = other(side), go = forward(side), row = lane.side[side], foe = lane.side[foeSide];
   op.left = round(op.left - T);
   if (!op.phase) {
-    if (row[SUPPLIES] < WAR.SPENT * 1.5) { lane.op = null; lane.rest[side] = round(hours + 24); tell(war, front, 'stopped', side, l, { steps: 0, km: 0, byPlayer: op.hurt >= 3, before: true }); return; }
+    if (row[SUPPLIES] < WAR.SPENT * 1.5) { lane.op = undefined; lane.rest[side] = round(hours + 24); tell(war, front, 'stopped', side, l, { steps: 0, km: 0, byPlayer: op.hurt >= 3, before: true }); return; }
     if (op.left <= 0) begin(war, front, l, lane);
     return;
   }
@@ -163,7 +164,7 @@ function fight(war, front, l, own, lane, hours, behind) {
     lane.at = (limit - next) * go > 0 ? next : (limit - lane.at) * go > 0 ? limit : lane.at;
     foe[DUG] = Math.max(0.15, foe[DUG] - step * 0.28);
     row[DUG] = Math.max(0.1, row[DUG] - 0.03 * T);
-    if (!op.broke && odds > WAR.BREAK_ODDS && hold < 3 && (lane.at - op.from) * go > 2) { op.broke = true; op.left += 4; tell(war, front, 'breakthrough', side, l); }
+    if (!op.broke && odds > WAR.BREAK_ODDS && hold < 3 && (lane.at - op.from) * go > 2) { op.broke = true; op.left += 4; op.whole += 4; tell(war, front, 'breakthrough', side, l); }
   }
   const spent = row[MEN] < op.men * WAR.BROKEN || row[SUPPLIES] < WAR.SPENT, deep = (lane.at - op.from) * go >= (op.broke ? 2 : 1) * WAR.BREAK_STEPS;
   if (op.left <= 0 || spent || deep) settle(war, front, l, own, lane, hours);
@@ -173,7 +174,7 @@ function giveUp(war, front, l, own, lane) {
   for (const side of [US, THEM]) {
     const foe = other(side), go = forward(foe), limit = limitOf(own, lane, foe);
     let back = 0;
-    if (lane.dry[side] > WAR.DRY_H && lane.dry[foe] < WAR.DRY_H && !(lane.op && lane.op.side === side)) {
+    if (lane.dry && lane.dry[side] > WAR.DRY_H && lane.dry[foe] < WAR.DRY_H && !(lane.op && lane.op.side === side)) {
       back = WAR.DRY_BACK * T / Math.sqrt(holdAt(own, lane.at));
       if (lane.dry[side] - T <= WAR.DRY_H) tell(war, front, 'fellBack', side, l);
     }
@@ -183,11 +184,13 @@ function giveUp(war, front, l, own, lane) {
 }
 /** One tick of one lane. behind: how much each side is helped for the ground it has lost. */
 export function tickLane(war, front, land, l, hours, behind) {
-  const own = land.list[l], lane = front.lanes[l];
-  for (const side of [US, THEM]) { supply(front, land, own, lane, side, hours, behind); refill(war, own, lane, side); }
+  const own = land.list[l], lane = front.lanes[l], was = lane.at;
+  for (const side of [US, THEM]) { supply(front, land, own, lane, side, hours, behind); if ((war.ticks + l) % SLOW === 0) refill(war, own, lane, side); }
   if (lane.op) fight(war, front, l, own, lane, hours, behind);
   giveUp(war, front, l, own, lane);
   lookAtHead(war, front, l, own, lane);
   for (const row of lane.side) for (let k = 0; k < row.length; k++) row[k] = round(row[k]);
   lane.at = round(lane.at);
+  // (line.js draws the line anew only when it has moved far enough: until then it is drawn where it was)
+  if (lane.at !== was) lane.shown ??= was;
 }
