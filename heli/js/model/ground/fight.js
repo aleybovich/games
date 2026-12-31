@@ -141,7 +141,8 @@ function fight(war, front, l, own, lane, hours, behind) {
   const { op } = lane, side = op.side, foeSide = other(side), go = forward(side), row = lane.side[side], foe = lane.side[foeSide];
   op.left = round(op.left - T);
   if (!op.phase) {
-    if (row[SUPPLIES] < WAR.SPENT * 1.5) { delete lane.op; lane.rest[side] = round(hours + 24); tell(war, front, 'stopped', side, l, { steps: 0, km: 0, byPlayer: op.hurt >= 3, before: true }); return; }
+    // (no supplies, or the player has destroyed most of what stood there)
+    if (row[SUPPLIES] < WAR.SPENT * 1.5 || (op.hurt >= 3 && row[ARMOUR] < op.hurt * WAR.CALLED_OFF)) { delete lane.op; lane.rest[side] = round(hours + 24); tell(war, front, 'stopped', side, l, { steps: 0, km: 0, byPlayer: op.hurt >= 3, before: true }); return; }
     if (op.left <= 0) begin(war, front, l, lane);
     return;
   }

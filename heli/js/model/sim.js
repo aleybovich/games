@@ -6,6 +6,7 @@
 // the rules themselves.
 import { worldOf } from './world.js';
 import { readyWar, showWar } from './front-war.js';
+import { forgetTroops } from './front-field.js';
 import { HELI } from './config.js';
 import { newState } from './state.js';
 import { BASES, ASSETS } from './places.js';
@@ -93,6 +94,7 @@ export function createSim(map, missionId, options = {}) {
   }
   setupMission(state, map, missionId, night ? JSON.parse(JSON.stringify(night)) : null, kept, options.ground || null);
   showWar(map, state);
+  forgetTroops(map);
   if (hasWing(missionId)) state.wing = newWing(state, map, night && night.post);
   state.talk = newTalk(state.seed);
   sweepAll(state, map);

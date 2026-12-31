@@ -36,9 +36,19 @@ export function packWorld(state) {
   state.events = events;
   return text;
 }
-/** Returns whether it was kept. */
+/** Returns whether it was kept: the world and the war of all fronts, or neither. */
 export function saveWorld(storage, state) {
-  try { storage.setItem(WORLD_KEY, packWorld(state)); saveGround(storage, state.front.ground); return true; } catch (error) { return false; }        // private mode or full: play on unsaved
+  let was = null, changed = false;
+  try {
+    was = storage.getItem(WORLD_KEY);
+    storage.setItem(WORLD_KEY, packWorld(state));
+    changed = true;
+    saveGround(storage, state.front.ground);
+    return true;
+  } catch (error) {                    // private mode or full: play on unsaved
+    if (changed) try { if (was === null) storage.removeItem(WORLD_KEY); else storage.setItem(WORLD_KEY, was); } catch (worse) { /* the newer one stays */ }
+    return false;
+  }
 }
 export function forgetWorld(storage) {
   try { storage.removeItem(WORLD_KEY); forgetGround(storage); } catch (error) { /* nothing was kept */ }
@@ -64,7 +74,7 @@ function upgrade(saved, map) {
   if (saved.v === 3 && !front.border) front.border = newBorder();
   if (saved.v === 3 && !(front.guard && front.guard.units.length === GUARDS.length && front.guard.units.every((unit, n) => unit.id === GUARDS[n].id))) front.guard = mendGuard(front.guard, front.hours);
   if (front.guard && !front.guard.f16) front.guard.f16 = newFighter();
-  front.ground = groundFor(saved.ground || front.ground, saved.state.seed);
+  front.ground = groundFor(saved.state.seed, saved.ground, front.ground);
   front.losses ??= [];
   withNewBases(saved.state, map);
   if (saved.state.crew === undefined) saved.state.crew = null;       // (the crews of the bases came later, and need nothing of the past)

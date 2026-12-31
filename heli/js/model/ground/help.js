@@ -23,14 +23,15 @@ function shut(front, land, one, kinds, hours, fallbackH) {
   if (best >= 0) front.sites[best][0] = Math.max(front.sites[best][0], round(hours + (Number.isFinite(one.hours) ? Math.max(0, one.hours) : fallbackH)));
   return best;
 }
+const luckOf = luck => round(Math.min(WAR.LUCK_MOST[1], Math.max(WAR.LUCK_MOST[0], luck)));
 /** An enemy lane loses something; an attack gathering or under way there feels it. */
 export function hurtLane(lane, side, what, amount, shock = 0) {
   const row = lane.side[side], { op } = lane;
   row[what] = round(Math.max(0, row[what] - amount));
   if (!op || !shock) return;
-  if (op.side !== side) { op.luck = round(op.luck * WAR.BACKED ** shock); return; }
+  if (op.side !== side) { op.luck = luckOf(op.luck * WAR.BACKED ** shock); return; }
   op.hurt = round(op.hurt + shock);
-  op.luck = round(op.luck * WAR.SHOT.LUCK ** shock);
+  op.luck = luckOf(op.luck * WAR.SHOT.LUCK ** shock);
 }
 export function takeHelp(war, front, help, hours) {
   if (!help || typeof help !== 'object') return;

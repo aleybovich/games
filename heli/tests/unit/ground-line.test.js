@@ -126,3 +126,15 @@ for (const id of FRONT_IDS) test(`on the real map of ${id}: the first day's line
   const run = spawnSync(process.execPath, [fileURLToPath(new URL('./ground-map.mjs', import.meta.url)), id], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stdout + run.stderr);
 });
+test('a layer that is far behind is painted right too, with more changes in between than are remembered', () => {
+  for (const id of FRONT_IDS) {
+    const war = newWar(1), { gridW, gridH } = lanesOf(id), kept = [];
+    for (let h = 0; h < 90; h += 0.25) {
+      stepWar(war, 0.25, id);
+      if (h % 6 === 0) { const layer = new Uint8Array(gridW * gridH); paintHeld(war, id, layer, 0); kept.push([versionOf(war, id), layer]); }
+    }
+    const whole = new Uint8Array(gridW * gridH);
+    paintHeld(war, id, whole, 0);
+    for (const [version, layer] of kept) { paintHeld(war, id, layer, version); assert.ok(Buffer.compare(layer, whole) === 0, `${id} from ${version} to ${versionOf(war, id)}`); }
+  }
+});

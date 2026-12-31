@@ -227,7 +227,7 @@ export function paint(front, layer, since) {
   if (since === front.version) return null;
   const first = front.moves.length ? front.moves[0][0] : front.version + 1;
   // all of it, when it is not known what has changed since
-  const known = since > 0 && since < front.version && (first <= since + 1 || front.moves.length < WAR.MOVES);
+  const known = since > 0 && since < front.version && (first <= since || front.moves.length < WAR.MOVES);      // (of the first one kept a part may be gone)
   const boxes = known ? front.moves.filter(move => move[0] > since) : [[front.version, 0, 0, gridW - 1, gridH - 1]];
   if (!boxes.length) return null;
   const out = { version: front.version, x0: gridW, z0: gridH, x1: 0, z1: 0, boxes: [] };

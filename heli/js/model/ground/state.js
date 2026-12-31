@@ -50,7 +50,7 @@ const MOST = [60, 40, 20, 60, 1, 1, 1];
 function mendOp(op, hours) {
   if (!op || typeof op !== 'object' || (op.side !== 0 && op.side !== 1)) return undefined;
   return {
-    side: op.side, phase: op.phase === 1 ? 1 : 0, left: number(op.left, 0, 48, 1), whole: number(op.whole, 0.25, 48, 8), luck: number(op.luck, 0.1, 3, 1), from: number(op.from, -50, 50, 0),
+    side: op.side, phase: op.phase === 1 ? 1 : 0, left: number(op.left, 0, 48, 1), whole: number(op.whole, 0.25, 48, 8), luck: number(op.luck, ...WAR.LUCK_MOST, 1), from: number(op.from, -50, 50, 0),
     men: number(op.men, 0, 60, 15), vehicles: number(op.vehicles, 0, 40, 4), hurt: number(op.hurt, 0, 1e4, 0), crossing: op.crossing === true, broke: op.broke === true, begun: number(op.begun, 0, 1e7, hours),
   };
 }

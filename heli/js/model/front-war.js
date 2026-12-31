@@ -19,8 +19,8 @@ import { wordsOf } from './front-war-words.js';
 const { id } = current();
 export const GROUND_KEY = 'shahedhunter.ground.v1';
 
-/** The war to go on with: the one kept, as far as it can be read, or a new one. */
-export const groundFor = (kept, seed) => (hasFront(id) ? mendWar(kept) || newWar(seed) : null);
+/** The war to go on with: the first of those kept that can be read, or a new one. */
+export const groundFor = (seed, ...kept) => (hasFront(id) ? kept.reduce((war, one) => war || mendWar(one), null) || newWar(seed) : null);
 
 // ---- the line on the map ----------------------------------------------------------------------------------------
 
@@ -99,12 +99,10 @@ export function isLost(ground, placeId) {
 }
 const LOST_FOR_S = 90;
 /** A base the line has gone over is closed for as long as it stays there. (The last one that is open never is: there has to be one to fly from.) */
-function closeLost(state) {
-  for (const base of state.bases) {
-    if (!isLost(state.front.ground, base.id) || !state.bases.some(one => one !== base && one.closedUntil <= state.t)) continue;
-    base.closedUntil = Math.max(base.closedUntil, state.t + LOST_FOR_S);
-  }
+export function closeLost(state) {
+  for (const base of state.bases) if (isShutOff(state, base)) base.closedUntil = Math.max(base.closedUntil, state.t + LOST_FOR_S);
 }
+const isShutOff = (state, base) => isLost(state.front.ground, base.id) && state.bases.some(one => one !== base && one.closedUntil <= state.t);
 
 /** What of theirs the line has gone over is gone, and nothing new comes there while it stays so. */
 function closeTaken(state) {
@@ -143,7 +141,7 @@ export const saveGround = (storage, ground) => { if (ground) storage.setItem(GRO
 /** This front begins anew; the war on the others goes on. (mendWar starts a front without lanes from its first day.) */
 export function forgetGround(storage) {
   const kept = readGround(storage);
-  if (!kept || !Array.isArray(kept.fronts)) return;
+  if (!kept || !Array.isArray(kept.fronts)) { storage.removeItem(GROUND_KEY); return; }
   kept.fronts = kept.fronts.filter(front => front && front.id !== id);
   storage.setItem(GROUND_KEY, JSON.stringify(kept));
 }

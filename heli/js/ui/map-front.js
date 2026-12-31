@@ -21,7 +21,7 @@ const ways = LAUNCH_SITES.map((place, i) => {
   return [{ pts: Float32Array.from(points.flatMap(p => [p[0], p[1]])), minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) }];
 });
 const areas = RADARS.map(areaOf);
-const kept = { front: null, t: -1, radars: [], dumps: [], attacks: [] };
+const kept = { front: null, t: -1, radars: [], dumps: [] };
 /** What stands of the radars and dumps, worked out twice a second. */
 function factsNow(state) {
   if (kept.front !== state.front || Math.abs(state.t - kept.t) > 0.5) {
@@ -29,7 +29,6 @@ function factsNow(state) {
     kept.t = state.t;
     kept.radars = RADARS.map((place, i) => radarFacts(state.front, i));
     kept.dumps = DUMPS.map((place, i) => dumpFacts(state.front, i));
-    kept.attacks = attacksOf(state.front);
   }
   return kept;
 }
@@ -116,7 +115,7 @@ const ARROW_M = 5200, ARROW_LEAST_PX = 17, ARROW_MOST_PX = 60;
 /** The attacks: an arrow over the line the way they go, theirs red, ours blue; hollow while they gather, grey when hardly a vehicle is left. */
 export function paintAttacks(ctx, v, state, map, time, kit) {
   const { C, isSelected, onScreen, brackets, addTaken, addLabel } = kit;
-  for (const attack of factsNow(state).attacks) {
+  for (const attack of attacksOf(state.front)) {
     worldToScreen(v, attack.x, attack.z, P);
     if (!onScreen(v, P, 40)) continue;
     const theirs = attack.side === 'them', colour = attack.broken ? C.muted : theirs ? C.red : C.blue, long = Math.max(ARROW_LEAST_PX, Math.min(ARROW_MOST_PX, ARROW_M / v.mPerPx));
@@ -255,7 +254,7 @@ export function describePost(state, sel, thing, put, flag) {
     put('stands', `about ${thing.vehicles}`);
     put('arrives', playTime(thing.hours));
     return !theirs ? 'Destroy the guns and posts in its way, and it gets further.' : thing.broken ? 'It is broken: hardly a vehicle is left.'
-      : going ? 'If it gets through, the line moves toward us here. Destroy the tanks and carriers.' : 'Their tanks and carriers stand together behind the line. Destroyed there, they do not attack.';
+      : going ? 'If it gets through, the line moves toward us here. Every tank and carrier you destroy takes from it.' : 'Their tanks and carriers stand together behind the line. Destroy more than half of them there, and it is called off.';
   }
   if (sel.type === 'convoy') {
     const facts = convoyFacts(front, thing.convoy);

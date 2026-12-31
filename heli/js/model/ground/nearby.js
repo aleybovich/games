@@ -1,7 +1,7 @@
 // What stands along the line for real: a lane's numbers turned into trenches, guns, vehicles and men, to be drawn and shot at. The
 // same state gives the same things in the same places under the same names, so they stand where they were when the player comes back. Pure.
 //
-//   { id, kind, piece, side: 'us' 'them', x, z, headingDeg, state: 'dug in' 'waiting' 'moving' 'firing' 'burnt' }
+//   { id, kind, piece, side: 'us' 'them', x, z, headingDeg, state: 'dug in' 'waiting' 'moving' 'firing' 'burnt', hurt (the damage it has, if any) }
 //
 // kind is the name of a model of js/model/actors, and piece the option it is built with (a trench, a row of teeth and a wire are many
 // pieces: rows.js says which, and is to be asked for everything that is drawn). Most of a lane's men sit in three strong points, not
@@ -173,6 +173,7 @@ export function thingsNear(war, front, x, z, reachM, fits) {
         const hurt = front.hits[id], destroyed = hurt && hurt[0] >= code.hp;
         const one = { id, kind: Array.isArray(code.kind) ? code.kind[side] : code.kind, side: SIDES[side], x: at.x, z: at.z, headingDeg: (at.headingDeg + thing.turn + 360) % 360, state: destroyed ? 'burnt' : thing.state };
         if (thing.piece) one.piece = thing.piece;
+        if (hurt && !destroyed) one.hurt = hurt[0];
         out.push([thing.drives ? m / 4 : m, one]);
       });
     }

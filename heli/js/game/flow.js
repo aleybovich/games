@@ -15,7 +15,7 @@ import { current } from '../model/region.js';
 import { newCampaign, nightOf, applyNight, saveCampaign } from '../model/campaign.js';
 import { newHelicopter } from '../model/front.js';
 import { readWorld, resumeWorld, saveWorld, forgetWorld } from '../model/front-save.js';
-import { readGround } from '../model/front-war.js';
+import { readGround, showWar } from '../model/front-war.js';
 import { FRONT_KEY, recordSortie, bookFront, saveCareer, saveSettings } from '../model/career.js';
 import { liftWords } from '../model/tanker.js';
 import { AIR, GROUND, WORLD } from '../model/config.js';
@@ -231,6 +231,7 @@ function takeOver() {
   const state = restore(game.history, game.replay.t);
   if (!state) return;
   game.sim = state;
+  showWar(game.map, state);
   state.heli.auto = null;             // who takes over flies
   cutTape(state.t);
   if (careerBefore) {

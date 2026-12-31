@@ -23,7 +23,8 @@ function wish(war, front, own, l, side, hours, behind) {
   if (lane.op || lane.rest[side] > hours || row[SUPPLIES] < WAR.LEAST_TO_ATTACK || row[TIRED] > 0.5 || row[MEN] < WAR.NORM[side][MEN] * (own.barred ? 0.35 : 0.55)) return 0;
   const crossing = Boolean(waterAt(own, side, lane.at)) && !(lane.head);
   if (crossing) return own.barred ? 0.35 : 0;
-  if ((limitOf(own, lane, side) - lane.at) * go < 1) return 0;
+  // (a strip on our bank is worth clearing down to its last few hundred metres; elsewhere there has to be room)
+  if ((limitOf(own, lane, side) - lane.at) * go < (lane.head && lane.head[0] !== side ? 0.1 : 1)) return 0;
   let ground = 0;
   for (let k = 0; k < 4; k++) ground += holdAt(own, lane.at + go * (k + 0.5)) / 4;
   // (what will be there once it has gathered)

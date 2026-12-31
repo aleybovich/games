@@ -2,10 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { realMap } from './real-map.mjs';
+import { MISSIONS } from '../../js/model/missions.js';
 import { createSim, stepSim } from '../../js/model/sim.js';
 import { STEP_S } from '../../js/model/config.js';
 import { damageEntity } from '../../js/model/weapons.js';
-import { burstOnTroops, tickTroops, troopsOf } from '../../js/model/front-field.js';
+import { burstOnTroops, tickTroops, troopsFor, troopsOf } from '../../js/model/front-field.js';
 import { tickWar } from '../../js/model/front-war.js';
 import { lanesOf } from '../../js/model/ground/fronts.js';
 import { targetComesNear } from '../../js/model/target-near.js';
@@ -89,4 +90,39 @@ test('no crop stands in a trench or round a gun, and none is missing where nobod
   assert.equal(map.trampledM(trench.x + 20000, trench.z), Infinity);
   const gun = theirs(state).find(ent => ent.kind === 'mortar' || ent.kind === 'tank');
   assert.ok(map.trampledM(gun.x, gun.z) < -5);
+});
+test('a mission on the same map finds its crops whole', () => {
+  begin();
+  assert.ok(troopsOf(map).cleared.length > 0);
+  createSim(map, MISSIONS[0].id, { seed: 1 });
+  assert.equal(troopsOf(map).cleared.length, 0);
+});
+test('one that is damaged is as damaged when the pilot comes back, and one that has replaced a wreck can be shot at', () => {
+  const state = begin(), ent = theirs(state).find(one => one.kind === 'nest' || one.kind === 'ifv'), name = ent.ai.war, whole = ent.hp, home = state.heli.x;
+  damageEntity(state, ent, 10, 'gun');
+  const left = ent.hp;
+  assert.ok(left < whole);
+  tickTroops(state, map);
+  state.heli.x -= 40000;
+  tickTroops(state, map);
+  state.heli.x = home;
+  tickTroops(state, map);
+  const find = () => theirs(state).find(one => one.ai.war === name);
+  assert.ok(Math.abs(find().hp - left) < 0.2, `${find().hp} ${left}`);
+  damageEntity(state, find(), 1e4, 'gun');
+  tickTroops(state, map);
+  assert.ok(!find().alive);
+  state.front.ground.fronts.find(front => front.id === 'south').hits = {};
+  tickTroops(state, map);
+  assert.ok(find().alive && find().hp > left, 'a new one');
+});
+test('the same state gives the same damage whatever was looked at before, and the picture is of the moment it shows', () => {
+  const state = begin(), text = JSON.stringify(state), trench = troopsOf(map).list.find(one => one.kind.startsWith('trenchthem'));
+  const burst = () => { const one = JSON.parse(text); burstOnTroops(one, map, trench.x, trench.z, 14, 60); return JSON.stringify(one.front.ground); };
+  const first = burst();
+  assert.notEqual(first, JSON.stringify(state.front.ground));
+  begin(25);
+  assert.equal(burst(), first);
+  const seen = troopsFor(map, JSON.parse(text));
+  assert.ok(seen.list.some(one => one.id === trench.id));
 });

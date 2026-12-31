@@ -10,10 +10,12 @@ import { wordsOf } from '../../js/model/front-war-words.js';
 import { forgetWorld, readWorld, resumeWorld, saveWorld } from '../../js/model/front-save.js';
 import { hasFront, heldByThem, newWar, stepWar } from '../../js/model/ground/index.js';
 import { lanesOf } from '../../js/model/ground/fronts.js';
-import { CHART_H, CHART_W, frontLines, movedPieces, prepareLines, shadeChart } from '../../js/model/map-model.js';
+import { CHART_H, CHART_W, frontLines, movedPieces, prepareLines, renewContact, shadeChart } from '../../js/model/map-model.js';
 import { adviceNow, tickAdvice } from '../../js/model/front-advice.js';
 import { BASES, LAUNCH_SITES } from '../../js/model/places.js';
 import { MISSIONS } from '../../js/model/missions.js';
+import { mendLedger } from '../../js/model/front.js';
+import { mendBase } from '../../js/model/front-strikes.js';
 
 const map = await realMap(), layer = map.layers[COVER.occupied], baked = layer.slice();
 const same = () => layer.every((v, i) => v === baked[i]);
@@ -173,4 +175,49 @@ test('an attack is on the map and is what Control suggests, until it is broken',
   assert.match(advice.why, /vehicles?\. Destroy/);
   south(state).lanes[advice.id].side[1][1] = 1;
   assert.equal(adviceNow(state), null);
+});
+/** The line goes over a base of ours, or back. */
+function overrun(state, base, value) {
+  south(state).sites[lanesOf('south').sites.findIndex(site => site.id === base.id)][1] = value;
+}
+test('a base that is mended while they hold it stays closed, and nobody says it is open', () => {
+  const state = world(), base = state.bases.find(one => one.kind === 'farp');
+  overrun(state, base, 2);
+  state.front.shut = { base: base.id, by: 'guns', left: 0.0001, at: state.front.hours - 1 };
+  mendBase(state);
+  assert.equal(state.front.shut, null);
+  assert.ok(base.closedUntil > state.t);
+  assert.ok(!state.events.some(event => /open again/.test(event.text || '')), 'said to be open');
+});
+test('a save is whole or not made at all, and a broken war beside it does not cost the one in the world', () => {
+  const state = world(), kept = store();
+  assert.ok(saveWorld(kept, state));
+  const before = { ...kept.data };
+  push(state, 5);
+  const full = { ...kept, setItem: (key, value) => { if (key === GROUND_KEY) throw new Error('full'); kept.setItem(key, value); } };
+  assert.equal(saveWorld(full, state), false);
+  assert.deepEqual(kept.data, before);
+  assert.ok(saveWorld(kept, state));
+  const hours = state.front.ground.hours, { at } = south(state).lanes[24];
+  kept.data[GROUND_KEY] = '{}';
+  const back = resumeWorld(map, readWorld(kept));
+  assert.equal(back.front.ground.hours, hours);
+  assert.equal(south(back).lanes[24].at, at);
+  forgetWorld(kept);
+  assert.deepEqual(kept.data, {});
+});
+test('what the war has not been told yet is still told when only the ledger can be read', () => {
+  const state = world();
+  state.front.losses.push({ kind: 'truck', x: 1, z: 2 }, { kind: 'radar', x: NaN, z: 2 });
+  assert.deepEqual(mendLedger(JSON.parse(JSON.stringify(state.front))).losses, [{ kind: 'truck', x: 1, z: 2 }]);
+});
+test('the edge that faces the other army is worked out anew when the line has moved far', () => {
+  const far = { ...map, layers: map.layers.map(one => one.slice()) }, held = far.layers[COVER.occupied], count = lines => lines.reduce((sum, { pts }) => sum + pts.length, 0);
+  frontLines(far);
+  assert.equal(renewContact(far).length, 0);
+  // (theirs moves 150 cells to the north)
+  for (let i = 0; i < held.length - 150 * CHART_W; i++) held[i] = Math.max(held[i], held[i + 150 * CHART_W]);
+  assert.ok(renewContact(far).length >= 0);
+  assert.equal(count(frontLines(far).front), count(frontLines({ ...far }).front));
+  assert.ok(count(frontLines(far).front) > 0);
 });

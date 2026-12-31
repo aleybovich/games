@@ -3,7 +3,7 @@
 // only a list for the picture, worked out anew from the war every second and never saved. Pure.
 //
 //   map.trampledM(x, z): metres to the nearest place where they have trodden the crops down (under 0: in it), once there are any
-//   troopsOf(map) -> { t, cleared: [{ id, x, z, s, c, long, wide }], list: [{ id, kind (a key of engine/models-units.js), x, z, yaw, vx, vz, state, burnt, side }] }
+//   troopsOf(map), or troopsFor(map, pose) for any moment -> { t, cleared: [{ id, x, z, s, c, long, wide }], list: [{ id, kind (a key of engine/models-units.js), x, z, yaw, vx, vz, state, burnt, side }] }
 import { WORLD } from './config.js';
 import { current } from './region.js';
 import { COVER } from './mapdata.js';
@@ -64,6 +64,7 @@ function placeTarget(state, map, one, kind) {
   ent.ai.mode = burnt ? 'wreck' : 'field';
   ent.ai.war = one.id;
   if (burnt) Object.assign(ent, { alive: false, hp: 0, burning: true, deadT: 99 });
+  else if (one.hurt) ent.hp = Math.max(1, ent.hp - one.hurt);
   ent.ai.told = ent.hp;
   return ent;
 }
@@ -81,7 +82,11 @@ function setTargets(state, map, things) {
     const ent = left.get(one.id);
     left.delete(one.id);
     if (!ent) { placeTarget(state, map, one, kind); continue; }
-    if (!ent.alive) continue;
+    if (!ent.alive) {
+      // (the wreck was cleared away, and another stands there)
+      if (one.state !== 'burnt' && !isFought(state, { ent: ent.id })) { remove(state, ent); placeTarget(state, map, one, kind); }
+      continue;
+    }
     if (one.state === 'burnt') { killEntity(state, ent, 'guns'); ent.ai.told = 0; continue; }
     // (a quarter of an hour of the war is two minutes here: it goes on evenly between its steps)
     const dx = one.x - ent.x, dz = one.z - ent.z, far = Math.hypot(dx, dz), speed = far < 1 ? 0 : Math.min(TROOPS.FASTEST_MS, far / WORLD.TICK_S);
@@ -114,7 +119,7 @@ function trampledM(cleared, x, z) {
   }
   return least;
 }
-/** What is only looked at, with the way it has moved since the last second. */
+/** What is only looked at, with the way it has moved since the last second. state: or a moment of the replay. */
 function setList(state, map, things) {
   const was = lists.get(map), before = new Map(was && was.t < state.t && was.t > state.t - 3 ? was.list.map(one => [one.id, one]) : []);
   const list = [];
@@ -125,25 +130,37 @@ function setList(state, map, things) {
     const on = one.state !== 'burnt' && Math.hypot(vx, vz) > 0.5;
     list.push({ id: one.id, kind: modelOf(one), x: one.x, z: one.z, yaw: on ? Math.atan2(vx, -vz) : yaw, vx: on ? vx : 0, vz: on ? vz : 0, state: one.state, burnt: one.state === 'burnt', side: one.side });
   }
-  lists.set(map, { t: state.t, list, cleared: troddenBy(things) });
+  lists.set(map, { t: state.t, ground: state.front.ground, list, cleared: troddenBy(things) });
   map.trampledM ||= (x, z) => trampledM(troopsOf(map).cleared, x, z);
 }
+/** A map nobody fights on: a mission's. */
+export const forgetTroops = map => { lists.delete(map); };
 /** Once a second, after the war itself has gone on. */
 export function tickTroops(state, map) {
   const { front, heli } = state;
   if (!front.ground) return;
   tellHits(state);
-  const things = nearby(front.ground, here, heli.x, heli.z, TROOPS.REACH_M, map.fitsTroops ||= fitsOn(map));
+  const things = nearAt(front.ground, map, heli.x, heli.z, TROOPS.REACH_M);
   setTargets(state, map, things);
   setList(state, map, things);
 }
+const nearAt = (ground, map, x, z, reachM) => nearby(ground, here, x, z, reachM, map.fitsTroops ||= fitsOn(map));
+const OLD_S = 1.5;
+/** The list for a state or a moment of the replay: the one there is, or, when that is of another time or another war, a new one. */
+export function troopsFor(map, pose) {
+  const was = troopsOf(map), { ground } = pose.front;
+  if (was.ground !== ground || pose.t < was.t || pose.t > was.t + OLD_S) setList(pose, map, nearAt(ground, map, pose.heli.x, pose.heli.z, TROOPS.REACH_M));
+  return troopsOf(map);
+}
 
+const LONG_M = 28;                       // a trench is felt so far from its middle
 /** A burst of the player's on their trenches, men and stores, which are no targets of their own: they feel it too. */
 export function burstOnTroops(state, map, x, z, radius, damage) {
   if (!state.front || !state.front.ground) return;
-  for (const one of troopsOf(map).list) {
-    if (one.side !== 'them' || one.burnt) continue;
-    const reach = radius + (one.kind.startsWith('trench') ? 28 : 5), far = Math.hypot(one.x - x, one.z - z);
+  // (asked of the war itself, not of the picture's list: the same state has to give the same)
+  for (const one of nearAt(state.front.ground, map, x, z, radius + LONG_M)) {
+    if (one.side !== 'them' || one.state === 'burnt' || targetOf(one)) continue;
+    const reach = radius + (one.kind === 'trench-kit' && one.piece !== 'dugout' ? LONG_M : 5), far = Math.hypot(one.x - x, one.z - z);
     if (far < reach) hit(state.front.ground, here, one.id, damage * (1 - 0.6 * far / reach));
   }
 }

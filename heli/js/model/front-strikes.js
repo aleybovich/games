@@ -18,6 +18,7 @@ import { hurtHeli } from './weapons.js';
 import { nearestBase } from './flight.js';
 import { away, entOf, newUnit, standing } from './front-units.js';
 import { tickPost } from './front-supply.js';
+import { closeLost, isLost } from './front-war.js';
 
 export const newBattery = place => ({ id: place.id, leftAt: 0, units: place.units.map(([kind]) => newUnit(kind)) });
 /** What a new world has of all this. */
@@ -50,7 +51,8 @@ export function mendBase(state) {
   front.strikeIn = nextStrike(state);
   if (!base) return;
   base.closedUntil = 0;
-  radio(state, `Control: ${base.name} is open again.`);
+  closeLost(state);                    // (mended, but the line has gone over it)
+  if (base.closedUntil <= state.t) radio(state, `Control: ${base.name} is open again.`);
 }
 const nextStrike = state => WORLD.STRIKE_S * between(state, 0.75, 1.25);
 function close(state, base, by) {
@@ -74,10 +76,12 @@ function sitesFor(state, base) {
   });
   return list.sort((a, b) => a.km - b.km);
 }
+/** They leave a base alone that they hold themselves. */
+const ours = (state, baseId) => !isLost(state.front.ground, baseId);
 /** Begins one, if there is anything to do it with. raid(site, base, size): sends drones, front.js's. */
 function begin(state, raid) {
   // ("Air defence off: nothing shoots back" is said of howitzers too)
-  const { front } = state, loaded = threatsOff(state) ? [] : BATTERIES.map((place, b) => b).filter(b => gunsUp(front, b));
+  const { front } = state, loaded = threatsOff(state) ? [] : BATTERIES.map((place, b) => b).filter(b => gunsUp(front, b) && ours(state, BATTERIES[b].shells));
   if (loaded.length && nextRandom(state) < WORLD.STRIKE_GUNS) {
     const b = oneOf(state, loaded), base = baseOf(state, BATTERIES[b].shells), here = standsOn(state, base);
     front.strike = { kind: 'guns', base: base.id, guns: b, at: state.t + WORLD.SHELL_WARN_S, left: WORLD.SHELLS, warned: true };
@@ -86,7 +90,7 @@ function begin(state, raid) {
       : `Control: their howitzers are aiming at ${base.name}. Shells in about a minute, keep away from there.`, 'control', here);
     return true;
   }
-  const bases = state.bases.filter(base => base.kind === 'farp' && !isPoint(base)).map(base => ({ base, from: sitesFor(state, base) })).filter(one => one.from.length);
+  const bases = state.bases.filter(base => base.kind === 'farp' && !isPoint(base) && ours(state, base.id)).map(base => ({ base, from: sitesFor(state, base) })).filter(one => one.from.length);
   if (!bases.length) return false;
   const { base, from } = oneOf(state, bases);
   if (!raid(from[0].i, base, Math.min(WORLD.STRIKE_DRONES, front.sites[from[0].i].drones))) return false;
@@ -155,7 +159,10 @@ export function tickStrikes(state, map, raid) {
   front.anger *= Math.exp(-WORLD.TICK_S * WORLD.CLOCK / 3600 / WORLD.ANGER_H);
   mendBase(state);
   const { strike } = front;
-  if (strike) {
+  if (strike && !ours(state, strike.base)) {
+    front.strike = null;
+    front.strikeIn = nextStrike(state);
+  } else if (strike) {
     const base = baseOf(state, strike.base);
     if (strike.kind === 'guns') fire(state, map, strike, base);
     else watchRaid(state, strike, base);

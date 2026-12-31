@@ -71,7 +71,7 @@ function ofConvoy(state, convoy, still) {
 function ofAttack({ front }, attack) {
   if (!attack || attack.side !== 'them' || attack.broken) return null;
   const { id, name, x, z, vehicles, phase } = attack, going = phase === 'attacking';
-  return { type: 'attack', id, name, x, z, key: 'attack', cost: going ? 2 : 9, why: `${going ? 'They are coming with' : 'They are gathering'} about ${many(vehicles, 'vehicle')}. Destroy most of them, and ${going ? 'the line holds' : 'they do not attack'}.` };
+  return { type: 'attack', id, name, x, z, key: 'attack', cost: going ? 2 : 9, why: `${going ? 'They are coming with' : 'They are gathering'} about ${many(vehicles, 'vehicle')}. ${going ? 'The fewer get through, the likelier the line holds' : 'Destroy more than half of them, and it is called off'}.` };
 }
 function every(state) {
   const { front } = state;

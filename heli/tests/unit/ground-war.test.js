@@ -196,3 +196,38 @@ test('the size and the speed', () => {
   const asked = time(() => { for (let i = 0; i < 20000; i++) heldByThem(war, id, (i * 7919) % worldWM - worldWM / 2, (i * 104729) % worldHM - worldHM / 2); });
   assert.ok(asked < 60, `${asked.toFixed(1)} ms for 20,000 questions`);
 });
+test('no strip over the water is there for good', () => {
+  const war = newWar(1), since = new Map();
+  let longest = 0;
+  for (let day = 0; day < 400; day++) {
+    stepWar(war, 24, FRONT_IDS[0]);
+    for (const front of war.fronts) front.lanes.forEach((lane, l) => {
+      const key = front.id + l;
+      if (!lane.head) since.delete(key); else if (!since.has(key)) since.set(key, day); else longest = Math.max(longest, day - since.get(key));
+    });
+  }
+  assert.ok(longest < 150, String(longest));
+});
+test('an attack that loses more than half of its vehicles while it gathers is called off, and no luck is beyond what a save keeps', () => {
+  let called = 0, asked = 0;
+  for (let seed = 1; seed < 30; seed++) {
+    const war = newWar(seed), id = FRONT_IDS[seed % FRONT_IDS.length];
+    let hot = null;
+    for (let h = 0; h < 200 && !hot; h++) { stepWar(war, 1, id); hot = hotLanes(war, id).find(one => one.side === 'them' && one.phase === 'gathering' && !one.crossing && one.hoursLeft < 4 && one.vehicles >= 5); }
+    if (!hot) continue;
+    const seen = nearby(war, id, hot.x, hot.z, 9000).filter(one => one.side === 'them' && one.id.startsWith(hot.laneId + 't-') && /-(ta|if)1\d-/.test(one.id));
+    if (seen.length < hot.vehicles / 2 + 1) continue;
+    for (const one of seen) hit(war, id, one.id, 1e4);
+    stepWar(war, 0.25, id);
+    asked++;
+    if (!frontOf(war, id).lanes[hot.laneId].op) called++;
+  }
+  assert.ok(asked >= 5 && called >= asked * 0.8, `${called} of ${asked}`);
+  const war = newWar(1);
+  let far = 0;
+  for (let h = 0; h < 200; h++) {
+    stepWar(war, 1, FRONT_IDS[0], { vehicles: hotLanes(war, FRONT_IDS[0]).flatMap(({ x, z }) => Array(5).fill({ x, z, n: 9 })) });
+    for (const front of war.fronts) for (const { op } of front.lanes) if (op) far = Math.max(far, op.luck, 1 / op.luck);
+  }
+  assert.ok(far <= 10, String(far));
+});

@@ -252,16 +252,18 @@ export function renderChart(map, makeCanvas) {
   return full;
 }
 // ---- the line moves (model/front-war.js): the chart and the line are brought up to date
-let drawnHeld = null, drawnMark = 0, drawnAt = 0;
+let drawnHeld = null, drawnMark = 0, drawnAt = 0, drawnFor = null;
 const REDRAW_S = 60;                       // in flight, for the scope, no more often than this
-/** Paints what has changed since the chart was drawn. now: seconds; soon: at once (the map is being opened). */
-function followLine(map, now, soon) {
+/** Paints what has changed since the chart was drawn. opened: the map is being opened: at once, as after a rewind or in another world. */
+function followLine(map, sim, opened) {
+  const now = sim ? sim.t : 0, war = sim && sim.front ? sim.front.ground : null, soon = opened || war !== drawnFor;
+  drawnFor = war;
   if (!map || !chart || (map.heldMark || 0) === drawnMark || (!soon && now - drawnAt < REDRAW_S && now >= drawnAt)) return;
   const levels = chartLevels.get(chart);
   if (!drawnHeld || !levels) return;
   drawnMark = map.heldMark;
   drawnAt = now;
-  const pieces = movedPieces(drawnHeld, map.layers[COVER.occupied]);
+  const pieces = movedPieces(drawnHeld, map.layers[COVER.occupied], renewContact(map));
   if (!pieces.length) return;
   for (const piece of pieces) {
     const ctx = levels[0].getContext('2d'), image = ctx.createImageData(piece.w, piece.h);
@@ -1343,7 +1345,7 @@ export function setScopeChart(chartCanvas, vectors) {
 export function paintScope(ctx, box, host, time, bare) {
   const world = host ? host.sim : null;
   if (!world) return;
-  followLine(host.map, host.sim.t, false);
+  followLine(host.map, host.sim, false);
   trackContacts(world);
   const heli = world.heli;
   const cx = box.x + box.w / 2, cy = box.y + box.h / 2, R = Math.min(box.w, box.h) / 2 - 1;
@@ -1601,7 +1603,7 @@ export function setMapFonts(fonts) {
 export function openMap() {
   if (!canvas || ui.open) return;
   ui.open = true;
-  followLine(game.map, game.sim ? game.sim.t : 0, true);
+  followLine(game.map, game.sim, true);
   el('mapov').hidden = false;
   fitCanvas(true);
   if (!ui.everOpened) {

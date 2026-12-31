@@ -380,15 +380,15 @@ export function frontLines(map) {
   return out;
 }
 const PIECE = 64;                        // cells
-/** Which pieces of the chart have to be painted anew when the held ground was `was` and is `now`: [{ x, z, w, h }] in cells, and `was` brought up to date. */
-export function movedPieces(was, now) {
+/** Which pieces of the chart have to be painted anew when the held ground was `was` and is `now`: [{ x, z, w, h }] in cells, and `was` brought up to date. others: cells that have to be painted anew for another reason (renewContact). */
+export function movedPieces(was, now, others = []) {
   const across = Math.ceil(GRID_W / PIECE), down = Math.ceil(GRID_H / PIECE), touched = new Uint8Array(across * down), out = [];
-  for (let r = 0, i = 0; r < GRID_H; r++) for (let c = 0; c < GRID_W; c++, i++) {
-    if (was[i] === now[i]) continue;
-    was[i] = now[i];
+  const touch = (r, c) => {
     // (the glow of the line reaches into the next piece)
     for (let pr = Math.max(0, r - GLOW_PAD) / PIECE | 0; pr <= Math.min(GRID_H - 1, r + GLOW_PAD) / PIECE | 0; pr++) for (let pc = Math.max(0, c - GLOW_PAD) / PIECE | 0; pc <= Math.min(GRID_W - 1, c + GLOW_PAD) / PIECE | 0; pc++) touched[pr * across + pc] = 1;
-  }
+  };
+  for (let r = 0, i = 0; r < GRID_H; r++) for (let c = 0; c < GRID_W; c++, i++) if (was[i] !== now[i]) { was[i] = now[i]; touch(r, c); }
+  for (const i of others) touch(Math.floor(i / GRID_W), i % GRID_W);
   for (let pr = 0; pr < down; pr++) for (let pc = 0; pc < across; pc++) {
     if (!touched[pr * across + pc]) continue;
     let end = pc + 1;
@@ -457,7 +457,7 @@ const contactZones = new WeakMap();
  */
 function contactZone(map) {
   let zone = contactZones.get(map);
-  if (zone) return zone;
+  if (zone) return zone.near;
   const n = GRID_W * GRID_H;
   const held = map.layers[COVER.occupied], water = map.layers[COVER.water];
   zone = new Float32Array(n);
@@ -466,8 +466,24 @@ function contactZone(map) {
   // first drop the odd pieces (a beach or an island the held-ground picture misses): only the mainland counts
   dropSmallPieces(zone, GRID_W, GRID_H, MAINLAND_MIN_CELLS);
   blurField(zone, scratch, GRID_W, GRID_H, CONTACT_REACH_CELLS);
-  contactZones.set(map, zone);
+  contactZones.set(map, { near: zone, held: held.slice() });
   return zone;
+}
+const CONTACT_OLD_CELLS = 500;           // so much ground has to change hands before it can matter which edge faces the other army
+/** Works that out anew when the line has moved far since it was. Returns the cells along the edge that are another kind now. */
+export function renewContact(map) {
+  const was = contactZones.get(map), held = map.layers[COVER.occupied], cells = [];
+  if (!was) return cells;
+  let changed = 0;
+  for (let i = 0; i < held.length; i++) if ((held[i] > 127) !== (was.held[i] > 127)) changed++;
+  if (changed < CONTACT_OLD_CELLS) return cells;
+  contactZones.delete(map);
+  const near = contactZone(map);
+  for (let i = GRID_W; i < held.length - GRID_W; i++) {
+    if (held[i] <= 127 || (near[i] > CONTACT_SHARE) === (was.near[i] > CONTACT_SHARE)) continue;
+    if (held[i - 1] <= 127 || held[i + 1] <= 127 || held[i - GRID_W] <= 127 || held[i + GRID_W] <= 127) cells.push(i);
+  }
+  return cells;
 }
 
 /** The contours of a grid layer as polylines in world metres; lines of fewer than minPoints points are dropped. */

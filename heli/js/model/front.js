@@ -108,6 +108,8 @@ export function mendLedger(saved) {
   for (const radar of front.radars) mendUnits(radar, saved.radars);
   front.dumps.forEach((dump, i) => { mendUnits(dump, saved.dumps); dump.out = !standing(DUMPS[i], dump, 'depot'); });
   for (const battery of front.batteries) mendUnits(battery, saved.batteries);
+  // (what the war has not been told yet)
+  if (Array.isArray(saved.losses)) front.losses = saved.losses.filter(one => one && typeof one.kind === 'string' && Number.isFinite(one.x) && Number.isFinite(one.z)).map(({ kind, x, z }) => ({ kind, x, z }));
   const { shut } = saved;
   if (shut && BASES.some(base => base.id === shut.base && base.kind === 'farp') && shut.left > 0 && shut.left <= WORLD.SHUT_H) front.shut = { base: shut.base, by: shut.by === 'guns' ? 'guns' : 'drones', left: shut.left, at: front.hours };
   return front;
@@ -115,7 +117,7 @@ export function mendLedger(saved) {
 /** Fills the state for the world, with a ledger kept from before or a new one. */
 export function setupFront(state, map, kept, ground = null) {
   state.front = kept ? mendLedger(kept.front) : newLedger();
-  state.front.ground = map.layers ? groundFor(ground || (kept && kept.front.ground), state.seed) : null;
+  state.front.ground = map.layers ? groundFor(state.seed, ground, kept && kept.front.ground) : null;
   showWar(map, state);
   for (const asset of state.assets) {
     asset.maxHp = WORLD.PLACE_HP;
