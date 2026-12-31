@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hasFront, heldByThem, hit, hotLanes, mendWar, nearby, newWar, newsOf, stepWar } from '../../js/model/ground/index.js';
 import { landOf } from '../../js/model/ground/land.js';
+import { vehiclesOf } from '../../js/model/ground/help.js';
 import { MEN, SUPPLIES, THEM, US } from '../../js/model/ground/numbers.js';
 import { FRONT_IDS, frontOf, goOn, goodPlayer, villagesLost } from './ground-helpers.mjs';
 
@@ -247,12 +248,28 @@ test('the map counts the vehicles of an attack that stand there, whoever burnt t
       for (const hot of hotLanes(war, id).filter(one => one.side === 'them' && !one.crossing && one.vehicles > 1)) {
         const { op } = frontOf(war, id).lanes[hot.laneId], all = nearby(war, id, hot.x, hot.z, 14000).filter(one => new RegExp(`^${hot.laneId}t-(ta|if)1\\d-`).test(one.id)), alive = all.filter(one => one.state !== 'burnt');
         if (op.phase && op.whole - op.left > 1 && alive.length && shot++ % 3 === 0) { hit(war, id, alive[0].id, 1e4); continue; }
-        // (once all of them have come up; what the fighting burns is only seen burnt where it got to)
-        if (!op.phase || op.whole - op.left < 4.5 || all.length < 6) continue;
-        assert.ok(Math.abs(hot.vehicles - alive.length) <= 1, `${id} ${seed} ${h}: ${hot.vehicles} said, ${alive.length} there of ${all.length}`);
+        // (once all of them have come up: what the fighting burns is only seen burnt where it got to)
+        if (!op.phase || op.whole - op.left < 4.5 || all.length < vehiclesOf(frontOf(war, id).lanes[hot.laneId]).had) continue;
+        assert.equal(hot.vehicles, alive.length, `${id} ${seed} ${h}: ${hot.vehicles} said, ${alive.length} there of ${all.length}`);
         compared++;
       }
     }
   }
   assert.ok(compared > 10, String(compared));
+});
+test('what the player destroyed of an attack stays destroyed until it is over, a save in between or not', () => {
+  let war = newWar(1), was = null;
+  const id = 'kharkiv', lane = () => frontOf(war, id).lanes[11], column = () => { const [hot] = hotLanes(war, id).filter(one => one.laneId === 11); return nearby(war, id, hot.x, hot.z, 14000).filter(one => /^11t-(ta|if)1\d-/.test(one.id)); };
+  while (!was) { stepWar(war, 0.25, id); if (lane().op && lane().op.side === 1 && column().length >= 5) was = lane().op.begun; }
+  const names = column().slice(0, 2).map(one => one.id);
+  for (const name of names) assert.ok(hit(war, id, name, 1e4).destroyed);
+  let hours = 0;
+  for (; lane().op && lane().op.begun === was; hours += 0.5) {
+    const seen = column().filter(one => names.includes(one.id));
+    assert.ok(seen.every(one => one.state === 'burnt'), 'after ' + hours);
+    assert.equal(hit(war, id, names[0], 1e4).destroyed, false);
+    war = mendWar(JSON.parse(JSON.stringify(war)));
+    stepWar(war, 0.5, id);
+  }
+  assert.ok(hours > 14, String(hours));
 });

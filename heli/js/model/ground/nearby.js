@@ -11,7 +11,7 @@
 import { STEPS } from './lanes.js';
 import { forward, landOf, stepMAt } from './land.js';
 import { drawnLine, heldAt, shownAt } from './line.js';
-import { hurtLane, shotAt } from './help.js';
+import { COLUMN, hurtLane, shotAt, vehiclesOf } from './help.js';
 import { ARMOUR, DUG, GUNS, MEN, SIDES, SUPPLIES, THEM, US, WAR } from './numbers.js';
 
 const MOST = 60, KM = 1000;
@@ -95,31 +95,23 @@ function thingsOf(war, front, own, lane, side, each) {
   // an attack: they come up from far behind, stand together out of reach of mortars, and go forward one after another
   const codeOf = i => (i % 3 === 2 ? 'ta' : 'if'), stampOf = Math.round(mine.begun * 4);
   // (what the player destroyed has left the lane's numbers already, and burns where it was hit: it is neither missing nor lost twice)
-  const shotSlots = new Set(), lostSlots = new Set();
-  let cost = 0;
-  for (let i = 0; i < WAR.SEEN; i++) {
-    const code = codeOf(i), hurt = front.hits[`${own.index}${side ? 't' : 'u'}-${code}${10 + i}-${stampOf}`];
-    if (hurt && hurt[0] >= KINDS[code].hp) { shotSlots.add(i); cost += KINDS[code].costs[1]; }
-  }
-  const armour = row[ARMOUR] + cost, vehicles = Math.min(WAR.SEEN, Math.max(mine.vehicles || 0, Math.round(armour), shotSlots.size)), gone = Math.min(vehicles, Math.max(0, Math.round((mine.vehicles || armour) - armour)));
-  // (the fighting takes the last of those the player has left)
-  for (let i = vehicles - 1; i >= 0 && lostSlots.size < gone; i--) if (!shotSlots.has(i)) lostSlots.add(i);
+  const { had: vehicles, shot, lost: burntDown } = vehiclesOf(lane);
   const hours = mine.whole - mine.left + (war.hours - war.ticks * WAR.TICK_H), stamp = stampOf, middle = first + perLane * 0.5;
   for (let i = 0; i < vehicles + 3; i++) {
-    const onFoot = i >= vehicles, code = onFoot ? 'sq' : codeOf(i), slot = onFoot ? 10 + i - vehicles : 10 + i;
+    const onFoot = i >= vehicles, code = onFoot ? 'sq' : codeOf(i), slot = COLUMN + (onFoot ? i - vehicles : i);
     const camp = 4300 + 130 * (i % 4), side1 = (Math.floor(i / 4) - 0.5) * 0.22 + (mark(own.index, i, 16) - 0.5) * 0.08, goal = 130 + 260 * mark(own.index, i, 17) ** 2, wide = ((i * 0.31) % 1 - 0.5) * perLane * 0.09;
     if (!mine.phase) {
       const way = (hours - i * 0.3) / 1.1;
       if (way < 0) continue;
       const t = Math.min(1, way);
       if (onFoot && t < 1) continue;               // (they ride in the carriers)
-      each({ code, slot, stamp, column: middle + side1, backM: 9500 + (camp - 9500) * t, state: t < 1 ? 'moving' : 'waiting', piece: onFoot ? (t < 1 ? 'walking' : 'kneeling') : undefined, turn: t < 1 ? 0 : (mark(own.index, i, 18) - 0.5) * 70, drives: true });
+      each({ code, slot, stamp, column: middle + side1, backM: 9500 + (camp - 9500) * t, state: !onFoot && shot.has(i) ? 'burnt' : t < 1 ? 'moving' : 'waiting', piece: onFoot ? (t < 1 ? 'walking' : 'kneeling') : undefined, turn: t < 1 ? 0 : (mark(own.index, i, 18) - 0.5) * 70, drives: true });
       continue;
     }
-    const way = Math.min(1, Math.max(0, (hours - i * 0.4) / (onFoot ? 1.6 : 0.8))), lost = !onFoot && lostSlots.has(i);
+    const way = Math.min(1, Math.max(0, (hours - i * 0.4) / (onFoot ? 1.6 : 0.8))), lost = !onFoot && burntDown.has(i), hitHere = !onFoot && shot.has(i);
     // (what is lost burns where it got to, so that nothing jumps)
     const t = way, stopped = lost && t >= 1;
-    each({ code, slot, stamp, column: middle + side1 + (wide - side1) * t, backM: camp + (goal - camp) * t, state: stopped ? 'burnt' : t <= 0 ? 'waiting' : t < 1 ? 'moving' : 'firing', piece: onFoot ? (t > 0 && t < 1 ? 'walking' : 'kneeling') : undefined, turn: stopped ? (mark(own.index, i, 20) - 0.5) * 160 : 0, drives: true });
+    each({ code, slot, stamp, column: middle + side1 + (wide - side1) * t, backM: camp + (goal - camp) * t, state: stopped || hitHere ? 'burnt' : t <= 0 ? 'waiting' : t < 1 ? 'moving' : 'firing', piece: onFoot ? (t > 0 && t < 1 ? 'walking' : 'kneeling') : undefined, turn: stopped ? (mark(own.index, i, 20) - 0.5) * 160 : 0, drives: true });
   }
 }
 /** Tries a few places round one until one fits. first and more: how far off, in metres. */
@@ -191,14 +183,15 @@ export function hitThing(war, front, id, damage) {
   const found = PARTS.exec(id), lane = found && front.lanes[Number(found[1])], code = found && KINDS[found[3]];
   if (!lane || !code || !(damage > 0)) return null;
   const side = found[2] === 't' ? THEM : US, kind = Array.isArray(code.kind) ? code.kind[side] : code.kind, was = front.hits[id] || [0, 0];
-  if (!code.hp || was[0] >= code.hp) return { kind, side: SIDES[side], destroyed: false };
+  const slot = Number(found[4]), gone = code.costs && code.costs[0] === ARMOUR && slot >= COLUMN && lane.op && lane.op.side === side && lane.op.shot && lane.op.shot.includes(slot);
+  if (!code.hp || was[0] >= code.hp || gone) return { kind, side: SIDES[side], destroyed: false };
   const now = Math.round((was[0] + damage) * 10) / 10, destroyed = now >= code.hp;
   delete front.hits[id];                      // (the latest go last: when there are too many the first are forgotten)
   front.hits[id] = [now, Math.round(war.hours * 100) / 100];
   const ids = Object.keys(front.hits);
   if (ids.length > WAR.HITS) delete front.hits[ids[0]];
   if (destroyed) hurtLane(lane, side, code.costs[0], code.costs[1], side === THEM ? (found[3] === 'ta' || found[3] === 'if' ? 1.2 : 0.6) : 0);
-  if (destroyed && code.costs[0] === ARMOUR) shotAt(lane, side, 1, code.costs[1]);
+  if (destroyed && code.costs[0] === ARMOUR) shotAt(lane, side, slot, code.costs[1]);
   return { kind, side: SIDES[side], destroyed };
 }
 /** Wrecks are cleared away and holes filled after some hours, and with them the hits are forgotten. */

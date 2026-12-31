@@ -33,20 +33,26 @@ export function hurtLane(lane, side, what, amount, shock = 0) {
   op.hurt = round(op.hurt + shock);
   op.luck = luckOf(op.luck * WAR.SHOT.LUCK ** shock);
 }
-/** The player has destroyed so many vehicles of a lane, worth so much of its armour: an attack that gathers or goes on there keeps count. */
-export function shotAt(lane, side, vehicles, armour) {
+/** The player has destroyed a vehicle of a lane, worth so much of its armour: an attack that gathers or goes on there remembers which. */
+export function shotAt(lane, side, slot, armour) {
   const { op } = lane;
   if (!op || op.side !== side) return;
-  const [n, worth] = op.shot || [0, 0];
-  op.shot = [round(n + vehicles), round(worth + armour)];
+  (op.shot ||= []).push(slot);
+  op.worth = round((op.worth || 0) + armour);
 }
-/** An attack's vehicles as they can be counted from the air: { had, shot (by the player), left }. */
+export const COLUMN = 10;                      // the vehicles of an attack are its slots from here on (nearby.js)
+/**
+ * An attack's vehicles, for the map and for what is seen alike: { had, left (still there), shot (those of 0..had-1 that the player
+ * destroyed), lost (those the fighting took: the last of the others) }.
+ */
 export function vehiclesOf(lane) {
-  const { op } = lane, [shot, worth] = op.shot || [0, 0], armour = lane.side[op.side][ARMOUR] + worth;
-  const had = Math.min(WAR.SEEN, Math.max(op.vehicles, Math.round(armour), shot)), burnt = Math.max(0, Math.round((op.vehicles || armour) - armour));
-  return { had, shot, left: Math.max(0, Math.round(had - shot - burnt)) };
+  const { op } = lane, gone = op.shot || [], shot = new Set(gone.filter(slot => slot >= COLUMN).map(slot => slot - COLUMN)), lost = new Set();
+  const armour = lane.side[op.side][ARMOUR] + (op.worth || 0), had = Math.min(WAR.SEEN, Math.max(op.vehicles, Math.round(armour), gone.length, ...[...shot].map(i => i + 1)));
+  const burnt = Math.min(had - Math.min(had, gone.length), Math.max(0, Math.round((op.vehicles || armour) - armour)));
+  for (let i = had - 1; i >= 0 && lost.size < burnt; i--) if (!shot.has(i)) lost.add(i);
+  return { had, left: Math.max(0, had - gone.length - burnt), shot, lost };
 }
-export const isCalledOff = lane => { const { had, shot } = vehiclesOf(lane); return shot > had * WAR.CALLED_OFF; };
+export const isCalledOff = lane => (lane.op.shot || []).length > vehiclesOf(lane).had * WAR.CALLED_OFF;
 export function takeHelp(war, front, help, hours) {
   if (!help || typeof help !== 'object') return;
   const land = landOf(front.id);
@@ -64,7 +70,7 @@ export function takeHelp(war, front, help, hours) {
   for (const one of listOf(help, 'launchers')) shut(front, land, one, ['launch'], hours, WAR.SITE_H);
   for (const one of listOf(help, 'radars')) if (shut(front, land, one, ['radar'], hours, WAR.RADAR_H) >= 0) for (const { l } of lanesNear(front, land, one.x, one.z, 4, 60)) front.lanes[l].side[THEM][3] = round(front.lanes[l].side[THEM][3] * 0.6);
   for (const one of listOf(help, 'howitzers')) { shut(front, land, one, ['guns'], hours, WAR.DUMP_H); for (const { l } of lanesNear(front, land, one.x, one.z, 1, 25)) hurtLane(front.lanes[l], THEM, GUNS, countOf(one), 0.5 * countOf(one)); }
-  for (const one of listOf(help, 'vehicles')) for (const { l } of lanesNear(front, land, one.x, one.z, 1, 25)) { hurtLane(front.lanes[l], THEM, ARMOUR, countOf(one), countOf(one)); shotAt(front.lanes[l], THEM, countOf(one), countOf(one)); }
+  for (const one of listOf(help, 'vehicles')) for (const { l } of lanesNear(front, land, one.x, one.z, 1, 25)) { hurtLane(front.lanes[l], THEM, ARMOUR, countOf(one), countOf(one)); for (let n = 0; n < Math.round(countOf(one)); n++) shotAt(front.lanes[l], THEM, 0, 1); }
   for (const one of listOf(help, 'attacks')) {
     const at = lanesNear(front, land, one.x, one.z, 4, WAR.NEAR_KM).map(({ l }) => front.lanes[l]).find(lane => lane.op && lane.op.side === THEM);
     if (!at) continue;

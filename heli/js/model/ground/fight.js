@@ -87,7 +87,7 @@ function begin(war, front, l, lane) {
   op.whole = op.left = round(between(front, ...(op.crossing ? WAR.RAID_H : WAR.ATTACK_H)));
   op.from = lane.at;
   op.men = round(lane.side[op.side][MEN]);
-  op.vehicles = Math.round(lane.side[op.side][ARMOUR]);
+  op.vehicles = Math.round(lane.side[op.side][ARMOUR] + (op.worth || 0));
   tell(war, front, 'attack', op.side, l, op.crossing ? { crossing: true } : null);
 }
 /** It is over: won, stopped, or a crossing that held or did not. */
