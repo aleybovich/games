@@ -10,7 +10,7 @@
 //            MEN and so on), op: the attack under way or null, rest: for each side the hour from which it can attack again, dry: hours each has
 //            been without supplies, head: null, or [side, the step it came from]: that side is over a wide water there
 //   op       side, phase 0 gathering 1 attacking, left (hours of it), whole (hours it was given), luck, from (the step it began at), men (squads it
-//            began with), hurt (how much the player did to it), crossing (it has wide water before it), broke (its breakthrough was told)
+//            began with), vehicles, hurt (how much the player did to it), crossing (it has wide water before it), broke (its breakthrough was told), begun (the hour)
 import { nextRandom } from '../rng.js';
 import { FRONT_IDS } from './fronts.js';
 import { landOf } from './land.js';
@@ -49,7 +49,7 @@ function mendOp(op, hours) {
   if (!op || typeof op !== 'object' || (op.side !== 0 && op.side !== 1)) return null;
   return {
     side: op.side, phase: op.phase === 1 ? 1 : 0, left: number(op.left, 0, 48, 1), whole: number(op.whole, 0.25, 48, 8), luck: number(op.luck, 0.1, 3, 1), from: number(op.from, -50, 50, 0),
-    men: number(op.men, 0, 60, 15), hurt: number(op.hurt, 0, 1e4, 0), crossing: op.crossing === true, broke: op.broke === true, begun: number(op.begun, 0, 1e7, hours),
+    men: number(op.men, 0, 60, 15), vehicles: number(op.vehicles, 0, 40, 4), hurt: number(op.hurt, 0, 1e4, 0), crossing: op.crossing === true, broke: op.broke === true, begun: number(op.begun, 0, 1e7, hours),
   };
 }
 function mendLane(was, own, fresh, hours) {

@@ -77,7 +77,7 @@ export function aheadOf(front, l, side) {
 
 export function newOp(front, side, crossing, hours) {
   const whole = round(between(front, ...WAR.GATHER_H));
-  return { side, phase: 0, left: whole, whole, luck: round(between(front, ...WAR.LUCK)), from: 0, men: 0, hurt: 0, crossing, broke: false, begun: hours };
+  return { side, phase: 0, left: whole, whole, luck: round(between(front, ...WAR.LUCK)), from: 0, men: 0, vehicles: 0, hurt: 0, crossing, broke: false, begun: hours };
 }
 function begin(war, front, l, lane) {
   const { op } = lane;
@@ -85,6 +85,7 @@ function begin(war, front, l, lane) {
   op.whole = op.left = round(between(front, ...(op.crossing ? WAR.RAID_H : WAR.ATTACK_H)));
   op.from = lane.at;
   op.men = round(lane.side[op.side][MEN]);
+  op.vehicles = Math.round(lane.side[op.side][ARMOUR]);
   tell(war, front, 'attack', op.side, l, op.crossing ? { crossing: true } : {});
 }
 /** It is over: won, stopped, or a crossing that held or did not. */

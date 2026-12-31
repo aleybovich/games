@@ -8,6 +8,7 @@ import { goneKm, tickLane } from './fight.js';
 import { plan } from './staff.js';
 import { lookAtSites, lookAtVillages } from './news.js';
 import { takeHelp } from './help.js';
+import { forgetHits } from './nearby.js';
 import { movableLanes, round } from './state.js';
 import { THEM, US, WAR } from './numbers.js';
 
@@ -34,6 +35,7 @@ function tick(war) {
     // (what a lost base or site is worth goes on being lost while the line is there)
     else if (front.sites.some(row => row[1] === 2)) lookAtSites(war, front, hours);
   }
+  if (war.ticks % 4 === 0) for (const front of war.fronts) forgetHits(front, hours);
   for (const side of [US, THEM]) war.pool[side] = war.pool[side].map(round);
 }
 export function step(war, hours, regionId, help) {

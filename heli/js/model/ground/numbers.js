@@ -25,7 +25,7 @@ export const WAR = {
   GATHER_H: [6, 11], ATTACK_H: [6, 13], RAID_H: [2, 4], REST_LANE_H: [40, 90],
   EVERY_H: [[15, 32], [6, 11]], // between two plans of a side in a region
   HOT: [2, 3],                  // the most attacks a side has under way in a region
-  SEND: [[12, 5.5], [12, 6]],      // squads and vehicles sent to a lane for an attack
+  SEND: [[12, 5.5], [11.5, 6]],      // squads and vehicles sent to a lane for an attack
   AID: [5, 2],                  // and to one that is about to be attacked
   LUCK: [0.72, 1.42],
   ANSWER_H: [2, 8], ANSWER: 0.45,    // after an attack of theirs that failed, ours looks for a place so soon, and so often (always after one the player broke up)
