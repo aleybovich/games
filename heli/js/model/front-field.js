@@ -88,6 +88,8 @@ function setTargets(state, map, things) {
       continue;
     }
     if (one.state === 'burnt') { killEntity(state, ent, 'guns'); ent.ai.told = 0; continue; }
+    // (a hit is forgotten after half a day: it is whole again, or another)
+    if (!one.hurt && ent.hp < ent.maxHp) ent.hp = ent.ai.told = ent.maxHp;
     // (a quarter of an hour of the war is two minutes here: it goes on evenly between its steps)
     const dx = one.x - ent.x, dz = one.z - ent.z, far = Math.hypot(dx, dz), speed = far < 1 ? 0 : Math.min(TROOPS.FASTEST_MS, far / WORLD.TICK_S);
     ent.speed = speed;

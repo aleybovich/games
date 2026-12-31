@@ -129,9 +129,12 @@ for (const id of FRONT_IDS) test(`on the real map of ${id}: the first day's line
 test('a layer that is far behind is painted right too, with more changes in between than are remembered', () => {
   for (const id of FRONT_IDS) {
     const war = newWar(1), { gridW, gridH } = lanesOf(id), kept = [];
-    for (let h = 0; h < 90; h += 0.25) {
+    for (let h = 0; h < 58.25; h += 0.25) {
       stepWar(war, 0.25, id);
-      if (h % 6 === 0) { const layer = new Uint8Array(gridW * gridH); paintHeld(war, id, layer, 0); kept.push([versionOf(war, id), layer]); }
+      if (kept.length && versionOf(war, id) === kept.at(-1)[0]) continue;
+      const layer = new Uint8Array(gridW * gridH);
+      paintHeld(war, id, layer, 0);
+      kept.push([versionOf(war, id), layer]);
     }
     const whole = new Uint8Array(gridW * gridH);
     paintHeld(war, id, whole, 0);

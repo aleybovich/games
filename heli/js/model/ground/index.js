@@ -6,7 +6,7 @@ import { hitThing, thingsNear } from './nearby.js';
 import { drawnLine, heldAt, paint } from './line.js';
 import { lookAtSites, openNews, placeAt } from './news.js';
 import { landOf } from './land.js';
-import { ARMOUR } from './numbers.js';
+import { vehiclesOf } from './help.js';
 import { mendWar as mend, newWar as begin } from './state.js';
 import { step } from './step.js';
 
@@ -67,7 +67,7 @@ export function hotLanes(war, regionId) {
   front.lanes.forEach((lane, l) => {
     if (!lane.op) return;
     lanes.pointAt((l + 0.5) * lanes.perLane, lane.at, spot);
-    out.push({ laneId: l, side: lane.op.side ? 'them' : 'us', phase: lane.op.phase ? 'attacking' : 'gathering', x: Math.round(spot[0]), z: Math.round(spot[1]), hoursLeft: lane.op.left, crossing: lane.op.crossing, vehicles: Math.round(lane.side[lane.op.side][ARMOUR]), place: placeAt(landOf(regionId), spot[0], spot[1]) });
+    out.push({ laneId: l, side: lane.op.side ? 'them' : 'us', phase: lane.op.phase ? 'attacking' : 'gathering', x: Math.round(spot[0]), z: Math.round(spot[1]), hoursLeft: lane.op.left, crossing: lane.op.crossing, vehicles: vehiclesOf(lane).left, place: placeAt(landOf(regionId), spot[0], spot[1]) });
   });
   return out;
 }

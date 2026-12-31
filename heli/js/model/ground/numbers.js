@@ -29,7 +29,8 @@ export const WAR = {
   SEND: [[12, 5.5], [12, 6]],      // squads and vehicles sent to a lane for an attack
   AID: [5, 2],                  // and to one that is about to be attacked
   LUCK: [0.72, 1.42], LUCK_MOST: [0.1, 3],    // what an attack begins with; the least and the most the player can make of it
-  CALLED_OFF: 1,                // an attack that still gathers is called off when it has fewer vehicles left than this for each whole of hurt
+  CALLED_OFF: 0.5,              // an attack that still gathers is called off when the player has destroyed more than this share of its vehicles
+  SEEN: 8,                      // the most vehicles of an attack that are there to be seen, counted and shot at
   ANSWER_H: [2, 8], ANSWER: 0.45,    // after an attack of theirs that failed, ours looks for a place so soon, and so often (always after one the player broke up)
   PACE: 0.68, STALL: 0.68,      // steps an hour over open ground for each whole of odds above STALL
   FASTEST: 0.6,

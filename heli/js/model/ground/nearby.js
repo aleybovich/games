@@ -11,7 +11,7 @@
 import { STEPS } from './lanes.js';
 import { forward, landOf, stepMAt } from './land.js';
 import { drawnLine, heldAt, shownAt } from './line.js';
-import { hurtLane } from './help.js';
+import { hurtLane, shotAt } from './help.js';
 import { ARMOUR, DUG, GUNS, MEN, SIDES, SUPPLIES, THEM, US, WAR } from './numbers.js';
 
 const MOST = 60, KM = 1000;
@@ -96,11 +96,11 @@ function thingsOf(war, front, own, lane, side, each) {
   const codeOf = i => (i % 3 === 2 ? 'ta' : 'if'), stampOf = Math.round(mine.begun * 4);
   // (what the player destroyed has left the lane's numbers already, and burns where it was hit: it is neither missing nor lost twice)
   let shot = 0, cost = 0;
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < WAR.SEEN; i++) {
     const code = codeOf(i), hurt = front.hits[`${own.index}${side ? 't' : 'u'}-${code}${10 + i}-${stampOf}`];
     if (hurt && hurt[0] >= KINDS[code].hp) { shot += 1; cost += KINDS[code].costs[1]; }
   }
-  const armour = row[ARMOUR] + cost, vehicles = Math.min(8, Math.max(mine.vehicles || 0, Math.round(armour), shot)), gone = Math.min(vehicles, Math.max(0, Math.round((mine.vehicles || armour) - armour)));
+  const armour = row[ARMOUR] + cost, vehicles = Math.min(WAR.SEEN, Math.max(mine.vehicles || 0, Math.round(armour), shot)), gone = Math.min(vehicles, Math.max(0, Math.round((mine.vehicles || armour) - armour)));
   const hours = mine.whole - mine.left + (war.hours - war.ticks * WAR.TICK_H), stamp = stampOf, middle = first + perLane * 0.5;
   for (let i = 0; i < vehicles + 3; i++) {
     const onFoot = i >= vehicles, code = onFoot ? 'sq' : codeOf(i), slot = onFoot ? 10 + i - vehicles : 10 + i;
@@ -195,6 +195,7 @@ export function hitThing(war, front, id, damage) {
   const ids = Object.keys(front.hits);
   if (ids.length > WAR.HITS) delete front.hits[ids[0]];
   if (destroyed) hurtLane(lane, side, code.costs[0], code.costs[1], side === THEM ? (found[3] === 'ta' || found[3] === 'if' ? 1.2 : 0.6) : 0);
+  if (destroyed && code.costs[0] === ARMOUR) shotAt(lane, side, 1, code.costs[1]);
   return { kind, side: SIDES[side], destroyed };
 }
 /** Wrecks are cleared away and holes filled after some hours, and with them the hits are forgotten. */

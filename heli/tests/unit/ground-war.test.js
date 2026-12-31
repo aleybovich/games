@@ -213,16 +213,22 @@ test('an attack that loses more than half of its vehicles while it gathers is ca
   for (let seed = 1; seed < 30; seed++) {
     const war = newWar(seed), id = FRONT_IDS[seed % FRONT_IDS.length];
     let hot = null;
-    for (let h = 0; h < 200 && !hot; h++) { stepWar(war, 1, id); hot = hotLanes(war, id).find(one => one.side === 'them' && one.phase === 'gathering' && !one.crossing && one.hoursLeft < 4 && one.vehicles >= 5); }
+    for (let h = 0; h < 200 && !hot; h++) { stepWar(war, 1, id); hot = hotLanes(war, id).find(one => one.side === 'them' && one.phase === 'gathering' && !one.crossing && one.hoursLeft < 4 && one.hoursLeft > 1 && one.vehicles >= 3); }
     if (!hot) continue;
     const seen = nearby(war, id, hot.x, hot.z, 9000).filter(one => one.side === 'them' && one.id.startsWith(hot.laneId + 't-') && /-(ta|if)1\d-/.test(one.id));
-    if (seen.length < hot.vehicles / 2 + 1) continue;
-    for (const one of seen) hit(war, id, one.id, 1e4);
+    const enough = Math.floor(hot.vehicles / 2) + 1, { op } = frontOf(war, id).lanes[hot.laneId];
+    if (seen.length < enough) continue;
+    seen.slice(0, enough).forEach((one, n) => {
+      if (n === enough - 1) { stepWar(war, 0.25, id); assert.equal(frontOf(war, id).lanes[hot.laneId].op, op, 'half is not enough'); }
+      hit(war, id, one.id, 1e4);
+      assert.equal(hotLanes(war, id).find(lane => lane.laneId === hot.laneId).vehicles, hot.vehicles - n - 1);
+    });
+    assert.deepEqual(mendWar(JSON.parse(JSON.stringify(war))).fronts.find(front => front.id === id).lanes[hot.laneId].op, op);
     stepWar(war, 0.25, id);
     asked++;
     if (!frontOf(war, id).lanes[hot.laneId].op) called++;
   }
-  assert.ok(asked >= 5 && called >= asked * 0.8, `${called} of ${asked}`);
+  assert.ok(asked >= 5 && called === asked, `${called} of ${asked}`);
   const war = newWar(1);
   let far = 0;
   for (let h = 0; h < 200; h++) {

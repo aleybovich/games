@@ -8,6 +8,7 @@ import { round } from './state.js';
 import { nextRandom } from '../rng.js';
 import { between } from './state.js';
 import { ARMOUR, DRONES, DUG, GUNS, MEN, SUPPLIES, THEM, TIRED, US, WAR } from './numbers.js';
+import { isCalledOff } from './help.js';
 import { tell } from './news.js';
 
 const KM = 1000, T = WAR.TICK_H, SLOW = WAR.SLOW_TICKS, SLOW_H = SLOW * T;
@@ -142,7 +143,7 @@ function fight(war, front, l, own, lane, hours, behind) {
   op.left = round(op.left - T);
   if (!op.phase) {
     // (no supplies, or the player has destroyed most of what stood there)
-    if (row[SUPPLIES] < WAR.SPENT * 1.5 || (op.hurt >= 3 && row[ARMOUR] < op.hurt * WAR.CALLED_OFF)) { delete lane.op; lane.rest[side] = round(hours + 24); tell(war, front, 'stopped', side, l, { steps: 0, km: 0, byPlayer: op.hurt >= 3, before: true }); return; }
+    if (row[SUPPLIES] < WAR.SPENT * 1.5 || isCalledOff(lane)) { delete lane.op; lane.rest[side] = round(hours + 24); tell(war, front, 'stopped', side, l, { steps: 0, km: 0, byPlayer: op.hurt >= 3, before: true }); return; }
     if (op.left <= 0) begin(war, front, l, lane);
     return;
   }

@@ -126,3 +126,12 @@ test('the same state gives the same damage whatever was looked at before, and th
   const seen = troopsFor(map, JSON.parse(text));
   assert.ok(seen.list.some(one => one.id === trench.id));
 });
+test('a hit is forgotten after half a day by whoever stays, as by whoever goes away', () => {
+  const state = begin(), nest = theirs(state).find(one => one.kind === 'nest'), whole = nest.hp;
+  damageEntity(state, nest, 10, 'gun');
+  tickTroops(state, map);
+  assert.equal(nest.hp, whole - 10);
+  for (let h = 0; h < 16; h++) { tickWar(state, map, 1, true); tickTroops(state, map); }
+  const now = theirs(state).find(one => one.ai.war === nest.ai.war);
+  assert.ok(!now || now.hp === whole, String(now && now.hp));
+});

@@ -33,6 +33,20 @@ export function hurtLane(lane, side, what, amount, shock = 0) {
   op.hurt = round(op.hurt + shock);
   op.luck = luckOf(op.luck * WAR.SHOT.LUCK ** shock);
 }
+/** The player has destroyed so many vehicles of a lane, worth so much of its armour: an attack that gathers or goes on there keeps count. */
+export function shotAt(lane, side, vehicles, armour) {
+  const { op } = lane;
+  if (!op || op.side !== side) return;
+  const [n, worth] = op.shot || [0, 0];
+  op.shot = [round(n + vehicles), round(worth + armour)];
+}
+/** An attack's vehicles as they can be counted from the air: { had, shot (by the player), left }. */
+export function vehiclesOf(lane) {
+  const { op } = lane, [shot, worth] = op.shot || [0, 0], armour = lane.side[op.side][ARMOUR] + worth;
+  const had = Math.min(WAR.SEEN, Math.max(op.vehicles, Math.round(armour), shot)), burnt = Math.max(0, Math.round((op.vehicles || armour) - armour));
+  return { had, shot, left: Math.max(0, Math.round(had - shot - burnt)) };
+}
+export const isCalledOff = lane => { const { had, shot } = vehiclesOf(lane); return shot > had * WAR.CALLED_OFF; };
 export function takeHelp(war, front, help, hours) {
   if (!help || typeof help !== 'object') return;
   const land = landOf(front.id);
@@ -50,7 +64,7 @@ export function takeHelp(war, front, help, hours) {
   for (const one of listOf(help, 'launchers')) shut(front, land, one, ['launch'], hours, WAR.SITE_H);
   for (const one of listOf(help, 'radars')) if (shut(front, land, one, ['radar'], hours, WAR.RADAR_H) >= 0) for (const { l } of lanesNear(front, land, one.x, one.z, 4, 60)) front.lanes[l].side[THEM][3] = round(front.lanes[l].side[THEM][3] * 0.6);
   for (const one of listOf(help, 'howitzers')) { shut(front, land, one, ['guns'], hours, WAR.DUMP_H); for (const { l } of lanesNear(front, land, one.x, one.z, 1, 25)) hurtLane(front.lanes[l], THEM, GUNS, countOf(one), 0.5 * countOf(one)); }
-  for (const one of listOf(help, 'vehicles')) for (const { l } of lanesNear(front, land, one.x, one.z, 1, 25)) hurtLane(front.lanes[l], THEM, ARMOUR, countOf(one), countOf(one));
+  for (const one of listOf(help, 'vehicles')) for (const { l } of lanesNear(front, land, one.x, one.z, 1, 25)) { hurtLane(front.lanes[l], THEM, ARMOUR, countOf(one), countOf(one)); shotAt(front.lanes[l], THEM, countOf(one), countOf(one)); }
   for (const one of listOf(help, 'attacks')) {
     const at = lanesNear(front, land, one.x, one.z, 4, WAR.NEAR_KM).map(({ l }) => front.lanes[l]).find(lane => lane.op && lane.op.side === THEM);
     if (!at) continue;
