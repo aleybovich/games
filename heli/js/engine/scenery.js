@@ -901,6 +901,38 @@ export function sceneryFollows(state) {
   if (lost !== lostShown) { lostShown = lost; setAssets(lost.split(' ')); }
 }
 
+const shownTrodden = new Map(), staleCrops = new Set();
+let troddenList = null;
+const TRODDEN_A_FRAME = 2;
+/** The crops the troops have trodden down (model/front-field.js: troopsOf(map).cleared): the tiles of what has come or gone are laid out again, a few a frame. */
+export function sceneryTrodden(cleared) {
+  if (cleared !== troddenList) {
+    troddenList = cleared;
+    const now = new Map(cleared.map(one => [one.id, one]));
+    for (const [id, one] of now) if (!shownTrodden.has(id)) forgetCrops(one);
+    for (const [id, one] of shownTrodden) if (!now.has(id)) forgetCrops(one);
+    shownTrodden.clear();
+    for (const [id, one] of now) shownTrodden.set(id, one);
+  }
+  let left = TRODDEN_A_FRAME;
+  for (const tile of staleCrops) {
+    staleCrops.delete(tile);
+    if (!tile.filled) continue;
+    emptyTile(tile);
+    fillTile(tile);
+    if (--left <= 0) return;
+  }
+}
+function forgetCrops({ x, z, long, wide }) {
+  const reach = Math.hypot(long, wide);
+  if (canopy) canopy.forget(x, z, reach);
+  if (!cropLayer) return;
+  for (let cz = Math.floor((z - reach) / CROP_TILE_M); cz <= Math.floor((z + reach) / CROP_TILE_M); cz++) for (let cx = Math.floor((x - reach) / CROP_TILE_M); cx <= Math.floor((x + reach) / CROP_TILE_M); cx++) {
+    const tile = cropLayer.tiles.get(tileKey(cx, cz));
+    if (tile && tile.filled) staleCrops.add(tile);
+  }
+}
+
 /** Counts for the report: what stands now. drawCalls counts meshes switched on, before the camera culls any. */
 export function sceneryStats() {
   let calls = 0, tiles = 0;

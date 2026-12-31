@@ -3,8 +3,10 @@
 // models and its pools.
 import { footOf, isShown, poseUnit } from '../engine/models.js';
 import { simEvent } from '../engine/fx.js';
+import { sceneryTrodden } from '../engine/scenery.js';
 import { troopsOf } from '../model/front-field.js';
 
+const NOTHING = [];
 const SEEN_M = 7000, STEP_S = 0.34, AHEAD_S = 1.5;
 const FOOT_M = [3, 1.5], LEAN_MOST_RAD = 0.25, LEAN_SEEN_M = 1500;     // how a thing stands on a slope: felt so far along and across
 const turn = { px: 0, look: 0, load: 0, rolled: 0, aims: false, turret: 0, tilt: 0 };
@@ -18,8 +20,9 @@ export function leanOnGround(group, map, x, z, yaw, [long, wide] = FOOT_M) {
 
 /** pose: the state, or a moment of the replay. viewOf(id, kind, wreck): views.js's. pixels: a metre at one metre. */
 export function drawTroops(pose, map, eye, pixels, dt, viewOf) {
-  if (!pose.front || !pose.front.ground) return;
-  const { t, list } = troopsOf(map), ahead = Math.max(0, Math.min(AHEAD_S, pose.t - t)), foot = Math.floor(pose.t / STEP_S) % 2;
+  if (!pose.front || !pose.front.ground) { sceneryTrodden(NOTHING); return; }
+  const { t, list, cleared } = troopsOf(map), ahead = Math.max(0, Math.min(AHEAD_S, pose.t - t)), foot = Math.floor(pose.t / STEP_S) % 2;
+  sceneryTrodden(cleared);
   for (const one of list) {
     const x = one.x + one.vx * ahead, z = one.z + one.vz * ahead, distance = Math.hypot(x - eye.x, z - eye.z);
     turn.px = pixels / Math.max(1, distance);

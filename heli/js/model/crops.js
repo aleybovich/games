@@ -115,6 +115,8 @@ export function createCrops({ map, ground, keptOut }) {
   const d = {}, here = {}, at = {}, field = {}, box = {}, sides = {}, lane = {};
   const roads = map.roads || null;
   const { builtAt, wetAt } = ground;
+  /** Metres to where the troops have trodden the crops down (front-field.js), under 0 in it. */
+  const trodden = (x, z) => (map.trampledM ? map.trampledM(x, z) : Infinity);
   /** The canopy as it is painted: the shader lays its noise down twice (terrain.js: twice), where ground.js's mask has it once. */
   function canopyAt(x, z) {
     const share = map.coverAt(COVER.trees, x, z);
@@ -174,7 +176,7 @@ export function createCrops({ map, ground, keptOut }) {
         cells.ci[k] = at.ci; cells.cj[k] = at.cj;
         const open = at.seamM > SEAM_HALF_M + CELL_M * 0.71 && map.coverAt(COVER.crop, x, z) > CROP_MIN_HERE && canopyAt(x, z) < 0.35 && builtAt(x, z) < 0.1
           && map.coverAt(COVER.wetland, x, z) < 0.15 && map.coverAt(COVER.sand, x, z) < 0.12 && wetAt(x, z) < SHORE - 0.12
-          && (!roads || roads.clear(x, z, ROADSIDE_M + ROADSIDE_HALF_M + 1, RAIL_VERGE_M + 4)) && !keptOut(x, z, 4);
+          && (!roads || roads.clear(x, z, ROADSIDE_M + ROADSIDE_HALF_M + 1, RAIL_VERGE_M + 4)) && !keptOut(x, z, 4) && trodden(x, z) > 0;
         cells.open[k] = open ? 1 : 0;
         any = any || open;
       }
@@ -234,6 +236,7 @@ export function createCrops({ map, ground, keptOut }) {
       roads.near(x, z, lane);
       open = Math.min(open, lane.road - (ROADSIDE_M + ROADSIDE_HALF_M + 1), lane.rail - (RAIL_VERGE_M + 4));
     }
+    open = Math.min(open, trodden(x, z));
     if (open > 0 && keptOut(x, z, 4)) return -OPEN_MOST_M;
     return Math.max(-OPEN_MOST_M, open);
   }
@@ -348,7 +351,7 @@ export function createCrops({ map, ground, keptOut }) {
         if (!kinds || batch.n >= batch.capacity) continue;
         const wild = wildAt(x, z), k = wild === 2 ? (kinds & 4 ? 2 : -1) : wild === 1 ? (kinds & 1 ? 0 : kinds & 2 ? 1 : -1) : -1;
         if (k < 0 || canopyAt(x, z) > 0.3 || builtAt(x, z) > 0.15 || map.coverAt(COVER.wetland, x, z) > 0.2 || map.coverAt(COVER.sand, x, z) > 0.12
-          || wetAt(x, z) > SHORE - 0.12 || keptOut(x, z, 1)) continue;
+          || wetAt(x, z) > SHORE - 0.12 || keptOut(x, z, 1) || trodden(x, z) < 0) continue;
         const n = batch.n++, tone = 0.88 + 0.24 * h1;
         batch.kind[n] = PLANT.poppy + k;
         batch.x[n] = x; batch.z[n] = z; batch.y[n] = map.heightAt(x, z);

@@ -33,7 +33,7 @@ function baleGeometry() {
 export function createCanopyScenery({ scene, map, crops, rangeM }) {
   const canopies = createCanopies({ map, crops });
   const range = new THREE.Vector4(rangeM * SINK_SHARE, rangeM, TALLER, 0), material = canopyMaterial(range, flatUniforms, FLAT_MOST);
-  const tiles = new Map(), spare = [];
+  const tiles = new Map(), spare = [], stale = new Set();
   const across = Math.ceil((rangeM + AHEAD_M) / TILE_M);
   const stats = { tiles: 0, triangles: 0, waiting: 0 };
   let on = true;
@@ -106,6 +106,7 @@ export function createCanopyScenery({ scene, map, crops, rangeM }) {
     const until = performance.now() + FILL_MS;
     let missing = fillNearest(x, z);
     while (missing > 0 && performance.now() < until) missing = fillNearest(x, z);
+    if (missing === 0) renew();
     // (laid out once the ground round the eye is known, not again for every tile of it)
     if (missing === 0) updateRing(bales, x, ground, z);
     stats.tiles = tiles.size; stats.waiting = missing;
@@ -132,6 +133,25 @@ export function createCanopyScenery({ scene, map, crops, rangeM }) {
     }
     return missing;
   }
+  /** One tile whose crops have been trodden down is laid out again; the old one is shown until then. */
+  function renew() {
+    for (const key of stale) {
+      stale.delete(key);
+      const old = tiles.get(key);
+      if (!old) continue;
+      const tile = fillTile(old.cx, old.cz);
+      tiles.set(key, tile);
+      old.mesh.visible = false;
+      spare.push(old.mesh);
+      stats.triangles += tile.triangles - old.triangles;
+      bales.stale = true;
+      return;
+    }
+  }
+  /** The crops within reachM of a place are no longer what they were. */
+  function forget(x, z, reachM) {
+    for (let cz = Math.floor((z - reachM) / TILE_M); cz <= Math.floor((z + reachM) / TILE_M); cz++) for (let cx = Math.floor((x - reachM) / TILE_M); cx <= Math.floor((x + reachM) / TILE_M); cx++) if (tiles.has(keyOf(cx, cz))) stale.add(keyOf(cx, cz));
+  }
   const keyOf = (cx, cz) => (cx + 4096) * 8192 + cz + 4096;
   /** On with the designer's plants, off with the plain ones (scenery.js: setPlants). */
   function setOn(next) {
@@ -139,5 +159,5 @@ export function createCanopyScenery({ scene, map, crops, rangeM }) {
     switchRing(bales, on);
     for (const tile of tiles.values()) tile.mesh.visible = on && tile.triangles > 0;
   }
-  return { update, setOn, stats };
+  return { update, setOn, forget, stats };
 }

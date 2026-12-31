@@ -2,7 +2,8 @@
 // and shot is one of state.ents, with the name the war knows it by (ai.war); everything else that stands there, theirs and ours, is
 // only a list for the picture, worked out anew from the war every second and never saved. Pure.
 //
-//   troopsOf(map) -> { t, list: [{ id, kind (a key of engine/models-units.js), x, z, yaw, vx, vz, state, burnt, side }] }
+//   map.trampledM(x, z): metres to the nearest place where they have trodden the crops down (under 0: in it), once there are any
+//   troopsOf(map) -> { t, cleared: [{ id, x, z, s, c, long, wide }], list: [{ id, kind (a key of engine/models-units.js), x, z, yaw, vx, vz, state, burnt, side }] }
 import { WORLD } from './config.js';
 import { current } from './region.js';
 import { COVER } from './mapdata.js';
@@ -44,7 +45,7 @@ export function fitsOn(map) {
 
 // ---- once a second ----------------------------------------------------------------------------------------------
 
-const lists = new WeakMap(), NOBODY = { t: -1, list: [] };
+const lists = new WeakMap(), NOBODY = { t: -1, list: [], cleared: [] };
 export const troopsOf = map => lists.get(map) || NOBODY;
 
 /** What was shot at since the last second is told to the war, by its name there. */
@@ -92,6 +93,27 @@ function setTargets(state, map, things) {
   }
   for (const ent of left.values()) if (!isFought(state, { ent: ent.id })) remove(state, ent);
 }
+/** How much ground round a thing has no crop on it any more, along the way it lies and across: half of it, metres. */
+const TRODDEN = { 'trench-kit': [12, 48], 'gun-pit': [13, 13], teeth: [11, 54], wire: [11, 42], other: [11, 11] };
+function troddenBy(things) {
+  const cleared = [];
+  for (const one of things) {
+    if (one.state === 'moving' || one.piece === 'walking') continue;
+    const [long, wide] = one.piece === 'dugout' ? TRODDEN.other : TRODDEN[one.piece] || TRODDEN[one.kind] || TRODDEN.other, yaw = one.headingDeg * DEG;
+    cleared.push({ id: one.id, x: one.x, z: one.z, s: Math.sin(yaw), c: Math.cos(yaw), long, wide });
+  }
+  return cleared;
+}
+const FAR_M = 80;
+function trampledM(cleared, x, z) {
+  let least = Infinity;
+  for (const { x: ax, z: az, s, c, long, wide } of cleared) {
+    const dx = x - ax, dz = z - az;
+    if (dx > FAR_M || dx < -FAR_M || dz > FAR_M || dz < -FAR_M) continue;
+    least = Math.min(least, Math.max(Math.abs(dx * s - dz * c) - long, Math.abs(dx * c + dz * s) - wide));
+  }
+  return least;
+}
 /** What is only looked at, with the way it has moved since the last second. */
 function setList(state, map, things) {
   const was = lists.get(map), before = new Map(was && was.t < state.t && was.t > state.t - 3 ? was.list.map(one => [one.id, one]) : []);
@@ -103,7 +125,8 @@ function setList(state, map, things) {
     const on = one.state !== 'burnt' && Math.hypot(vx, vz) > 0.5;
     list.push({ id: one.id, kind: modelOf(one), x: one.x, z: one.z, yaw: on ? Math.atan2(vx, -vz) : yaw, vx: on ? vx : 0, vz: on ? vz : 0, state: one.state, burnt: one.state === 'burnt', side: one.side });
   }
-  lists.set(map, { t: state.t, list });
+  lists.set(map, { t: state.t, list, cleared: troddenBy(things) });
+  map.trampledM ||= (x, z) => trampledM(troopsOf(map).cleared, x, z);
 }
 /** Once a second, after the war itself has gone on. */
 export function tickTroops(state, map) {

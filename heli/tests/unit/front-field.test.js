@@ -83,3 +83,10 @@ test('what moves goes evenly, fast time does not stop for a gun pit, and a minut
   const only = { heli: state.heli, ents: theirs(state).filter(ent => ent.kind === 'gunpit').map(ent => ({ ...ent, seen: true })) };
   assert.equal(targetComesNear(only, []), false);
 });
+test('no crop stands in a trench or round a gun, and none is missing where nobody is', () => {
+  const state = begin(), trench = troopsOf(map).list.find(one => one.kind.startsWith('trenchus')), along = [Math.cos(trench.yaw), Math.sin(trench.yaw)];
+  for (const far of [-40, 0, 40]) assert.ok(map.trampledM(trench.x + along[0] * far, trench.z + along[1] * far) < -5, String(far));
+  assert.equal(map.trampledM(trench.x + 20000, trench.z), Infinity);
+  const gun = theirs(state).find(ent => ent.kind === 'mortar' || ent.kind === 'tank');
+  assert.ok(map.trampledM(gun.x, gun.z) < -5);
+});
