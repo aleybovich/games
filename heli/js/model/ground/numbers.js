@@ -54,6 +54,9 @@ export const WAR = {
   LORRY: 0.18, LORRY_KM: 45, DUMP_H: 24, SITE_H: 12, RADAR_H: 24, CLOSED_H: 3, SHOT: { MEN: 1.1, ARMOUR: 0.6, LUCK: 0.9 }, NEAR_KM: 12,
   // places of either side: kilometres from the line at which one is threatened, lost, and can come back; the hours it then takes
   SITE: { point: [5, 2, 3.5, 12], farp: [5, 2, 3.5, 24], airbase: [8, 3, 5, 48], dump: [5, 2, 3.5, 24], launch: [5, 2, 3.5, 24], radar: [5, 2, 3.5, 24], guns: [2, 0.8, 1.6, 24], power: [5, 0.5, 1, 48], works: [5, 0.5, 1, 48], port: [5, 0.5, 1, 48], bridge: [5, 0.5, 1, 48] },
+  // how a front ends (end.js), in points of 100: a day, for each kilometre the front has moved and for the whole of a side's places out of work; for an attack
+  // that won ground, and one of theirs the player broke; and how much of a day's counts where the player is not
+  END: { GROUND: 6, PLACES: 22, WON: 0.8, BROKEN: 2.2, AWAY: 0.2, TOLD: [50, 80], TOLD_AGAIN: 15 },
   SHOW: 0.04,                   // the line is drawn anew when a lane has moved this many steps (20 m)
   NEWS: 50, MOVES: 40, HITS: 60, BURNT_H: 14,
 };

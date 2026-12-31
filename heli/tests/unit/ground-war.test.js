@@ -2,8 +2,9 @@
 // and what it costs in time and size.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasFront, heldByThem, hit, hotLanes, mendWar, nearby, newWar, newsOf, stepWar } from '../../js/model/ground/index.js';
+import { hasFront, heldByThem, hit, hotLanes, mendWar, nearby, newWar, newsOf, statusOf, stepWar } from '../../js/model/ground/index.js';
 import { landOf } from '../../js/model/ground/land.js';
+import { isOurs } from '../../js/model/ground/news.js';
 import { vehiclesOf } from '../../js/model/ground/help.js';
 import { MEN, SUPPLIES, THEM, US } from '../../js/model/ground/numbers.js';
 import { FRONT_IDS, frontOf, goOn, goodPlayer, villagesLost } from './ground-helpers.mjs';
@@ -119,24 +120,80 @@ test('one attack broken up from the air comes to nothing where it would have won
   assert.ok(won >= 5 && wonShot <= won / 3, `${won} won untouched, ${wonShot} under fire`);
 });
 
-test('without the player nothing collapses in 60 days, and the front does lose', () => {
+test('with a player who does nothing the war is lost in about a month, and not before three weeks; nowhere does the line run away', () => {
   const lost = Object.fromEntries(FRONT_IDS.map(id => [id, 0]));
+  // (three of our plants and yards are hit by drones every night when nobody stops them)
+  // (and a pilot who only stands there goes to the next front when one has fallen)
+  const hitAt = (id, d) => {
+    const all = landOf(id).lanes.sites.filter(one => ['power', 'port', 'works'].includes(one.kind)), night = [0, 1, 2].map(k => ({ ...all[(d * 3 + k) % all.length], hours: 30 }));
+    return { powerDown: night.filter(one => one.kind === 'power'), yardsDown: night.filter(one => one.kind !== 'power') };
+  };
+  let days = 0;
   for (let seed = 1; seed <= 10; seed++) {
     const war = newWar(seed);
-    let hot = 0, most = 0;
-    for (let d = 0; d < 60; d++) {
-      stepWar(war, 24);
+    let hot = 0, most = 0, d = 0;
+    for (; d < 90 && !war.over; d++) {
+      const here = war.fronts.find(front => !front.over).id;
+      stepWar(war, 24, here, hitAt(here, d));
       for (const one of newsOf(war)) lost[one.regionId] += one.type === 'villageLost' ? 1 : one.type === 'villageTaken' ? -1 : 0;
-      for (const id of FRONT_IDS) { const n = hotLanes(war, id).length; hot += n / FRONT_IDS.length / 60; most = Math.max(most, n); }
+      for (const id of FRONT_IDS) { const n = hotLanes(war, id).length; hot += n / FRONT_IDS.length; most = Math.max(most, n); }
     }
-    assert.ok(hot > 1.5 && hot < 5 && most <= 6, `seed ${seed}: ${hot.toFixed(1)} lanes hot, ${most} at most`);
+    days += d / 10;
+    assert.ok(war.over && war.over[0] === 1 && d >= 21, `seed ${seed}: ${war.over} after ${d} days`);
+    assert.ok(hot / d > 1 && hot / d < 5 && most <= 6, `seed ${seed}: ${(hot / d).toFixed(1)} lanes hot, ${most} at most`);
     for (const front of war.fronts) {
       const { list } = landOf(front.id), at = list.map(own => front.lanes[own.index].at);
       assert.ok(Math.max(...at) < 26, `${front.id} seed ${seed}: ${Math.max(...at)} steps deep`);
-      assert.ok(at.reduce((sum, v) => sum + v, 0) / at.length < 4, `${front.id} seed ${seed}: the whole line has gone back too far`);
+      assert.ok(at.reduce((sum, v) => sum + v, 0) / at.length < 6, `${front.id} seed ${seed}: the whole line has gone back too far`);
     }
   }
-  for (const id of FRONT_IDS) { const week = lost[id] / 10 / 60 * 7; assert.ok(week < 2.6 && (!land(id) || week > 0.5), `${id}: ${week.toFixed(2)} villages a week`); }
+  assert.ok(days < 45, `${days} days`);
+  for (const id of FRONT_IDS) { const week = lost[id] / 10 / days * 7; assert.ok(week < 3.2 && (!land(id) || week > 0.5), `${id}: ${week.toFixed(2)} villages a week`); }
+});
+
+test('a front that is won or has fallen stays so: its line stands still, a save keeps it, and two of three end the war', () => {
+  for (const [balance, winner] of [[99.99, 0], [-99.99, 1]]) {
+    const war = newWar(4), [first, second, third] = war.fronts;
+    stepWar(war, 48);
+    newsOf(war);
+    first.balance = balance;
+    first.sites.forEach((row, i) => { if (isOurs(landOf(first.id).lanes.sites[i].kind) === (winner === 1)) row[0] = 1e6; });
+    stepWar(war, 24, first.id);
+    assert.deepEqual(first.over[0], winner);
+    assert.equal(war.over, undefined);
+    assert.ok(newsOf(war).some(one => one.type === 'frontOver' && one.side === (winner ? 'them' : 'us') && one.regionId === first.id));
+    assert.equal(hotLanes(war, first.id).length, 0);
+    const line = text(first.lanes), again = mendWar(JSON.parse(text(war)));
+    same(again, war, 'mended');
+    stepWar(war, 24 * 6, second.id); stepWar(again, 24 * 6, second.id);
+    same(again, war, 'and gone on');
+    assert.equal(text(first.lanes), line);
+    second.balance = balance;
+    second.sites.forEach((row, i) => { if (isOurs(landOf(second.id).lanes.sites[i].kind) === (winner === 1)) row[0] = 1e6; });
+    stepWar(war, 24, second.id);
+    assert.equal(war.over[0], winner);
+    assert.equal(third.over, undefined);
+    const status = statusOf(mendWar(JSON.parse(text(war))));
+    assert.equal(status.over.side, winner ? 'them' : 'us');
+    const last = text(third.lanes);
+    stepWar(war, 200, third.id);
+    assert.equal(text(third.lanes), last, 'the war is over everywhere');
+  }
+});
+
+test('good play wins a front in the time in which none loses it, and wearing out is told once until it is better', () => {
+  for (const id of FRONT_IDS) {
+    const war = newWar(6), help = goodPlayer(war, id), { launch, dumps } = { launch: landOf(id).lanes.sites.filter(one => one.kind === 'launch'), dumps: landOf(id).lanes.sites.filter(one => one.kind === 'dump') };
+    const front = frontOf(war, id), told = [];
+    for (let h = 0; h < 24 * 40 && !front.over; h++) {
+      const extra = h % 24 === 12 ? { launchers: [{ ...launch[(h / 24 | 0) % launch.length], hours: 30 }], dumps: [{ ...dumps[(h / 24 | 0) % dumps.length], hours: 30 }] } : null;
+      stepWar(war, 1, id, { ...help(h), ...extra });
+      told.push(...newsOf(war).filter(one => one.type === 'wornOut' && one.regionId === id).map(one => one.side + one.by));
+    }
+    assert.ok(front.over && front.over[0] === 0, `${id}: ${front.balance}`);
+    assert.deepEqual(told.filter(one => one.startsWith('them')).slice(0, 2), ['them50', 'them80'], id);
+    assert.ok(told.length <= 4, told.join());
+  }
 });
 
 test('in the fronts the player is not at the war goes on, and all draw on the same reserves', () => {

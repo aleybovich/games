@@ -88,7 +88,7 @@ heli/
     supply-roads.js        the region's lorry routes by launch site
     ground/                the war on the ground of all fronts, a sealed piece with its own report (docs/ground/REPORT.md): lanes, supplies, attacks, what stands where
     front-war.js           that war in the endless world: its clock, the line written into the map, what it is told and what it says, its save
-    front-war-words.js     its news as sentences for the radio
+    front-war-words.js     its news as sentences for the radio, and how the fronts stand for the screens
     front-field.js         its troops near the helicopter: what is a target, what is only seen, what the war hears of a hit
     front-strikes.js       how they hit back at a forward base: anger, howitzer batteries, shells, a base closed and mended
     front-patrol.js        the pair of Ka-52s that looks for a player who has done damage
@@ -473,6 +473,12 @@ come without a show. In the designer's `crew-moves.js` `travel` is metres a seco
   goes up when the layer has changed: the chart paints the touched pieces anew (`map-model.js: movedPieces`). What is destroyed goes
   to the war once: the ledger's losses as `help` (`front.losses`, filled by `rile`), the war's own troops by `hit`, never both.
   It is saved in the world and once more by itself for all fronts (`GROUND_KEY`), which is the one that counts.
+- *The war can be lost and won* (`ground/end.js`). Each front has a `balance` from -100 to 100 that wears a little every quarter of an
+  hour: by the ground lost since the first day, by the share of either side's places that are out of work, and by attacks that won
+  ground or were broken up by the player. Where the player is not it moves at `WAR.END.AWAY` of that. At either end the front is
+  over for good (`front.over`): its line stands still and its men go to the other fronts (`state.js: lanesFor`). Two of three end
+  the war (`war.over`). The screens ask `front-war.js` (`endHere`, `isOver`, `keptStatus`), never the state; a world whose front is
+  over goes to the debrief (`flow.js: updateFlow`) and is not flown on. Starting over begins all fronts anew (`forgetWar`): one war.
 - *The troops near the line* (`front-field.js`). Once a second `nearby()` says what stands there. Tanks, carriers, guns, mortars and
   machine-gun posts of theirs are in `state.ents` with the war's name for them in `ai.war`; trenches, men and all of ours are a list
   for the picture (`troopsOf(map)`), never saved. The shooting between the lines (`game/troop-view.js`) is a show.

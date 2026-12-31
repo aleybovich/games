@@ -26,7 +26,7 @@ import { initTips, updateTips } from './game/tips.js';
 import { storage } from './game/storage.js';
 import { audio } from './game/audio.js';
 import { initViews, warmViews, paintKillMarks } from './game/views.js';
-import { initFlow, updateFlow } from './game/flow.js';
+import { initFlow, lookAtWar, updateFlow } from './game/flow.js';
 import { setFrameHooks, startLoop, stopLoop, stepGame, frameOnce } from './game/loop.js';
 import { titlePose } from './game/title.js';
 import { resetCamera } from './game/camera.js';
@@ -115,6 +115,7 @@ async function boot() {
   game.career = loadCareer(storage);
   if (paths.campaign) game.campaign = loadCampaign(storage);
   game.world = Boolean(readWorld(storage));
+  lookAtWar();
   try {
     initGfx($('#gl'));
     // how the picture starts, and with which scenery: decided (and written down) before anything is built

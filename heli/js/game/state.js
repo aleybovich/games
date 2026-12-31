@@ -12,6 +12,7 @@ export const game = {
   missionId: null,
   settings: null,           // model/career.js: DEFAULT_SETTINGS
   world: false,             // whether an endless world is kept, to go on with (model/front-save.js)
+  war: null,                // how the war of all fronts stands, as the title shows it (model/front-war.js: keptStatus), or null before the first
   campaign: null,           // model/campaign.js: the ten nights, as they stand, or null before the first
   night: null,              // the night to come as the simulation takes it (nightOf), while the campaign is up
   booked: null,             // the campaign as the night just flown leaves it, until Continue takes it or a rewind undoes it

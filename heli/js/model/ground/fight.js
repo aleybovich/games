@@ -3,12 +3,13 @@
 //
 // The order of things when supplies fail: under LEAST_TO_ATTACK a side plans no attack (staff.js), under SPENT one under way ends and men
 // are lost, and after DRY_H hours without any, ground.
-import { forward, holdAt, other, stepMAt, waterAt } from './land.js';
+import { forward, goneKm, holdAt, other, stepMAt, waterAt } from './land.js';
 import { round } from './state.js';
 import { nextRandom } from '../rng.js';
 import { between } from './state.js';
 import { ARMOUR, DRONES, DUG, GUNS, MEN, SUPPLIES, THEM, TIRED, US, WAR } from './numbers.js';
 import { isCalledOff } from './help.js';
+import { weigh } from './end.js';
 import { tell } from './news.js';
 
 const KM = 1000, T = WAR.TICK_H, SLOW = WAR.SLOW_TICKS, SLOW_H = SLOW * T;
@@ -25,8 +26,6 @@ export function sourcesOf(front, land, own, side, hours) {
   if (side === THEM) return 0.15 + 0.6 * (!own.dump || works(front, own.dump.index, hours) ? 1 : 0) + 0.25 * (!own.launch || works(front, own.launch.index, hours) ? 1 : 0);
   return 0.35 + 0.35 * share(land.gates) + 0.1 * share(land.power) + 0.2 * (!own.base || works(front, own.base.index, hours) ? 1 : 0);
 }
-/** How far (kilometres) a side has gone beyond the first day's line on a lane; less than nothing when it has lost ground. */
-export const goneKm = (own, side, at) => at * forward(side) * stepMAt(own, at / 2) / KM;
 function supply(front, land, own, lane, side, hours, behind) {
   const row = lane.side[side], { op } = lane, gone = goneKm(own, side, lane.at);
   let come = WAR.COME * sourcesOf(front, land, own, side, hours) / (1 + Math.max(0, gone) / WAR.FAR_KM) * (1 + 0.5 * behind[side]);
@@ -103,6 +102,7 @@ function settle(war, front, l, own, lane, hours) {
   if (steps < WAR.WON && (byPlayer || nextRandom(front) < WAR.ANSWER)) front.plan[other(op.side)] = Math.min(front.plan[other(op.side)], round(hours + between(front, ...WAR.ANSWER_H)));
   if (byPlayer && op.side === THEM) front.focus = [l, round(hours + WAR.FOCUS_H)];
   if (steps >= WAR.WON) row[DUG] = Math.min(row[DUG], 0.25);
+  if (steps >= WAR.WON) weigh(front, op.side === US ? WAR.END.WON : -WAR.END.WON); else if (byPlayer && op.side === THEM) weigh(front, WAR.END.BROKEN);
   tell(war, front, steps >= WAR.WON ? 'gained' : 'stopped', op.side, l, { steps: Math.round(steps * 10) / 10, km, byPlayer });
 }
 /** Boats over a wide water: mostly a raid and back; once in a while a strip on the far bank is held. */
@@ -143,7 +143,9 @@ function fight(war, front, l, own, lane, hours, behind) {
   op.left = round(op.left - T);
   if (!op.phase) {
     // (no supplies, or the player has destroyed most of what stood there)
-    if (row[SUPPLIES] < WAR.SPENT * 1.5 || isCalledOff(lane)) { delete lane.op; lane.rest[side] = round(hours + 24); tell(war, front, 'stopped', side, l, { steps: 0, km: 0, byPlayer: op.hurt >= 3, before: true }); return; }
+    if (row[SUPPLIES] < WAR.SPENT * 1.5 || isCalledOff(lane)) {
+      if (op.hurt >= 3 && side === THEM) weigh(front, WAR.END.BROKEN);
+      delete lane.op; lane.rest[side] = round(hours + 24); tell(war, front, 'stopped', side, l, { steps: 0, km: 0, byPlayer: op.hurt >= 3, before: true }); return; }
     if (op.left <= 0) begin(war, front, l, lane);
     return;
   }

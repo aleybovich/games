@@ -21,7 +21,8 @@ import {
   formatEta, formatKm, formatBearing, formatHour, nearestOpenBase, knownThreatRings, interceptAt, fuelRangeM, prepareLines, shadeChart, frontLines, movedPieces, renewContact,
 } from '../model/map-model.js';
 import { COVER } from '../model/mapdata.js';
-import { isLost } from '../model/front-war.js';
+import { endHere, isLost } from '../model/front-war.js';
+import { standWords } from '../model/front-war-words.js';
 
 const TAU = Math.PI * 2;
 
@@ -1615,7 +1616,8 @@ export function openMap() {
   ui.pointers.clear();
   ui.pinch = 0;
   const mission = game.sim && game.sim.mission ? missionById(game.sim.mission.id) : null;
-  el('mapEyebrow').textContent = mission ? 'Tactical map · ' + WORDS.span : 'Tactical map';
+  const end = game.sim ? endHere(game.sim.front) : null;
+  el('mapEyebrow').textContent = 'Tactical map' + (end ? ' · ' + standWords(end.here) : mission ? ' · ' + WORDS.span : '');
   el('mapTitle').textContent = mission ? mission.title : WORDS.cities;
   renderInfo();
   ui.paintedAt = ui.infoAt = -1e9;

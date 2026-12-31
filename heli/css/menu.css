@@ -23,6 +23,15 @@
 .segs{display:flex;flex:0 0 auto;border:1px solid var(--line-hi);border-radius:4px;overflow:hidden}
 .seg{background:transparent;border:0;border-left:1px solid var(--line);padding:9px 12px;min-height:36px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .seg:first-child{border-left:0}
+/* the fronts on the title: how each stands, a bar from the middle, and in a word once it is over */
+.title-fronts .seg{position:relative;padding-bottom:13px}
+.title-fronts .seg small{display:block;font-size:10px;color:inherit;opacity:.85}
+.title-fronts .seg small:empty{display:none}
+.title-fronts .seg i{position:absolute;left:8px;right:8px;bottom:6px;height:3px;border-radius:2px;background:rgba(255,255,255,.14)}
+.title-fronts .seg i::after{content:'';position:absolute;top:0;bottom:0;width:max(2px,var(--much,0%));border-radius:2px}
+.title-fronts .seg i.ours::after{left:50%;background:var(--hud)}
+.title-fronts .seg i.theirs::after{right:50%;background:#ff6a58}
+.title-fronts .seg i[hidden]{display:none}
 .seg.on{background:rgba(141,255,154,.22);color:var(--hud)}
 
 /* the mission list */

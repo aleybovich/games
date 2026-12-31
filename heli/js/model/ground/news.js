@@ -13,6 +13,8 @@
 //   reservesSent    whose         squads, vehicles
 //   baseThreatened, baseLost, baseBack            a base, plant, yard or bridge of ours: site, kind; backInH: hours from the line's going away again to work
 //   siteThreatened, siteOverrun, siteBack         the same for a launch site, dump, radar or battery of theirs
+//   wornOut         whose         an army has little left on this front. by: how much of it is gone, 50 or 80 of 100
+//   frontOver, warOver            who won it: end.js
 //
 // place: { name, x, z, km, size }, the village or town nearest to the middle of it and how far off it is; at: the hour of the war.
 import { landOf } from './land.js';

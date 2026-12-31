@@ -9,6 +9,7 @@ import { landOf } from './land.js';
 import { vehiclesOf } from './help.js';
 import { mendWar as mend, newWar as begin } from './state.js';
 import { step } from './step.js';
+export { statusOf } from './end.js';
 
 const frontOf = (war, regionId) => {
   const front = war.fronts.find(one => one.id === regionId);

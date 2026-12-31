@@ -14,6 +14,8 @@ import { BASES } from '../model/places.js';
 import { hoursToSpare } from '../model/front.js';
 import { standLines, whenLine } from '../model/front-words.js';
 import { dayLines } from '../model/front-day.js';
+import { endHere, isOver } from '../model/front-war.js';
+import { balanceLines, frontName, standWords, warDay, warLine } from '../model/front-war-words.js';
 import { span } from '../model/rewind.js';
 import { levelWords } from '../model/quality-levels.js';
 import { solidLine } from '../model/obstacles.js';
@@ -29,6 +31,7 @@ const CONFIRM_MS = 3500;             // how long "press again" waits
 const MIN_REWIND_S = 1;              // less history than this is not worth a replay
 const AT_END_S = 0.05;
 
+const capital = text => text.replace(/^./, letter => letter.toUpperCase());
 let mode = 'title';
 const sorties = MISSIONS.filter(mission => mission.id !== 'world');
 let listOpen = false;                // the mission list is up (over the title or the debrief)
@@ -76,16 +79,36 @@ function refreshTitle() {
   const kills = career ? totalKills(career) : 0;
   const line = $('#tKills');
   line.hidden = !kills;
-  $('#tWorld').textContent = game.world ? 'Continue' : 'The front';
-  $('#tWorldNew').hidden = !game.world;
+  const { war } = game, here = war && war.fronts.find(front => front.id === current().id);
+  // (a front that is over cannot be flown on: another one, or everything anew)
+  $('#tWorld').textContent = war && war.over ? 'New war' : game.world ? 'Continue' : 'The front';
+  $('#tWorld').hidden = Boolean(here && here.over && !war.over);
+  $('#tWorldNew').hidden = Boolean(war && war.over) || !(game.world || (here && here.over));
+  paintWar();
   if (kills) line.textContent = `${fmt(kills)} ${kills === 1 ? 'kill' : 'kills'} painted on the nose · ${fmt(career.sorties)} ${career.sorties === 1 ? 'sortie' : 'sorties'}`;
 }
 
+/** How the war stands: under each front's name a bar that grows from the middle, to the right in green where we are ahead, to the left in red. */
+function paintWar() {
+  const { war } = game;
+  $('#tWar').textContent = war ? warLine(war, current().id) : 'Three fronts, one war: who wins two of them has won it';
+  for (const seg of $('#tFronts').children) {
+    const one = war && war.fronts.find(front => front.id === seg.dataset.front), bar = seg.querySelector('i');
+    bar.hidden = !one;
+    if (!one) continue;
+    const words = standWords(one), much = one.over ? 50 : Math.abs(one.balance) / 2;
+    bar.className = (one.over ? one.over.side === 'us' : one.balance > 0) ? 'ours' : 'theirs';
+    bar.style.setProperty('--much', much + '%');
+    seg.querySelector('small').textContent = one.over ? words : '';
+    seg.setAttribute('aria-label', `${capital(frontName(one.id))}: ${words}`);
+  }
+}
 /** The fronts to choose from, and what of them is on the device (states: game/fronts.js; null: not known yet). */
 function renderFronts(states) {
   const here = current().id;
   fill($('#tFronts'), FRONTS.map(front => {
-    const seg = el('button', 'seg' + (front.id === here ? ' on' : ''), front.label, { 'aria-pressed': String(front.id === here) });
+    const seg = el('button', 'seg' + (front.id === here ? ' on' : ''), '', { 'aria-pressed': String(front.id === here), 'data-front': front.id });
+    seg.append(front.label, el('small'), el('i'));
     if (front.id !== here) seg.addEventListener('click', async () => {
       $('#tKept').textContent = states?.[front.id] === 'here' ? `Opening ${front.label}…` : `Downloading ${front.label} (${front.megabytes} MB)…`;
       const came = await openFront(front.id);
@@ -93,6 +116,7 @@ function renderFronts(states) {
     });
     return seg;
   }));
+  paintWar();
   if (!states) return;
   const saving = FRONTS.find(front => states[front.id] === 'saving'), away = FRONTS.filter(front => states[front.id] === 'away');
   $('#tKept').textContent = saving ? `Saving ${saving.label} for offline play (${saving.megabytes} MB)…`
@@ -252,12 +276,18 @@ function newWorldPressed(event) {
     return;
   }
   newAt = now;
-  node.textContent = 'Press again: the old one is lost';
+  node.textContent = 'Press again: all three fronts begin anew';
   node.classList.add('danger');
   setTimeout(() => {
     node.textContent = 'Start over';
     node.classList.remove('danger');
   }, CONFIRM_MS);
+}
+/** How this front stands and the others, for the pause menu and after a loss. */
+function warRows(sim) {
+  const end = endHere(sim.front);
+  if (!end) return [];
+  return [...balanceLines(end.here), ...end.war.fronts.filter(front => front !== end.here).map(front => [capital(frontName(front.id)), capital(standWords(front)), front.balance <= -50])];
 }
 /** The pause menu of the endless world, which is also what Continue opens on: where things stand. */
 function renderStand() {
@@ -269,7 +299,7 @@ function renderStand() {
       button(`Rewind ${REWIND.SECONDS} s`, '', () => emit('cmd:rewind'), { disabled: !rewindOnOffer() }),
     ]),
     el('p', 'lead', sim.mission.objectives[0].text + '.'),
-    el('div', 'facts', [...standLines(sim), ...dayLines(sim)].map(([name, value]) => fact(name, value))),
+    el('div', 'facts', [...warRows(sim), ...standLines(sim), ...dayLines(sim)].map(([name, value]) => fact(name, value))),
   ], [
     button('Settings', '', () => openSheet('settings')),
     button('How to fly', '', () => openSheet('howto')),
@@ -385,7 +415,7 @@ function renderLoss(sim) {
   $('#dbEyebrow').textContent = 'The front · ' + whenLine(front, sim.hour);
   $('#dbEyebrow').className = 'eyebrow bad';
   $('#dbTitle').textContent = title;
-  fill($('#dbBody'), [line ? el('p', 'lead', line) : null, el('p', 'lead', next), el('div', 'facts', [...standLines(sim), ...dayLines(sim)].map(([name, value]) => fact(name, value)))]);
+  fill($('#dbBody'), [line ? el('p', 'lead', line) : null, el('p', 'lead', next), el('div', 'facts', [...warRows(sim), ...standLines(sim), ...dayLines(sim)].map(([name, value]) => fact(name, value)))]);
   $('#dbBody').scrollTop = 0;
   $('#dbRewind').hidden = !rewindOnOffer();
   $('#dbRewind').classList.remove('primary');
@@ -393,9 +423,34 @@ function renderLoss(sim) {
   $('#dbMissions').classList.remove('primary');
   $('#dbMissions').textContent = 'Quit to title';
 }
+/** A front is won or has fallen, and maybe the war with it: there is no going back. */
+function renderEnd(sim) {
+  const { here, war, over } = endHere(sim.front), won = over.side === 'us', all = Boolean(war.over), name = capital(frontName(here.id));
+  const left = war.fronts.filter(front => !front.over).map(front => frontName(front.id)).join(' and ');
+  $('#dbEyebrow').textContent = `The front · day ${warDay(over.at)}`;
+  $('#dbEyebrow').className = 'eyebrow ' + (won ? 'good' : 'bad');
+  $('#dbTitle').textContent = all ? (won ? 'The war is won' : 'The war is lost') : won ? `${name} is won` : `${name} has fallen`;
+  const line = all ? (won ? 'Two fronts of three are won, and they have nothing left to send. The line stays where it is, and the nights are quiet.' : 'Two fronts of three have fallen, and there is nobody left to hold the last one.')
+    : won ? `They have nothing left here. Our men go where they are needed now: ${left}.` : `Our side could hold no longer. What is left of it goes to ${left}, and so do their men. If one more front falls, the war is lost.`;
+  const kills = Object.values(sim.kills).reduce((sum, n) => sum + n, 0);
+  fill($('#dbBody'), [el('p', 'lead', line), el('div', 'facts', [
+    ...war.fronts.map(front => fact(capital(frontName(front.id)), capital(standWords(front)) + (front.over ? `, day ${warDay(front.over.at)}` : ''))),
+    ...balanceLines({ ...here, over }).map(([label, value]) => fact(label, value)),
+    fact('Your kills on this front', fmt(kills)), fact('Helicopters lost', String(sim.front.lost)),
+  ])]);
+  $('#dbBody').scrollTop = 0;
+  $('#dbRewind').hidden = $('#dbHeli').hidden = true;
+  $('#dbAgain').hidden = !all;
+  $('#dbAgain').textContent = 'New war';
+  $('#dbAgain').classList.toggle('primary', all);
+  $('#dbMissions').classList.toggle('primary', !all);
+  $('#dbMissions').textContent = all ? 'Quit to title' : 'To the other fronts';
+}
 function renderDebrief() {
   const sim = game.sim;
   if (!sim) return;
+  if (isOver(sim.front)) { renderEnd(sim); return; }
+  $('#dbAgain').textContent = 'Fly again';
   $('#dbHeli').hidden = !sim.front;
   $('#dbAgain').hidden = Boolean(sim.front);
   if (sim.front) { renderLoss(sim); return; }
@@ -604,10 +659,10 @@ export function initMenu() {
   $('#brBack').addEventListener('click', leaveBriefing);
   $('#dbRewind').textContent = `Rewind ${REWIND.SECONDS} s`;
   $('#dbRewind').addEventListener('click', () => emit('cmd:rewind'));
-  $('#dbAgain').addEventListener('click', () => emit('cmd:restart'));
+  $('#dbAgain').addEventListener('click', () => emit(game.sim && isOver(game.sim.front) ? 'cmd:new-war' : 'cmd:restart'));
   $('#dbMissions').addEventListener('click', () => emit(game.missionId === 'campaign' ? 'cmd:campaign-next' : game.missionId === 'world' ? 'cmd:title' : 'cmd:missions'));
   $('#dbHeli').addEventListener('click', () => emit('cmd:new-heli'));
-  $('#tWorld').addEventListener('click', () => (game.world ? emit('cmd:world') : emit('cmd:brief', 'world')));
+  $('#tWorld').addEventListener('click', () => (game.world && !(game.war && game.war.over) ? emit('cmd:world') : emit('cmd:brief', 'world')));
   $('#tWorldNew').addEventListener('click', newWorldPressed);
   if (missionById('campaign')) initCampaign();
   wireReplayBar();

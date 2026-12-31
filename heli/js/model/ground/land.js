@@ -86,3 +86,5 @@ export function waterAt(own, side, at) {
   }
   return null;
 }
+/** How far (kilometres) a side has gone beyond the first day's line on a lane; less than nothing when it has lost ground. */
+export const goneKm = (own, side, at) => at * forward(side) * stepMAt(own, at / 2) / KM;

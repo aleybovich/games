@@ -345,6 +345,50 @@ try {
   await press(named('#mnFoot', 'Quit to title'));
   await press(named('#mnFoot', 'Press again to quit'));
 
+  // a front falls while the player is on it, and is not to be flown on; then the war is won, and a new one begins
+  const nearEnd = (n, over) => page.evaluate(async ([n, over]) => {
+    const { ground } = globalThis.ShahedHunter.game.sim.front;
+    ground.fronts[0].balance = n;
+    if (over) ground.fronts[1].over = over;
+    (await import('./js/model/ground/index.js')).stepWar(ground, 0.5, 'south');
+  }, [n, over]);
+  // (the flow's own clock, without the drawing: a hundred frames take a minute here)
+  const frontEnds = async () => {
+    await fly(1);
+    await page.evaluate(async () => { const { updateFlow } = await import('./js/game/flow.js'); for (let i = 0; i < 100; i++) updateFlow(0.1); });
+    await frames(1);
+  };
+  await press('#tWorld');
+  await press(named('#menu', 'Resume'));
+  await nearEnd(-105);
+  await frontEnds();
+  assert.equal(await mode(), 'debrief');
+  assert.equal(await page.locator('#dbTitle').textContent(), 'The south has fallen');
+  assert.ok(!await shown('#dbHeli') && !await shown('#dbAgain') && !await shown('#dbRewind'));
+  await shot('front-fallen');
+  await press('#dbMissions');
+  assert.ok(!await shown('#tWorld') && await shown('#tWorldNew'));
+  assert.match(await page.locator('#tFronts .seg.on').textContent(), /fallen/);
+  await shot('title-fallen');
+  await press('#tWorldNew');
+  await press('#tWorldNew');
+  await press('#brGo');
+  assert.equal(await mode(), 'flight');
+  assert.ok(await page.evaluate(() => globalThis.ShahedHunter.game.sim.front.ground.fronts.every(front => !front.over && front.balance === 0)), 'everything anew');
+  await nearEnd(105, [0, 700]);
+  await frontEnds();
+  assert.equal(await page.locator('#dbTitle').textContent(), 'The war is won');
+  await shot('war-won');
+  await press('#dbMissions');
+  assert.equal(await page.locator('#tWorld').textContent(), 'New war');
+  await shot('title-won');
+  await press('#tWorld');
+  await press('#brGo');
+  assert.ok(await page.evaluate(() => !globalThis.ShahedHunter.game.sim.front.ground.over), 'a new war');
+  await press('#bMenu');
+  await press(named('#mnFoot', 'Quit to title'));
+  await press(named('#mnFoot', 'Press again to quit'));
+
   // the campaign: choose, fly, be done with the night, and the next evening remembers it
   // (no button leads there since the endless world has its place: the screens are kept working all the same)
   await page.evaluate(() => globalThis.ShahedHunter.emit('cmd:brief', 'campaign'));

@@ -37,6 +37,11 @@ export function recordSortie(career, missionId, won, score, kills) {
   if (won) career.done[missionId] = Math.max(career.done[missionId] || 0, score);
   for (const kind of Object.keys(kills)) career.kills[kind] = (career.kills[kind] || 0) + kills[kind];
 }
+/** A new world has booked nothing yet. all: the whole war begins anew, so no other front has either. */
+export function forgetFronts(career, all) {
+  if (all) for (const key of Object.keys(career)) if (key === 'front' || key.startsWith('front.')) delete career[key];
+  career[FRONT_KEY] = {};
+}
 /** The endless world has no end to book at: what is new since the last time is counted in. */
 export function bookFront(career, kills) {
   for (const kind of Object.keys(kills)) {

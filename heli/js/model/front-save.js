@@ -2,8 +2,9 @@
 // moment, and what lasts of it (the ledger, the places, the store, the hour), which is enough to go on from a base when
 // the state is from a version of the game that had it otherwise. Pure: the storage is passed in.
 import { current } from './region.js';
+import { FRONTS } from '../regions/list.js';
 import { newBorder } from './front-border.js';
-import { forgetGround, groundFor, readGround, saveGround, showWar } from './front-war.js';
+import { GROUND_KEY, groundFor, readGround, saveGround, showWar } from './front-war.js';
 import { newFpv } from './fpv.js';
 import { newFighter } from './fighter.js';
 import { mendGuard } from './guard.js';
@@ -19,7 +20,8 @@ import { newHull } from './wingman.js';
 import { POSTS, holderAt } from './front-units.js';
 
 const { id } = current();
-export const WORLD_KEY = 'shahedhunter.world.v1' + (id === 'south' ? '' : '.' + id);
+const keyOf = region => 'shahedhunter.world.v1' + (region === 'south' ? '' : '.' + region);
+export const WORLD_KEY = keyOf(id);
 const belongsHere = saved => saved && ('region' in saved ? saved.region : 'south') === id;
 /** Goes up by one whenever something in the state changes its meaning; what is missing from it is noticed anyway. */
 export const STATE_VERSION = 3;
@@ -50,8 +52,9 @@ export function saveWorld(storage, state) {
     return false;
   }
 }
-export function forgetWorld(storage) {
-  try { storage.removeItem(WORLD_KEY); forgetGround(storage); } catch (error) { /* nothing was kept */ }
+/** Everything begins anew: the war is one for all fronts, so the world of each goes with it. */
+export function forgetWar(storage) {
+  try { for (const key of [GROUND_KEY, WORLD_KEY, ...FRONTS.map(front => keyOf(front.id))]) storage.removeItem(key); } catch (error) { /* nothing was kept */ }
 }
 /** What is kept: { region, v, kept, state, ground (the war of all fronts, if it was kept) }, or null when there is nothing that can be used. */
 export function readWorld(storage) {

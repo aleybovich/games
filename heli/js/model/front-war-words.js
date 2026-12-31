@@ -1,4 +1,34 @@
-// What Control says of the ground war: one sentence for the news that a pilot on this front can do something with. Pure.
+// What Control says of the ground war: one sentence for the news that a pilot on this front can do something with; and how the fronts
+// stand, for the screens. Pure.
+import { FRONTS } from '../regions/list.js';
+import { WORLD } from './config.js';
+
+/** A front's name within a sentence: "the south". */
+export const frontName = id => (FRONTS.find(front => front.id === id)?.label || 'the front').replace(/^The /, 'the ');
+const capital = text => text.replace(/^./, letter => letter.toUpperCase());
+export const warDay = at => Math.floor((WORLD.FIRST_HOUR + at) / 24) + 1;
+/** How a front stands, in two or three words. one: of statusOf (ground/end.js). */
+export function standWords({ balance, over }) {
+  if (over) return over.side === 'us' ? 'won' : 'fallen';
+  const much = Math.abs(balance), ours = balance > 0;
+  return much < 15 ? 'even' : much < 50 ? (ours ? 'we are ahead' : 'they are ahead') : much < 80 ? (ours ? 'they are wearing out' : 'we are wearing out') : ours ? 'they are close to breaking' : 'we are close to breaking';
+}
+/** One line for the title: the war, a front that is over where the player is (here), or the one that needs somebody most. */
+export function warLine(status, here = '') {
+  if (status.over) return `The war is ${status.over.side === 'us' ? 'won' : 'lost'}. It ended on day ${warDay(status.over.at)}.`;
+  const gone = status.fronts.find(front => front.id === here && front.over);
+  if (gone) return `${capital(frontName(here))} ${gone.over.side === 'us' ? 'is won' : 'has fallen'}: go on to another front`;
+  const worst = status.fronts.filter(front => !front.over).sort((a, b) => a.balance - b.balance)[0];
+  return worst.balance <= -50 ? `${capital(frontName(worst.id))} is ${worst.balance <= -80 ? 'about to fall' : 'giving way'}: it needs you` : 'Two fronts of three decide the war';
+}
+/** What moves the balance of a front, for the pause menu and the end: [[name, value, bad]]. */
+export function balanceLines({ balance, over, lostKm, ours, theirs }) {
+  const rows = [];
+  if (!over) rows.push(['This front', capital(standWords({ balance, over })) + (Math.round(balance) ? `, ${Math.abs(Math.round(balance))} of 100` : ''), balance <= -50]);
+  rows.push(['The line', Math.abs(lostKm) < 0.1 ? 'Where it began' : `${Math.abs(lostKm).toFixed(1)} km ${lostKm > 0 ? 'lost' : 'won'}, on the whole`, lostKm > 0.5]);
+  rows.push(['Out of work', `ours ${ours[0]} of ${ours[1]}, theirs ${theirs[0]} of ${theirs[1]}`, false]);
+  return rows;
+}
 const whereOf = place => (!place || !place.name ? 'on the front' : place.km < 1.5 ? `at ${place.name}` : `near ${place.name}`);
 const WORDS = {
   gathering: { them: at => `Their armour is gathering ${at}. Hit it before it moves.`, us: null },
@@ -20,6 +50,13 @@ export function wordsOf(news, here, places) {
     if (news.regionId !== here) return place && place.size >= 3 ? `Control: news from another front: ${what}.` : '';
     return name ? `Control: ${what}.` : '';
   }
+  if (type === 'wornOut') {
+    const where = news.regionId === here ? 'on this front' : 'in ' + frontName(news.regionId), nearly = news.by >= 80;
+    if (side === 'them') return `Control: they are ${nearly ? 'close to breaking' : 'wearing out'} ${where}. Keep at it.`;
+    return `Control: our side is ${nearly ? 'close to breaking' : 'wearing out'} ${where}. ${nearly ? 'If nobody helps, that front falls.' : 'It needs you.'}`;
+  }
+  if (type === 'frontOver') return `Control: ${side === 'us' ? `${frontName(news.regionId)} is won. They are leaving the field there` : `${frontName(news.regionId)} has fallen`}.`;
+  if (type === 'warOver') return side === 'us' ? 'Control: that was the second front. The war is won.' : 'Control: that was the second front. The war is lost.';
   if (news.regionId !== here) return '';
   if (type === 'siteOverrun') {
     const site = places.find(one => one.id === news.site);

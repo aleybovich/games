@@ -20,7 +20,11 @@ import { isNews } from './news.js';
 
 export const round = v => Math.round(v * 1000) / 1000;
 export const between = (holder, a, b) => a + (b - a) * nextRandom(holder);
-/** The lanes of all fronts that can move: what the reserves are counted by. */
+/** What a save says of an end (end.js), [who won, the hour]: whole, or null. */
+const mendOver = over => (Array.isArray(over) && (over[0] === 0 || over[0] === 1) && Number.isFinite(over[1]) ? [over[0], Math.max(0, over[1])] : null);
+/** The lanes a side's reserves are counted by: a front that was lost has none left to give, one that was won sends its men to the others. */
+export const lanesFor = (war, side) => war.fronts.reduce((sum, front) => sum + (front.over && front.over[0] !== side ? 0 : landOf(front.id).movable), 0);
+/** The lanes of all fronts that can move. */
 export const movableLanes = () => FRONT_IDS.reduce((sum, id) => sum + landOf(id).movable, 0);
 
 function newLane(front) {
@@ -29,7 +33,7 @@ function newLane(front) {
   return { at: 0, side: [row(WAR.NORM[0]), row(WAR.NORM[1])], rest: [0, 0] };
 }
 export function newFront(id, seed) {
-  const front = { id, seed: seed | 0, version: 1, lanes: [], plan: [0, 0], focus: [-1, 0], moves: [], taken: [], sites: [], hits: {} };
+  const front = { id, seed: seed | 0, version: 1, lanes: [], plan: [0, 0], focus: [-1, 0], moves: [], taken: [], sites: [], hits: {}, balance: 0, told: 0 };
   const { list, lanes } = landOf(id);
   front.lanes = list.map(() => newLane(front));
   front.sites = lanes.sites.map(() => [0, 0]);
@@ -78,9 +82,10 @@ function mendFront(was, id, seed, hours) {
     moves: Array.isArray(was.moves) ? was.moves.filter(row => Array.isArray(row) && row.length === 5 && row.every(Number.isFinite)).slice(-WAR.MOVES) : [],
     taken: Array.isArray(was.taken) ? [...new Set(was.taken.filter(index => Number.isInteger(index) && index >= 0 && index < lanes.villages.length))] : [],
     sites: lanes.sites.map((site, i) => { const row = Array.isArray(was.sites) && was.sites.length === lanes.sites.length ? was.sites[i] : null; return row ? [number(row[0], 0, 1e7, 0), [0, 1, 2].includes(row[1]) ? row[1] : 0] : [0, 0]; }),
-    hits: {},
+    hits: {}, balance: number(was.balance, -100, 100, 0), told: number(was.told, -100, 100, 0),
   };
   for (const [key, row] of Object.entries(was.hits && typeof was.hits === 'object' ? was.hits : {}).slice(-WAR.HITS)) if (Array.isArray(row) && Number.isFinite(row[0]) && Number.isFinite(row[1])) front.hits[key] = [row[0], row[1]];
+  if (mendOver(was.over)) front.over = mendOver(was.over);
   return front;
 }
 /**
@@ -97,5 +102,6 @@ export function mendWar(saved) {
   if (war.pool.length !== 2) war.pool = fresh.pool;
   if (Array.isArray(saved.news)) war.news = saved.news.filter(row => isNews(row) && FRONT_IDS.includes(row[2]) && row[3] < landOf(row[2]).list.length).slice(-WAR.NEWS);
   war.fronts = FRONT_IDS.map(id => mendFront(saved.fronts.find(one => one && one.id === id), id, seedOf(fresh.seed, id), hours));
+  if (mendOver(saved.over)) war.over = mendOver(saved.over);
   return war;
 }

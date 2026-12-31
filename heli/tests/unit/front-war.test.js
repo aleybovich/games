@@ -5,9 +5,9 @@ import { realMap } from './real-map.mjs';
 import { createSim, stepSim } from '../../js/model/sim.js';
 import { COVER } from '../../js/model/mapdata.js';
 import { STEP_S } from '../../js/model/config.js';
-import { GROUND_KEY, attacksOf, isLost, showWar, tickWar } from '../../js/model/front-war.js';
-import { wordsOf } from '../../js/model/front-war-words.js';
-import { forgetWorld, readWorld, resumeWorld, saveWorld } from '../../js/model/front-save.js';
+import { GROUND_KEY, attacksOf, endHere, isLost, isOver, keptStatus, showWar, tickWar } from '../../js/model/front-war.js';
+import { balanceLines, standWords, warLine, wordsOf } from '../../js/model/front-war-words.js';
+import { forgetWar, readWorld, resumeWorld, saveWorld } from '../../js/model/front-save.js';
 import { hasFront, heldByThem, newWar, stepWar } from '../../js/model/ground/index.js';
 import { lanesOf } from '../../js/model/ground/fronts.js';
 import { CHART_H, CHART_W, frontLines, movedPieces, prepareLines, renewContact, shadeChart } from '../../js/model/map-model.js';
@@ -95,7 +95,7 @@ test('a site of theirs the line has gone over is empty, and stays so until it is
   assert.ok(all().every(unit => unit.back > state.front.hours));
   assert.match(wordsOf({ type: 'siteOverrun', side: 'us', regionId: 'south', site: sites[index].id }, 'south', LAUNCH_SITES), /gone past \S/);
 });
-test('it is saved for all fronts at once: what went on elsewhere is there, and only this front begins anew', () => {
+test('it is saved for all fronts at once: what went on elsewhere is there, and starting over begins all of them anew', () => {
   const state = world(), storage = store();
   push(state, 6);
   assert.ok(saveWorld(storage, state));
@@ -106,11 +106,33 @@ test('it is saved for all fronts at once: what went on elsewhere is there, and o
   const again = resumeWorld(map, readWorld(storage), { threats: 'easy', fuel: 'off' });
   assert.equal(again.front.ground.hours, kept.hours);
   assert.ok(!same());
-  forgetWorld(storage);
-  const fresh = world({ ground: JSON.parse(storage.data[GROUND_KEY]) });
+  storage.setItem('shahedhunter.world.v1.kharkiv', '{}');
+  storage.setItem('shahedhunter.save.v1', 'the career');
+  assert.equal(keptStatus(storage).fronts.length, 3);
+  forgetWar(storage);
+  assert.deepEqual(Object.keys(storage.data), ['shahedhunter.save.v1']);
+  assert.equal(keptStatus(storage), null);
+  world();
   assert.ok(same());
-  assert.equal(fresh.front.ground.hours, kept.hours);
-  assert.deepEqual(fresh.front.ground.fronts.find(front => front.id === 'kharkiv').lanes, JSON.parse(JSON.stringify(kept.fronts.find(front => front.id === 'kharkiv').lanes)));
+});
+test('how the war stands is in words, and an end is known here whether it came here or elsewhere', () => {
+  const state = world(), { ground } = state.front, [here, second] = ground.fronts;
+  assert.equal(isOver(state.front), false);
+  assert.equal(endHere(state.front).over, null);
+  for (const balance of [-100, -80, -60, -20, 0, 20, 60, 80, 100]) {
+    here.balance = balance;
+    const { war, here: one } = endHere(state.front);
+    for (const text of [standWords(one), warLine(war), ...balanceLines(one).flatMap(row => row.slice(0, 2))]) assert.ok(text && !/undefined|NaN|null/.test(text), text);
+  }
+  here.balance = -90;
+  assert.match(warLine(endHere(state.front).war), /^The south is about to fall/);
+  second.over = [1, 500];
+  assert.equal(isOver(state.front), false);
+  here.over = [0, 600];
+  assert.equal(endHere(state.front).over.side, 'us');
+  ground.over = [1, 700];
+  assert.equal(endHere(state.front).over.side, 'them');
+  assert.match(warLine(endHere(state.front).war), /^The war is lost/);
 });
 test('a save from before there was a ground war, or with one that is spoilt, flies on', () => {
   for (const spoil of [front => { delete front.ground; delete front.losses; }, front => { front.ground = { v: 1, hours: 'x' }; }]) {
@@ -203,7 +225,7 @@ test('a save is whole or not made at all, and a broken war beside it does not co
   const back = resumeWorld(map, readWorld(kept));
   assert.equal(back.front.ground.hours, hours);
   assert.equal(south(back).lanes[24].at, at);
-  forgetWorld(kept);
+  forgetWar(kept);
   assert.deepEqual(kept.data, {});
 });
 test('what the war has not been told yet is still told when only the ledger can be read', () => {

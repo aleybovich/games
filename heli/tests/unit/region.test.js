@@ -97,8 +97,9 @@ test('a region with only the endless front', () => {
 
 /** The help as it was before the line moved: without the three pieces about that. */
 function withoutWar(pages) {
-  const told = ['The war on the ground', 'Attacks', 'Starving them'], list = pages.find(page => page.id === 'front').blocks.find(block => block.sections).sections;
+  const told = ['The war on the ground', 'Winning and losing', 'Attacks', 'Starving them'], { blocks } = pages.find(page => page.id === 'front'), list = blocks.find(block => block.sections).sections;
   for (const title of told) list.splice(list.findIndex(([one]) => one === title), 1);
+  blocks[0].lead = blocks[0].lead.replace('One war on three fronts, and it can be won and lost.', 'One mission that never ends.');
   return pages;
 }
 test('the south says what it always said: help, briefing and help pictures', async () => {

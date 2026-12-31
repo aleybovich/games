@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chooseOnce, region } from '../../js/model/region.js';
 
 chooseOnce({ ...region, id: 'other', campaign: false, ruin: null, pines: [], oldTowns: null, title: null });
-const { WORLD_KEY, forgetWorld, readWorld, resumeWorld, saveWorld } = await import('../../js/model/front-save.js');
+const { WORLD_KEY, forgetWar, readWorld, resumeWorld, saveWorld } = await import('../../js/model/front-save.js');
 const { FRONT_KEY, bookFront, loadCareer, saveCareer } = await import('../../js/model/career.js');
 const { layoutRuins } = await import('../../js/model/sites.js');
 const { BASES } = await import('../../js/model/places.js');
@@ -36,9 +36,10 @@ const career = loadCareer(storage);
 bookFront(career, { drone: 2 });
 bookFront(career, { drone: 2 });
 assert.equal(career.kills.drone, 10);
-forgetWorld(storage);
+forgetWar(storage);
 assert.equal(data[WORLD_KEY], undefined);
-assert.equal(data['shahedhunter.world.v1'], south);
+assert.equal(data['shahedhunter.world.v1'], undefined);          // (one war: every front begins anew)
+data['shahedhunter.world.v1'] = south;
 career[FRONT_KEY] = {};
 bookFront(career, { drone: 1 });
 saveCareer(storage, career);

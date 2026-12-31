@@ -12,7 +12,7 @@ import { COVER } from './mapdata.js';
 import { radio } from './spawn.js';
 import { POSTS, entOf, holderAt } from './front-units.js';
 import { killEntity } from './weapons.js';
-import { hasFront, hotLanes, mendWar, newWar, newsOf, paintHeld, stepWar, versionOf } from './ground/index.js';
+import { hasFront, hotLanes, mendWar, newWar, newsOf, paintHeld, statusOf, stepWar, versionOf } from './ground/index.js';
 import { lanesOf } from './ground/fronts.js';
 import { wordsOf } from './front-war-words.js';
 
@@ -138,10 +138,16 @@ export function readGround(storage) {
   try { return JSON.parse(storage.getItem(GROUND_KEY)) || null; } catch (error) { return null; }
 }
 export const saveGround = (storage, ground) => { if (ground) storage.setItem(GROUND_KEY, JSON.stringify(ground)); };
-/** This front begins anew; the war on the others goes on. (mendWar starts a front without lanes from its first day.) */
-export function forgetGround(storage) {
-  const kept = readGround(storage);
-  if (!kept || !Array.isArray(kept.fronts)) { storage.removeItem(GROUND_KEY); return; }
-  kept.fronts = kept.fronts.filter(front => front && front.id !== id);
-  storage.setItem(GROUND_KEY, JSON.stringify(kept));
+/** How the war stands that is kept, for the title (ground/end.js: statusOf), or null when there is none. */
+export function keptStatus(storage) {
+  const war = hasFront(id) ? mendWar(readGround(storage)) : null;
+  return war ? statusOf(war) : null;
 }
+/** How this front and the war stand in a flight: { here, over (this front's end or the war's), war }, or null. */
+export function endHere(front) {
+  if (!front || !front.ground) return null;
+  const war = statusOf(front.ground), here = war.fronts.find(one => one.id === id);
+  return { here, war, over: war.over || here.over };
+}
+/** Whether there is nothing left to fight for here. */
+export const isOver = front => Boolean(front && front.ground && (front.ground.over || front.ground.fronts.find(one => one.id === id).over));

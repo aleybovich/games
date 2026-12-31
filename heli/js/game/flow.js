@@ -14,9 +14,9 @@ import { flyThere } from '../model/autopilot.js';
 import { current } from '../model/region.js';
 import { newCampaign, nightOf, applyNight, saveCampaign } from '../model/campaign.js';
 import { newHelicopter } from '../model/front.js';
-import { readWorld, resumeWorld, saveWorld, forgetWorld } from '../model/front-save.js';
-import { readGround, showWar } from '../model/front-war.js';
-import { FRONT_KEY, recordSortie, bookFront, saveCareer, saveSettings } from '../model/career.js';
+import { readWorld, resumeWorld, saveWorld, forgetWar } from '../model/front-save.js';
+import { isOver, keptStatus, readGround, showWar } from '../model/front-war.js';
+import { forgetFronts, recordSortie, bookFront, saveCareer, saveSettings } from '../model/career.js';
 import { liftWords } from '../model/tanker.js';
 import { AIR, GROUND, WORLD } from '../model/config.js';
 import { game } from './state.js';
@@ -28,6 +28,7 @@ import { openMap, closeMap, isMapOpen } from '../ui/map-ui.js';
 
 const DEBRIEF_AFTER_LOSS_S = 4;       // long enough to see it come down
 const DEBRIEF_AFTER_WIN_S = 2.5;
+const DEBRIEF_AFTER_FRONT_S = 9;      // a front is over: time to hear it said
 const TIPS = 3;
 // The ground a sortie starts over is worked out while its briefing is read, a few milliseconds of each frame (and
 // over the first frames of the flight, if Fly was tapped before it was done): starting never waits for it.
@@ -84,11 +85,15 @@ function keepWorld() {
   saveCareer(storage, game.career);
   game.world = saveWorld(storage, game.sim) || game.world;
 }
-/** A new world: the old one is gone from here on. */
+/** How the war stands, for the title: the menu shows it. */
+export function lookAtWar() { game.war = keptStatus(storage); }
+/** On to a front for the first time; or, where there is a world already or the war is over here, everything anew: the war is one. */
 function newWorld() {
-  forgetWorld(storage);
+  lookAtWar();
+  const anew = game.world || Boolean(game.war && (game.war.over || game.war.fronts.some(front => front.over && front.id === current().id)));
+  if (anew) forgetWar(storage);
+  forgetFronts(game.career, anew);
   game.world = false;
-  game.career[FRONT_KEY] = {};
   start('world');
   keepWorld();
 }
@@ -150,6 +155,7 @@ function toTitle() {
   setPaused(false);
   cleanStage();
   paintKillMarks();
+  lookAtWar();
   setMode('title');
 }
 function bookSortie(result) {
@@ -191,6 +197,11 @@ export function updateFlow(dt) {
   if (game.mode !== 'flight' || game.paused) return;
   sinceKept += dt;
   if (sinceKept > WORLD.SAVE_EVERY_S && inWorld()) keepWorld();
+  if (endTimer < 0 && inWorld() && isOver(game.sim.front)) {
+    endTimer = DEBRIEF_AFTER_FRONT_S;
+    endFast();
+    keepWorld();
+  }
   if (endTimer < 0) return;
   endTimer -= dt;
   if (endTimer > 0) return;
@@ -372,6 +383,7 @@ export function initFlow() {
   on('cmd:start', id => (id === 'world' ? newWorld() : start(id)));
   on('cmd:world', goOn);
   on('cmd:new-heli', nextHelicopter);
+  on('cmd:new-war', () => { toTitle(); emit('cmd:brief', 'world'); });
   if (current().campaign) {
     on('cmd:campaign-new', () => {
       game.campaign = newCampaign((Math.random() * 1e9) | 0);
