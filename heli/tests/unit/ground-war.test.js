@@ -1,0 +1,198 @@
+// The ground war's rules (js/model/ground/): the same war every time, saved and read back, supplies, the player's help, no collapse,
+// and what it costs in time and size.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { hasFront, heldByThem, hit, hotLanes, mendWar, nearby, newWar, newsOf, stepWar } from '../../js/model/ground/index.js';
+import { landOf } from '../../js/model/ground/land.js';
+import { MEN, SUPPLIES, THEM, US } from '../../js/model/ground/numbers.js';
+import { FRONT_IDS, frontOf, goOn, goodPlayer, villagesLost } from './ground-helpers.mjs';
+
+const text = war => JSON.stringify(war);
+/** Whether two wars are the same, without printing thirty kilobytes when they are not. */
+const same = (a, b, what) => { try { assert.deepEqual(JSON.parse(text(a)), JSON.parse(text(b))); } catch (error) { assert.fail(`${what}: they differ`); } };
+const land = id => landOf(id).movable > 20;       // (a front that is mostly river has raids, and hardly loses or wins a village)
+const LAND = FRONT_IDS.filter(land);
+
+test('the same seed gives the same war, another seed another', () => {
+  const run = seed => { const war = newWar(seed); for (let d = 0; d < 12; d++) stepWar(war, 24, 'kharkiv', d % 3 ? null : { lorries: [{ x: 0, z: 0, n: 3 }] }); return text(war); };
+  assert.ok(run(5) === run(5));
+  assert.ok(run(5) !== run(6));
+});
+
+test('an hour gives the same war in one step as in sixty, and as part of a long one', () => {
+  const one = newWar(3), many = newWar(3), long = newWar(3);
+  for (let h = 0; h < 100; h++) stepWar(one, 1);
+  for (let m = 0; m < 6000; m++) stepWar(many, 1 / 60);
+  stepWar(long, 100);
+  assert.ok(Math.abs(many.hours - 100) < 1e-6);
+  for (const war of [one, many, long]) war.hours = 100;       // (sixty sixtieths are not quite an hour in the clock itself)
+  same(many, one, 'sixty steps an hour');
+  same(long, one, 'one long step');
+});
+
+test('a war that was saved and mended goes on as if it had not been', () => {
+  const war = newWar(8);
+  for (let round = 0; round < 6; round++) {
+    stepWar(war, 37.3, 'south', { attacks: [{ x: 20000, z: 5000, n: 2 }] });
+    const line = nearby(war, 'kharkiv', 66000, 3000, 9000);
+    if (line.length) hit(war, 'kharkiv', line[0].id, 500);
+    const again = mendWar(JSON.parse(text(war)));
+    same(again, war, 'mended');
+    stepWar(war, 60); stepWar(again, 60);
+    same(again, war, 'and gone on from there');
+  }
+});
+
+test('mending: what cannot be a war is null, what is damaged is made whole', () => {
+  for (const wrong of [null, undefined, 5, 'war', {}, { v: 1 }, { v: 1, hours: 3 }, { v: 1, hours: NaN, fronts: [] }, { v: 0, hours: 3, fronts: [] }, { v: 1, hours: -4, fronts: [] }]) assert.equal(mendWar(wrong), null);
+  const war = newWar(2);
+  stepWar(war, 300);
+  const saved = JSON.parse(text(war));
+  // a region that came later begins on its first day, one that is gone is dropped, the others are as they were
+  const [first, second] = FRONT_IDS;
+  const older = { ...saved, fronts: [{ ...saved.fronts[1] }, { id: 'atlantis', lanes: [] }] };
+  const mended = mendWar(older);
+  assert.deepEqual(mended.fronts.map(one => one.id), FRONT_IDS);
+  same(frontOf(mended, second), frontOf(war, second), second);
+  assert.ok(frontOf(mended, first).lanes.every(lane => lane.at === 0));
+  // numbers that make no sense
+  const broken = JSON.parse(text(war));
+  broken.pool = 'none'; broken.news = [5, null, ['attack']]; broken.fronts[0].lanes[3] = { at: 'far', side: [[NaN, 1e9], null] }; broken.fronts[0].lanes[4].op = { side: 9 };
+  broken.fronts[1].sites = 7; broken.fronts[1].taken = [1, 1, 1e6, 'x']; broken.fronts[1].hits = { a: 4 }; delete broken.fronts[1].seed;
+  const whole = mendWar(broken);
+  stepWar(whole, 200);
+  for (const front of whole.fronts) for (const lane of front.lanes) { assert.ok(Number.isFinite(lane.at)); for (const row of lane.side) assert.ok(row.length === 7 && row.every(v => Number.isFinite(v) && v >= 0), row.join()); }
+});
+
+test('a lane without supplies stops attacking, then loses men, then ground', () => {
+  for (const id of LAND) {
+    const war = newWar(11), front = frontOf(war, id), own = landOf(id).list.find(one => !one.barred && one.ends[0] < -20 && one.ends[1] > 20 && one.index > 5), l = own.index, lane = front.lanes[l];
+    const starve = hours => { let begun = 0; for (let h = 0; h < hours; h++) { lane.side[THEM][SUPPLIES] = 0; stepWar(war, 1); for (const one of newsOf(war)) if (one.regionId === id && one.laneId === l && one.side === 'them' && one.type === 'attack') begun += 1; } return begun; };
+    const men = lane.side[THEM][MEN];
+    assert.equal(starve(20), 0);
+    assert.ok(lane.at >= -0.2 || lane.op, `${id}: no ground given up at first (${lane.at})`);
+    assert.equal(starve(140), 0, `${id}: no attack without supplies`);
+    assert.ok(lane.side[THEM][MEN] < men * 0.9, `${id}: men lost`);
+    assert.ok(lane.at < -1, `${id}: ground lost (${lane.at})`);
+  }
+});
+
+test('burnt lorries starve the lanes ahead of them; a dump that is gone, all it feeds', () => {
+  for (const id of LAND) {
+    const quiet = newWar(4), burnt = newWar(4), dumped = newWar(4), { list, lanes } = landOf(id), own = list[Math.floor(list.length / 2)], dump = lanes.sites[own.dump.index];
+    for (let h = 0; h < 48; h++) { stepWar(quiet, 1, id); stepWar(burnt, 1, id, { lorries: [{ x: own.x, z: own.z, n: 0.5 }] }); stepWar(dumped, 1, id, h ? null : { dumps: [{ x: dump.x, z: dump.z, hours: 48 }] }); }
+    const has = (war, l) => frontOf(war, id).lanes[l].side[THEM][SUPPLIES], fed = list.filter(one => one.dump.index === own.dump.index).map(one => one.index);
+    const mean = war => fed.reduce((sum, l) => sum + has(war, l), 0) / fed.length;
+    assert.ok(has(burnt, own.index) < has(quiet, own.index) - 0.15, `${id}: ${has(burnt, own.index)} of ${has(quiet, own.index)}`);
+    assert.ok(mean(dumped) < mean(quiet) - 0.12, `${id}: ${mean(dumped)} of ${mean(quiet)}`);
+  }
+});
+
+test('the player turns a losing front: attacks are broken up, and less is lost, or some of it won back', () => {
+  for (const id of LAND) {
+    let alone = 0, helped = 0, broken = 0;
+    for (let seed = 1; seed <= 5; seed++) {
+      alone += villagesLost(goOn(newWar(seed), id, 24 * 30));
+      const war = newWar(seed), news = goOn(war, id, 24 * 30, goodPlayer(war, id));
+      helped += villagesLost(news);
+      broken += news.filter(one => one.type === 'stopped' && one.byPlayer).length;
+    }
+    assert.ok(broken > 30, `${id}: ${broken} broken up`);
+    assert.ok(helped < alone / 2, `${id}: ${helped} lost with help, ${alone} without`);
+  }
+});
+
+test('one attack broken up from the air comes to nothing where it would have won', () => {
+  let won = 0, wonShot = 0;
+  for (let seed = 1; seed <= 24; seed++) for (const shoot of [false, true]) {
+    const id = LAND[seed % LAND.length], war = newWar(seed);
+    let target = null, gained = 0;
+    for (let h = 0; h < 90; h++) {
+      const now = hotLanes(war, id).find(one => one.side === 'them' && one.phase === 'attacking' && !one.crossing && (!target || one.laneId === target.laneId));
+      target ||= now;
+      stepWar(war, 1, id, shoot && now ? { attacks: [{ x: now.x, z: now.z, n: 2 }] } : null);
+      for (const one of newsOf(war)) if (target && one.regionId === id && one.laneId === target.laneId && one.type === 'gained' && one.side === 'them') gained = 1;
+    }
+    if (shoot) wonShot += gained; else won += gained;
+  }
+  assert.ok(won >= 5 && wonShot <= won / 3, `${won} won untouched, ${wonShot} under fire`);
+});
+
+test('without the player nothing collapses in 60 days, and the front does lose', () => {
+  const lost = Object.fromEntries(FRONT_IDS.map(id => [id, 0]));
+  for (let seed = 1; seed <= 10; seed++) {
+    const war = newWar(seed);
+    let hot = 0, most = 0;
+    for (let d = 0; d < 60; d++) {
+      stepWar(war, 24);
+      for (const one of newsOf(war)) lost[one.regionId] += one.type === 'villageLost' ? 1 : one.type === 'villageTaken' ? -1 : 0;
+      for (const id of FRONT_IDS) { const n = hotLanes(war, id).length; hot += n / FRONT_IDS.length / 60; most = Math.max(most, n); }
+    }
+    assert.ok(hot > 1.5 && hot < 5 && most <= 6, `seed ${seed}: ${hot.toFixed(1)} lanes hot, ${most} at most`);
+    for (const front of war.fronts) {
+      const { list } = landOf(front.id), at = list.map(own => front.lanes[own.index].at);
+      assert.ok(Math.max(...at) < 26, `${front.id} seed ${seed}: ${Math.max(...at)} steps deep`);
+      assert.ok(at.reduce((sum, v) => sum + v, 0) / at.length < 4, `${front.id} seed ${seed}: the whole line has gone back too far`);
+    }
+  }
+  for (const id of FRONT_IDS) { const week = lost[id] / 10 / 60 * 7; assert.ok(week < 2.6 && (!land(id) || week > 0.5), `${id}: ${week.toFixed(2)} villages a week`); }
+});
+
+test('in the fronts the player is not at the war goes on, and all draw on the same reserves', () => {
+  const war = newWar(9), pool = text(war.pool);
+  stepWar(war, 72, FRONT_IDS[0]);
+  const seen = new Set(newsOf(war).map(one => one.regionId));
+  assert.deepEqual([...seen].sort(), [...FRONT_IDS].sort());
+  assert.notEqual(text(war.pool), pool);
+  assert.ok(war.pool[US].every(v => v >= 0) && war.pool[THEM].every(v => v >= 0));
+  // with nothing in reserve an attack is not made stronger, and fewer win
+  const wins = empty => { let n = 0; for (let seed = 1; seed <= 6; seed++) { const one = newWar(seed); for (let h = 0; h < 480; h++) { if (empty) one.pool[THEM] = [0, 0]; stepWar(one, 1); } n += newsOf(one).length ? one.fronts.reduce((sum, front) => sum + front.taken.length, 0) : 0; } return n; };
+  assert.ok(wins(true) < wins(false));
+});
+
+test('news is data, oldest first, and taken out once', () => {
+  const war = newWar(1);
+  stepWar(war, 24 * 20);
+  const news = newsOf(war);
+  assert.ok(news.length > 20);
+  assert.deepEqual(newsOf(war), []);
+  news.forEach((one, i) => {
+    assert.ok(typeof one.type === 'string' && hasFront(one.regionId) && Number.isInteger(one.laneId) && Number.isFinite(one.at) && ['us', 'them'].includes(one.side));
+    assert.ok(one.place && Number.isFinite(one.place.x) && Number.isFinite(one.place.z));
+    if (i) assert.ok(one.at >= news[i - 1].at);
+  });
+  // every village that changed hands is on the side it is said to be on
+  const last = new Map(news.filter(one => one.type.startsWith('village')).map(one => [one.regionId + one.place.name + one.place.x, one]));
+  for (const one of last.values()) assert.equal(heldByThem(war, one.regionId, one.place.x, one.place.z), one.type === 'villageLost', one.place.name);
+});
+
+test('a base is threatened as the line comes near, lost when it is there, and comes back after it has gone', () => {
+  const id = LAND[0], war = newWar(1), front = frontOf(war, id), { list, lanes } = landOf(id);
+  // the forward base or rearm point nearest to the line, and the lane it lies on
+  const bases = lanes.sites.filter(site => ['farp', 'point'].includes(site.kind)).map(site => ({ site, at: lanes.locate(site.x, site.z) })).filter(one => one.at && one.at.step > 11 && one.at.step < 30).sort((a, b) => a.at.step - b.at.step);
+  const { site, at } = bases[0], l = Math.min(list.length - 1, Math.floor(at.column / lanes.perLane));
+  const push = goal => { for (const k of [l - 1, l, l + 1]) if (front.lanes[k]) { const lane = front.lanes[k]; lane.op = undefined; lane.shown ??= lane.at; lane.at = goal; } const out = []; for (let h = 0; h < 2; h++) { stepWar(war, 0.5); out.push(...newsOf(war).filter(one => one.site === site.id)); } return out.map(one => one.type); };
+  push(0);
+  assert.deepEqual(push(Math.round(at.step - 7)), ['baseThreatened']);
+  assert.deepEqual(push(Math.round(at.step - 1)), ['baseLost']);
+  const back = push(0);
+  assert.deepEqual(back, ['baseBack']);
+});
+
+test('the size and the speed', () => {
+  const war = newWar(7);
+  let most = 0;
+  for (let d = 0; d < 60; d++) { stepWar(war, 24, 'south', { attacks: [{ x: 0, z: 0 }] }); most = Math.max(most, text(war).length); }
+  // (with every hit it can remember)
+  for (const id of FRONT_IDS) { const { x, z } = landOf(id).list[4]; for (const one of nearby(war, id, x, z, 20000)) hit(war, id, one.id, 5); }
+  most = Math.max(most, text(war).length);
+  assert.ok(most <= 30 * 1024, `${most} bytes`);
+  const time = work => { const t0 = performance.now(); work(); return performance.now() - t0; };
+  const hour = Math.min(...[0, 1, 2, 3, 4].map(() => time(() => { for (let h = 0; h < 40; h++) stepWar(war, 1); }) / 40)), away = Math.min(...[0, 1, 2].map(() => time(() => stepWar(war, 200))));
+  assert.ok(hour < 2, `${hour.toFixed(2)} ms an hour`);
+  assert.ok(away < 500, `${away.toFixed(0)} ms for 200 hours`);
+  const [id] = LAND, { worldWM, worldHM } = landOf(id).lanes;
+  heldByThem(war, id, 0, 0);
+  const asked = time(() => { for (let i = 0; i < 20000; i++) heldByThem(war, id, (i * 7919) % worldWM - worldWM / 2, (i * 104729) % worldHM - worldHM / 2); });
+  assert.ok(asked < 60, `${asked.toFixed(1)} ms for 20,000 questions`);
+});
