@@ -1,8 +1,8 @@
 // Looking around: how far the player has turned the view away from its place behind the helicopter (or, in the front
 // seat, from straight ahead). Pure angles; model/glass.js says which fingers turn it, game/camera.js stands by it.
 //
-// The scene moves with the fingers. Outside, the eye swings round the helicopter at the distance it had, all the way
-// round sideways, and between about level and high above it. In the seat the head turns, as far as a head does.
+// What is looked at moves with the fingers. Outside that is the helicopter: dragged right it turns to the right, so the eye swings
+// round it to the left, at the distance it had, all the way round, and between about level and high above it. In the seat the head turns, as far as a head does.
 // Let go, the view stays where it was put: no timer brings it back, only `easeLookBack` (the View button) or `clearLook`.
 import { CHASE } from './framing.js';
 import { clamp, angleDelta } from './rng.js';
@@ -28,10 +28,10 @@ export const isTurned = look => look.yaw !== 0 || look.pitch !== 0;
 /** Turned, and not already on its way back: the View button offers the way back. */
 export const canEaseBack = look => isTurned(look) && look.backS < 0;
 
-/** The fingers (or the mouse) moved by dx, dy px. Dragged right, the scene goes right; dragged down, the eye outside rises and the head in the seat looks up. */
+/** The fingers (or the mouse) moved by dx, dy px. Dragged right, the helicopter turns right, or from the seat the scene goes right; dragged down, the eye outside rises and the head in the seat looks up. */
 export function dragLook(look, dx, dy, seat = false) {
   look.backS = -1;                                   // a new drag stops the way back where it is
-  look.yaw -= dx * LOOK.YAW_PER_PX;
+  look.yaw += (seat ? -dx : dx) * LOOK.YAW_PER_PX;
   look.pitch += dy * LOOK.PITCH_PER_PX;
   if (seat) {
     look.yaw = clamp(look.yaw, -LOOK.SEAT_SIDE_RAD, LOOK.SEAT_SIDE_RAD);

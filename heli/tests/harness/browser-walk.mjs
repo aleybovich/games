@@ -98,7 +98,7 @@ async function lookAround() {
   }
   await frames(1);
   const turned = await looking();
-  assert.ok(Math.abs(turned.yaw + 1.2) < 0.05 && Math.abs(turned.round + 1.2) < 0.1, `the camera has gone round: ${JSON.stringify(turned)}`);
+  assert.ok(Math.abs(turned.yaw - 1.2) < 0.05 && Math.abs(turned.round - 1.2) < 0.1, `dragged right, the camera has gone round to the left: ${JSON.stringify(turned)}`);
   assert.ok(turned.auto, 'the autopilot flew on');
   await shot('looking-around');
   await press('#bView');

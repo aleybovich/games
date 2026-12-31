@@ -1483,7 +1483,8 @@ and is off until both have lifted, so a finger left behind steers nothing. What 
 pushed before the second landed did count: that is the price of a stick with no delay. Only the open
 view counts: a thumb on a button never makes a look, nor does one that misses a thumb button by up to
 8 px while the other steers (`besideButton`). The mouse looks with its right button (the left is the
-stick). Outside, the eye swings round the helicopter at its distance, all the way round and from level
+stick). Outside, the helicopter turns with the
+fingers: the eye swings round it the other way (dragged right, to the left) at its distance, all the way round and from level
 to 80 degrees up, never under the ground, and the helicopter keeps its place on the screen; in the
 front seat the head turns, 120 degrees to each side. The view stays where it was put. While it is
 turned the View button shows a round arrow and `cmd:view` eases it back in half a second instead of

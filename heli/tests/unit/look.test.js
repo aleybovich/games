@@ -136,8 +136,10 @@ test('the autopilot flies on through a look around, and still gives way to a pus
 test('outside the view goes all the way round, and from level to high above; in the seat only as far as a head turns', () => {
   const look = createLook();
   dragLook(look, 100, 0);
-  near(look.yaw, -100 * LOOK.YAW_PER_PX, 'dragged right the eye goes round the other way');
-  dragLook(look, -1000, 0);
+  near(look.yaw, 100 * LOOK.YAW_PER_PX, 'dragged right the helicopter turns right');
+  // flying north the eye stands to the south; it has gone round to the west, the left of the picture (game/camera.js: chase)
+  assert.ok(-Math.sin(look.yaw) * CHASE.BACK_M < 0);
+  dragLook(look, 1000, 0);
   assert.ok(look.yaw > Math.PI * 2, 'all the way round');
   const rest = Math.hypot(CHASE.BACK_M, CHASE.UP_M);
   for (const [dy, elevation] of [[5000, LOOK.HIGHEST_RAD], [-9999, LOOK.LOWEST_RAD]]) {
@@ -164,7 +166,7 @@ test('an eye that rests outside the limits is not pushed further out, and not mo
 
 test('the view stays where it was put; only the way back moves it, eased and the short way round', () => {
   const look = createLook();
-  dragLook(look, -580, 30);                    // most of a whole turn to the right
+  dragLook(look, 580, 30);                    // most of a whole turn to the right
   const { yaw, pitch } = look;
   for (let i = 0; i < 600; i++) stepLook(look, 1 / 60);
   assert.deepEqual([look.yaw, look.pitch], [yaw, pitch], 'no timer');
