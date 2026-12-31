@@ -96,6 +96,9 @@ function settle(war, front, l, own, lane, hours) {
   foe[TIRED] = clamp(foe[TIRED] + (op.crossing ? 0.05 : 0.22), 0, 1);
   const byPlayer = op.hurt >= 3;
   if (op.crossing) { crossOver(war, front, l, own, lane, op); return; }
+  // whoever has just thrown an attack back looks at once whether there is something to be had
+  if (steps < WAR.WON && (byPlayer || nextRandom(front) < WAR.ANSWER)) front.plan[other(op.side)] = Math.min(front.plan[other(op.side)], round(hours + between(front, ...WAR.ANSWER_H)));
+  if (byPlayer && op.side === THEM) front.focus = [l, round(hours + WAR.FOCUS_H)];
   if (steps >= WAR.WON) row[DUG] = Math.min(row[DUG], 0.25);
   tell(war, front, steps >= WAR.WON ? 'gained' : 'stopped', op.side, l, { steps: Math.round(steps * 10) / 10, km, byPlayer });
 }
@@ -140,7 +143,8 @@ function fight(war, front, l, own, lane, hours, behind) {
     if (op.left <= 0) begin(war, front, l, lane);
     return;
   }
-  const hold = holdAt(own, lane.at + go * 0.3 - (go < 0 ? 0.001 : 0)), noise = 0.85 + 0.3 * nextRandom(front);
+  // (a village or a wood is worth to whoever holds it what he has had the time to make of it)
+  const hold = 1 + (holdAt(own, lane.at + go * 0.3 - (go < 0 ? 0.001 : 0)) - 1) * (WAR.RAW + (1 - WAR.RAW) * foe[DUG]), noise = 0.85 + 0.3 * nextRandom(front);
   const odds = strikeOf(row) * op.luck * noise / holdOut(foe, hold, behind[foeSide]);
   const lost = Math.min(WAR.LOSS_MOST, WAR.LOSS_ATTACK / Math.max(0.35, odds)) * T, foeLost = Math.min(WAR.LOSS_MOST, WAR.LOSS_DEFEND * odds) * T * (op.crossing ? 0.4 : 1);
   row[MEN] *= 1 - lost;

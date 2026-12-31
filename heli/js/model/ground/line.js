@@ -40,10 +40,19 @@ function stepsOf(front, land, out) {
   return out;
 }
 const spot = [0, 0];
+/** Puts a point on the edge of the map that is nearest to it: the outermost columns run along it, give or take the rounding of a bake. */
+function toEdge(point, halfW, halfH) {
+  if (halfW - Math.abs(point[0]) < halfH - Math.abs(point[1])) point[0] = Math.sign(point[0]) * halfW;
+  else point[1] = Math.sign(point[1]) * halfH;
+}
 /** The points of the line, [x, z, x, z ...]: the columns' in their order, then the coast, from where the last column meets it. */
 function pointsOf(land, steps) {
-  const { lanes: { columns, coast, onColumn } } = land, out = [];
-  for (let c = 0; c < columns; c++) { onColumn(c, steps[c], spot); out.push(spot[0], spot[1]); }
+  const { lanes: { columns, coast, onColumn, worldWM, worldHM } } = land, out = [];
+  for (let c = 0; c < columns; c++) {
+    onColumn(c, steps[c], spot);
+    if (!c || (c === columns - 1 && !coast.length)) toEdge(spot, worldWM / 2, worldHM / 2);
+    out.push(spot[0], spot[1]);
+  }
   if (!coast.length) return Float64Array.from(out);
   let near = 0, best = Infinity;
   coast.forEach(([x, z], i) => { const d = Math.hypot(x - spot[0], z - spot[1]); if (d < best) { best = d; near = i; } });

@@ -27,7 +27,8 @@ function shut(front, land, one, kinds, hours, fallbackH) {
 export function hurtLane(lane, side, what, amount, shock = 0) {
   const row = lane.side[side], { op } = lane;
   row[what] = round(Math.max(0, row[what] - amount));
-  if (!op || op.side !== side || !shock) return;
+  if (!op || !shock) return;
+  if (op.side !== side) { op.luck = round(op.luck * WAR.BACKED ** shock); return; }
   op.hurt = round(op.hurt + shock);
   op.luck = round(op.luck * WAR.SHOT.LUCK ** shock);
 }

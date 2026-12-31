@@ -286,6 +286,8 @@ for (let c = 0; c < columnsN; c++) {
   while (points.length < hi + 1 && points.length) points.push(points[points.length - 1]);
   columns.push({ points: LEVELS.map((level, k) => points[Math.min(points.length - 1, Math.max(0, k - lo))]), lo, hi });
 }
+// the first and the last column run along the map's edge, so that the line always ends on it
+for (const c of coast ? [0] : [0, columnsN - 1]) columns[c].points = columns[c].points.map(toEdge);
 // a way that ran dry in a narrow tongue of the line is laid between its neighbours' that did not
 for (let k = 0; k < LEVELS.length; k++) for (let c = 0; c < columnsN; c++) {
   const dead = one => k < one.lo || k > one.hi;
@@ -347,7 +349,7 @@ for (let pass = 0; pass < 160; pass++) for (let k = 0; k < LEVELS.length; k++) {
   }
 }
 // what is still turned over near the line is tried a little to every side
-for (let pass = 0; pass < 60; pass++) for (let k = 0; k < LEVELS.length; k++) for (let c = 0; c < columnsN; c++) {
+for (let pass = 0; pass < 60; pass++) for (let k = 0; k < LEVELS.length; k++) for (let c = 1; c + 1 < columnsN; c++) {
   const own = columns[c];
   if (k === ZERO || k < own.lo || k > own.hi || ![[c - 1, k - 1], [c, k - 1], [c - 1, k], [c, k]].some(([c1, k1]) => c1 >= 0 && c1 + 1 < columnsN && k1 >= 0 && k1 + 1 < LEVELS.length && fieldAt(c1, k1) < 0.08)) continue;
   const was = own.points[k], ways = 8;

@@ -4,7 +4,7 @@
 //   war      v, seed, hours (since the first morning), ticks (how many times the rules were worked out), pool: for each side
 //            [squads, vehicles] in reserve for all fronts, news: what has happened and not been fetched, fronts
 //   front    id, seed (its own run of chance), version (goes up when its line moves), lanes, plan: for each side the hour it looks for a
-//            place to attack, moves: [version, x0, z0, x1, z1] in cells of the held layer, taken: villages that are not whose they were
+//            place to attack, focus: [lane, until]: where the player has just broken up an attack, and ours look for a way back, moves: [version, x0, z0, x1, z1] in cells of the held layer, taken: villages that are not whose they were
 //            on the first day, sites: for each of the region's sites [the hour it works again, 0 clear 1 threatened 2 lost], hits: { id: [damage, hour] }
 //   lane     at (the step the line stands at), shown (where it is drawn), side: [ours, theirs], each a row of numbers (numbers.js:
 //            MEN and so on), op: the attack under way or null, rest: for each side the hour from which it can attack again, dry: hours each has
@@ -27,7 +27,7 @@ function newLane(front) {
   return { at: 0, shown: 0, side: [row(WAR.NORM[0]), row(WAR.NORM[1])], op: null, rest: [0, 0], dry: [0, 0], head: null };
 }
 export function newFront(id, seed) {
-  const front = { id, seed: seed | 0, version: 1, lanes: [], plan: [0, 0], moves: [], taken: [], sites: [], hits: {} };
+  const front = { id, seed: seed | 0, version: 1, lanes: [], plan: [0, 0], focus: [-1, 0], moves: [], taken: [], sites: [], hits: {} };
   const { list, lanes } = landOf(id);
   front.lanes = list.map(() => newLane(front));
   front.sites = lanes.sites.map(() => [0, 0]);
@@ -69,6 +69,7 @@ function mendFront(was, id, seed, hours) {
   const front = {
     id, seed: Number.isFinite(was.seed) ? was.seed | 0 : fresh.seed, version: Math.max(1, Math.round(number(was.version, 1, 1e9, 1))), lanes: list.map((own, l) => mendLane(was.lanes[l], own, fresh.lanes[l], hours)),
     plan: pair(was.plan, 0, 1e7, fresh.plan.map(v => round(v + hours))),
+    focus: pair(was.focus, -1, 1e7, [-1, 0]),
     moves: Array.isArray(was.moves) ? was.moves.filter(row => Array.isArray(row) && row.length === 5 && row.every(Number.isFinite)).slice(-WAR.MOVES) : [],
     taken: Array.isArray(was.taken) ? [...new Set(was.taken.filter(index => Number.isInteger(index) && index >= 0 && index < lanes.villages.length))] : [],
     sites: lanes.sites.map((site, i) => { const row = Array.isArray(was.sites) && was.sites.length === lanes.sites.length ? was.sites[i] : null; return row ? [number(row[0], 0, 1e7, 0), [0, 1, 2].includes(row[1]) ? row[1] : 0] : [0, 0]; }),

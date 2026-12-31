@@ -38,7 +38,9 @@ function wish(war, front, own, l, side, hours, behind) {
   score *= clamp(1 - aheadOf(front, l, side) * 0.16, 0.05, 2.2);
   // ground of ours that they took is what we want back; ours beyond the first day's line we want less and less
   const over = lane.at * go;
-  if (side === US) score *= over < 0 ? 1 + 0.35 * Math.min(5, -over) : Math.max(0.04, 1 - WAR.OVER_THE_LINE * (over + 2));
+  if (side === US && own.villages.some(one => front.taken.includes(one.index) && one.step > 0 && (one.step - lane.at) * go > 0)) score *= WAR.TAKEN;
+  if (side === US && front.focus[1] > hours && Math.abs(front.focus[0] - l) <= 1) score *= WAR.FOCUS;
+  if (side === US) score *= over < 0 ? 1 + WAR.WANT_BACK * Math.min(6, -over) : Math.max(0.04, 0.8 - WAR.OVER_THE_LINE * over);
   return score;
 }
 function pick(front, scores) {
