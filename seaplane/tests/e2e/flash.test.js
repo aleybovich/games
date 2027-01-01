@@ -144,8 +144,19 @@ test('after a lost WebGL context the picture comes back as it was', async () => 
   await game.evaluate(() => window.SeaplaneSim.debug.loadTerrain());
   await game.evaluate(() => { renderFrame(1 / 60); renderFrame(1 / 60); });
   const before = await game.evaluate(pictureNow);
+  const lightTable = () => {
+    const table = scene.environmentBRDFTexture.getInternalTexture();
+    return Array.from(engine._readTexturePixelsSync(table, table.width, table.height));
+  };
+  const tableBefore = await game.evaluate(lightTable);
+  // what lit surfaces need is there at once: nothing lit is left out of the first picture
+  await game.evaluate(() => {
+    engine.onContextRestoredObservable.addOnce(() => { window.tableReady = scene.environmentBRDFTexture.isReady(); });
+  });
   await game.evaluate(loseAndRestoreContext);
   const after = await game.evaluate(pictureNow);
+  assert.equal(await game.evaluate(() => window.tableReady), true, 'the light table is back with the context');
+  assert.deepEqual(await game.evaluate(lightTable), tableBefore, 'the light table has the same numbers');
   const counts = await game.evaluate(() => ({ ...CONTEXT_LOSS }));
   assert.deepEqual(counts, { lost: 1, restored: 1 });
   // without the textures that live only on the GPU the sky had no clouds and the water no ripples: a difference of

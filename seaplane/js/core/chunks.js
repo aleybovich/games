@@ -88,6 +88,7 @@ function chunkIndices(n){
   }
   return new Uint16Array(idx);
 }
+const CABIN_MODEL_MIN_SEGS=32; // coarser chunks get the far cabin and landmark models
 function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
   const step=S/n,ox=cx*S,oz=cz*S,W=n+3;const H=new Float32Array(W*W);let hmax=-1e9;
   for(let j=0;j<W;j++)for(let i=0;i<W;i++){const h=terrainHeight(ox+(i-1)*step,oz+(j-1)*step);H[j*W+i]=h;if(h>hmax)hmax=h;}
@@ -115,6 +116,11 @@ function buildChunkData(cx,cz,n,S,treeMode,rocks,dens){
     nor[sv*3]=nor[k*3];nor[sv*3+1]=nor[k*3+1];nor[sv*3+2]=nor[k*3+2];spl[sv*4]=spl[k*4];spl[sv*4+1]=spl[k*4+1];sv++;
   }
   out.pos=pos;out.nor=nor;out.spl=spl;transfer.push(pos.buffer,nor.buffer,spl.buffer);
+  if(landmark&&landmark.kind==='glacier'){
+    const ground=chunkMeshGround(out,S);
+    out.ice=buildGlacier(landmark,(x,z)=>ground(x+landmark.x-ox,z+landmark.z-oz),n>=CABIN_MODEL_MIN_SEGS,out);
+    for(const data of Object.values(out.ice.mesh))transfer.push(data.buffer);
+  }
   const hAt=(x,z)=>{const fx=x/step+1,fz=z/step+1;const i0=Math.floor(fx),j0=Math.floor(fz);const tx=fx-i0,tz=fz-j0;
     return lerp(lerp(H[j0*W+i0],H[j0*W+i0+1],tx),lerp(H[(j0+1)*W+i0],H[(j0+1)*W+i0+1],tx),tz);};
   const slopeAt=(x,z)=>{const e=Math.max(step,6);return (Math.abs(hAt(Math.min(S-0.1,x+e),z)-hAt(Math.max(0,x-e),z))+Math.abs(hAt(x,Math.min(S-0.1,z+e))-hAt(x,Math.max(0,z-e))))/(2*e);};
@@ -173,6 +179,7 @@ const WORKER_SRC=[TERRAIN_SRC,
   createLandmarkSearch.toString(),'const landmarkSites=createLandmarkSearch(terrainHeight,cabinSites.chunkMayHaveCabin,'+JSON.stringify(LANDMARK_KEEP_OUT)+');',
   findLandmark.toString(),instancesClearOfLandmark.toString(),
   findCabin.toString(),instancesClearOfCabin.toString(),'const HOME_CLEARING='+JSON.stringify(HOME_CLEARING)+';',instancesClearOfHome.toString(),treesClearOfCabin.toString(),rocksClearOfCabin.toString(),
+  'const CABIN_MODEL_MIN_SEGS='+CABIN_MODEL_MIN_SEGS+';',chunkMeshGround.toString(),GLACIER_SRC,
   chunkEdges.toString(),buildChunkData.toString(),buildMapTile.toString(),
   'onmessage=e=>{const d=e.data;if(d.cabinQuery){postMessage({cabinQuery:1,cx:d.cx,cz:d.cz,cabin:findCabin(d.cx,d.cz,d.size)});return;}if(d.map){const px=buildMapTile(d.tx,d.tz,d.T,d.R);postMessage({map:1,tx:d.tx,tz:d.tz,T:d.T,px},[px.buffer]);return;}const r=buildChunkData(d.cx,d.cz,d.segs,d.size,d.trees,d.rocks,d.dens);r.out.id=d.id;postMessage(r.out,r.transfer);};'].join('\n');
 let worker=null;const syncQueue=[];
@@ -265,11 +272,10 @@ function onChunkData(d){
 function disposeChunk(rec){removeNode(rec.group);SIM.emit('chunk:remove',rec);}
 
 /* ---- cabins on loaded chunks ---- */
-const CABIN_MODEL_MIN_SEGS=32; // coarser chunks (the far rings) get the far model (buildFarCabin): their ground is too rough to stand on
 
 // Height of a chunk's terrain as it is drawn (exact on its triangles) at chunk-local x,z. `d` is the worker's chunk data.
-function chunkMeshGround(d){
-  const n=d.n,step=CH.size/n,pos=d.pos;
+function chunkMeshGround(d,size=CH.size){
+  const n=d.n,step=size/n,pos=d.pos;
   const node=(i,j)=>pos[(j*(n+1)+i)*3+1];
   return (x,z)=>{
     const fx=clamp(x/step,0,n-1e-6),fz=clamp(z/step,0,n-1e-6);
@@ -310,7 +316,7 @@ function buildLandmarkModel(rec,d){
   if(chunks.get(chunkKey(rec.cx,rec.cz))!==rec)return null;
   const ox=rec.cx*CH.size,oz=rec.cz*CH.size;
   const meshGround=chunkMeshGround(d);
-  const built=buildLandmark(d.landmark,(x,z)=>meshGround(x-ox,z-oz),d.n>=CABIN_MODEL_MIN_SEGS,rec);
+  const built=buildLandmark(d.landmark,(x,z)=>meshGround(x-ox,z-oz),d.n>=CABIN_MODEL_MIN_SEGS,rec,d.ice);
   built.group.position.set(built.origin.x-ox,0,built.origin.z-oz);
   built.group.parent=rec.group;
   return built.group;

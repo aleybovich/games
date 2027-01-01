@@ -9,7 +9,7 @@ import { loadTerrain } from './helpers/load-terrain.js';
 
 const { terrainHeight, createCabinSiteSearch } = loadTerrain();
 loadClassicScripts('js/core/landmark-sites.js', 'js/core/dock-model.js', 'js/core/dock-collision-model.js', 'js/core/structure-model.js',
-  'js/core/settlement-model.js', 'js/core/outpost-model.js', 'js/core/landmark-model.js');
+  'js/core/settlement-model.js', 'js/core/outpost-model.js', 'js/core/landmark-model.js', 'js/core/glacier-model.js');
 const G = globalThis;
 const SETTLEMENT_LOOK = vm.runInThisContext('SETTLEMENT_LOOK');
 
@@ -96,6 +96,83 @@ test('a glacier is a surface over its valley that faces up, lies on or above the
     const bergs = G.layoutIcebergs(glacier);
     assert.equal(bergs.solids.length > 0, glacier.bergs.length > 0, 'icebergs are solid');
   }
+});
+
+test('all six surveyed glaciers fit their valleys, close at the rim and keep the same bergs at both levels', () => {
+  for (const [cx, cz] of [[12,-12], [-9,-5], [-20,-2], [-2,1], [2,16], [-8,18]]) {
+    const l = search.findLandmark(cx, cz, CHUNK_M), ground = groundOf(l);
+    assert.equal(l.kind, 'glacier');
+    const near = G.buildGlacier(l, ground, true);
+    const far = G.buildGlacier(l, ground, false);
+    assert.deepEqual(far.solids, near.solids);
+    assert.equal(near.solids.length, l.bergs.length, 'only the recorded bergs are solid');
+    near.solids.forEach((post, i) => {
+      assert.equal(post.x, l.bergs[i].x - l.x);
+      assert.equal(post.z, l.bergs[i].z - l.z);
+      assert.ok(post.y0 < 0 && post.y1 > 0 && post.r <= l.bergs[i].r);
+    });
+    assert.ok(far.mesh.positions.length < near.mesh.positions.length / 2);
+    for (const { mesh } of [near, far]) {
+      const count = mesh.positions.length / 3;
+      assert.ok(count < 45000, l.id + ' vertex budget');
+      assert.ok(mesh.indices instanceof Uint16Array && mesh.indices.every(i => i < count));
+      assert.ok(mesh.normals.length === count * 3 && mesh.normals.every(Number.isFinite));
+      assert.ok(mesh.colors.length === count * 4 && mesh.colors.every(Number.isFinite));
+      assert.ok(mesh.positions.every(Number.isFinite));
+    }
+    const top = G.glacierSurface(l, ground), rim = top.front.rim;
+    for (const p of rim) {
+      const y = ground(p.x, p.z);
+      if (y >= 0) assert.equal(p.bank, 1, 'no wave notch or lean over land');
+      if (y >= 0 && p.edge > 0.75) assert.ok(p.y < y + 4, 'dry ends descend into the moraine');
+    }
+    const start = top.front.faceStart * 3;
+    assert.deepEqual(top.positions.slice(start, start + rim.length * 3), top.positions.slice(0, rim.length * 3));
+    for (let i = 0; i < start; i += rim.length * 3) {
+      for (const j of [i, i + (rim.length - 1) * 3]) {
+        assert.ok(top.positions[j + 1] < ground(top.positions[j], top.positions[j + 2]), 'edge is buried');
+      }
+    }
+  }
+});
+
+test('névé spreads uphill and across the head on the terrain itself at every detail level', () => {
+  for (const [cx, cz] of [[12,-12], [-9,-5], [-20,-2], [-2,1], [2,16], [-8,18]]) {
+    const l = search.findLandmark(cx, cz, CHUNK_M);
+    const ground = groundOf(l), sections = G.glacierSections(l, ground), head = sections.at(-1);
+    for (const n of [16, 32, 64, 128]) {
+      const count = (n + 1) ** 2, pos = new Float32Array(count * 3), spl = new Uint8Array(count * 4);
+      const step = CHUNK_M / n;
+      for (let k = 0; k < count; k++) {
+        pos[k * 3 + 1] = terrainHeight(cx * CHUNK_M + k % (n + 1) * step, cz * CHUNK_M + Math.floor(k / (n + 1)) * step);
+        spl[k * 4] = 47;
+        spl[k * 4 + 1] = 135;
+      }
+      G.glacierCover(l, sections, { n, pos, spl }, G.makeNoise(G.landmarkSeed(l) + 188));
+      let left = Infinity, right = -Infinity, uphill = 0, grit = 0;
+      for (let k = 0; k < count; k++) {
+        const i = k % (n + 1), j = Math.floor(k / (n + 1));
+        const snow = spl[k * 4 + 2], till = spl[k * 4 + 3];
+        assert.equal(spl[k * 4], 47);
+        assert.equal(spl[k * 4 + 1], 135);
+        if (!i || !j || i === n || j === n) assert.equal(snow + till, 0, 'clean chunk seam');
+        if (till > 0 && snow === 0) grit++;
+        if (snow < 112) continue;
+        const x = cx * CHUNK_M + i * step - l.x - head.x, z = cz * CHUNK_M + j * step - l.z - head.z;
+        const across = z * head.tx - x * head.tz;
+        left = Math.min(left, across);
+        right = Math.max(right, across);
+        uphill = Math.max(uphill, x * head.tx + z * head.tz);
+      }
+      assert.ok(grit > 0 && uphill > 30 && right - left > head.left + head.right, l.id + ' at ' + n);
+    }
+  }
+});
+
+test('building a glacier for the same terrain is repeatable', () => {
+  const l = search.findLandmark(-2, 1, CHUNK_M);
+  const build = () => G.buildGlacier(l, groundOf(l), true);
+  assert.deepEqual(build(), build());
 });
 
 test('a waterfall is a ribbon from its lip to its foot that faces the fjord, with texture coordinates that run down it', () => {

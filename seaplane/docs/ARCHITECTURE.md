@@ -561,7 +561,9 @@ under memory pressure or after a long time in the background; any browser when i
 lost the canvas is blank: dark here, the page behind it is `#0b1418` and the canvas has no alpha. Babylon.js then
 sets itself up again: points, textures, render targets, programs, and the generated textures (`textures.js`). What the
 game draws by itself it draws again (`context-restore.js`): the environment map, and the water's height map is sent
-again; the first frame after it is the picture from before (the test compares them). `CONTEXT_LOSS.lost` / `.restored` count the events.
+again. Babylon.js unpacks its light table (`scene.environmentBRDFTexture`) from a PNG over several frames and leaves
+out everything lit until then, so `keepLightTable()` keeps its numbers while the game loads and it is back at once.
+The first frame after it is the picture from before (the test compares them). `CONTEXT_LOSS.lost` / `.restored` count the events.
 
 **The flash log** (`js/core/flash-probe-model.js`, pure, unit-tested; `js/core/flash-probe.js`). For a fault that only
 a real device shows. Off by default, and then it is nothing but one `null` check per frame (no listener, no element,
@@ -1339,21 +1341,40 @@ The shapes are numbers first (`js/core/landmark-model.js`, pure, unit-tested: su
 indices fitted to a ground function; built things as structure layouts), drawn by `js/core/landmark-view.js` as a
 job of its own after the chunk has joined the scene (`chunk-arrivals.js`, like a cabin), fitted to the chunk's
 ground as drawn, with a simpler model on chunks coarser than 32 segments. One to four draw calls each. What is
-built uses the cabins' timber and glass materials; ice, the spring's water and the stacks' grass the same program
-with other numbers; the stacks' rock is the boulders' material. The two programs that are new (the waterfall's
-streaks, which scroll down one shared texture, and the lighthouse's beam and flash) are compiled while the game
+built uses the cabins' timber and glass materials. The spring's water and the stacks' grass use the same program
+with other numbers; the stacks' rock is the boulders' material. The ice, the waterfall's streaks (which scroll down one
+shared texture) and the lighthouse's beam and flash all have their programs compiled while the game
 loads (`addWarmUpMaterials`), so a landmark coming into view compiles nothing (`tests/e2e/landmarks.test.js`).
 What moves: the lighthouse's two beams turn once in seven seconds and its lamp flashes as a beam sweeps past the
 eye, dark by day and on with the cabin windows (`cabinGlowShown`); mist at a waterfall's foot and down its face
 and steam over a hot spring's pools are particles of the core's `spray` and `smoke` systems, made only within
 3.6 km of the camera (`LANDMARK_FX`). Trees and boulders keep off a landmark (`keepsClearOfLandmark`).
-How they read from the air (`LANDMARK_LOOK`): the **glacier** fills its valley to a level that follows the floor
-smoothed (deep at the snout, thin up high), reaching out until the walls rise through it, so the terrain draws its
-edge; its width changes gradually and never folds over on a bend. Its surface is crowned and bowed down-valley,
-banded (ogives) below and snowy above, with a dark medial-moraine stripe, broken crevasse fields where it steepens
-and along its sides, grit where it lies thin, a band of grey rubble draped along each side (lateral moraine), a
-stepped, pillared blue-white calving front into the water, and bergs, slabs and brash ice floating off it. The
-**sea stacks** are faceted, leaning, uneven columns, dark and wet up to 1 m above the water, paler above, grass on
+
+**Glaciers** use the original record (`path` and `bergs`). The terrain worker runs `buildGlacier`
+(`js/core/glacier-model.js`) on the actual triangles from `chunkMeshGround`. It sends positions, normals, colours
+and indices as transferable buffers in `d.ice.mesh`, separate from the saved landmark. The normal arrival job
+attaches them to one opaque shadow-receiving mesh and registers the bergs. Only near models cast shadows.
+Keep new model helpers in `GLACIER_SRC` for the worker. The synchronous fallback runs the same functions.
+
+The smoothed valley sections stop at the first bank, drop or inside bend. Rows bend downstream, with narrow
+paired shoulders around deep transverse fractures. Slope and distance to the front control breakup, snow
+softens the head, and rock fragments sit on a meandering medial moraine and the banks of till. The last ice
+towers and the cliff share a rim. A finer grid below it carries tilted shear faces and a wave-cut foot.
+At the beach the rim steps down, its base spreads out over a buried scree toe and the wave notch closes.
+At the head the ice thins into a wider snowfield. `glacierCover` writes snow and grit weights into the two
+spare channels of the chunk's existing `splat` buffer. The outer row stays clear. `terrain-material.js` breaks
+the deposits up with slope, rock and snow textures on the ground itself, so even coarse terrain needs no
+overlapping snow mesh. Uneven till ridges and scattered stones give the margins relief in the ice draw call.
+
+Loose ice uses irregular tilted rings. Only the bergs from the site record have collision posts. Brash, till
+and the ice cliff add no collision volumes. The same seed places the bergs on both sides of the 32-cell detail
+threshold. `js/core/glacier-material.js` uses world-space noise, bedding, narrow cracks and a blue fill on broken
+edges within the standard PBR material. It goes through the usual shadow, cloud, night, mirror and haze passes.
+Use `node tests/harness/landmark-shots.mjs --only glacier --glacier all --views air` for the six surveyed sites.
+A chunk pair such as `--glacier -9,-5` selects one site. Use `head` and `shore` to inspect the snowfield and the
+beach contact up close. Other views include `above`, `close`, `far` (3 km), `cloud` (overcast) and `night`.
+
+The **sea stacks** are faceted, leaning, uneven columns, dark and wet up to 1 m above the water, paler above, grass on
 top. The **hot spring** is five terraced turquoise pools with white and orange mineral rims, steaming.
 A lighthouse, the sea stacks, icebergs, a wreck's hull and a cannery's walls and piles are **solid**
 (`registerDockSolids`, with what each is, so a crash reads "Struck the lighthouse", "Struck rocks", "Struck ice",

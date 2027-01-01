@@ -127,6 +127,9 @@ test('Turbo moves time, not the aircraft: same place and size on screen, same ai
   const baseSize = mean('sizePx'), baseDist = mean('dist'), baseCx = mean('cx'), baseCy = mean('cy'), baseKt = mean('kt');
   const baseRpm = mean('rpm'), baseHours = mean('hours');
   assert.ok(baseHours > 0, 'the clock runs');
+  // measured through the camera as it stands now: through the last drawn picture's it was a speck of 2 px, far away
+  assert.ok(baseSize > 100 && baseCx > 0 && baseCx < 844 && baseCy > 0 && baseCy < 390,
+    `the aircraft is in the picture: ${baseSize.toFixed(0)} px at ${baseCx.toFixed(0)},${baseCy.toFixed(0)}`);
   const rates = frames.map(f => f.rate);
   assert.ok(rates.includes(2) && rates.includes(4) && rates.includes(8), `the ramp was flown: ${[...new Set(rates)]}`);
   assert.equal(frames[frames.length - 1].rate, 1, 'back to 1x after the release');

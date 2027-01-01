@@ -5,8 +5,8 @@
    at dusk and at night, the waterfall's falling streaks and its mist, the hot spring's steam.
 
    Cost: a landmark is one to three draw calls (the lighthouse two more for its light). What is built (tower, wreck,
-   cannery) uses the cabins' timber and glass; ice, the spring's water and the stacks' grass use the same program
-   with other numbers; the stacks' rock is the boulders' material. The two programs that are new (the waterfall's
+   cannery) uses the cabins' timber and glass; the spring's water and the stacks' grass use the same program
+   with other numbers; the stacks' rock is the boulders' material. The custom programs (ice, the waterfall's
    streaks, the lighthouse's beam and halo) are compiled while the game loads (js/core/warmup.js): nothing here
    compiles a shader in the middle of a flight. Built things are solid through js/core/dock-collision.js. */
 
@@ -67,7 +67,7 @@ function beamTexture(){
   return canvasTexture(c,{linear:true,name:'beam'});
 }
 const landmarkMats={
-  ice:surface({name:'ice',roughness:0.62}),
+  ice:surface({name:'ice',roughness:0.77,env:0.52}),
   spring:surface({name:'spring',roughness:0.16}),
   // what lies on the ground: a spring's mineral terraces, the shingle under a wreck
   ground:surface({name:'shingle',roughness:0.95}),
@@ -76,6 +76,7 @@ const landmarkMats={
   fall:surface({name:'waterfall',map:waterfallTexture(),color:0xc9d6df,seeThrough:true,depthWrite:false,roughness:0.55}),
   beam:glow({name:'beam',map:beamTexture(),haze:false,opacity:0}),
 };
+addSurfaceShader(landmarkMats.ice,GLACIER_SHADER);
 addSurfaceShader(landmarkMats.rock,ROCK_SHADER);
 // one of these per lighthouse (each flashes by itself); the same program for all
 function flashMaterial(){return glow({name:'flash',map:cabinMats.halo.albedoTexture,opacity:0});}
@@ -85,8 +86,7 @@ addWarmUpMaterials(Object.values(landmarkMats));
 const LANDMARK_STRUCK={lighthouse:'the lighthouse',stacks:'rocks',glacier:'ice',wreck:'the wreck',cannery:'the cannery'};
 
 /* ---- numbers to shape ---- */
-// The shape of a surface of js/core/landmark-model.js: with smooth normals, or, faceted, every triangle flat (rock and
-// ice are angular).
+// The shape of a surface of js/core/landmark-model.js: with smooth normals, or, faceted, every triangle flat.
 function surfaceShape(surface,faceted){
   const s=Shape.of(surface.positions,surface.indices,{colors:surface.colors,uvs:surface.uvs});
   return faceted?s.flat():s;
@@ -225,13 +225,10 @@ const LANDMARK_BUILDERS={
     addLandmarkEmitter(rec,'mist',F.mistPerS,x+fall.foot.x,fall.foot.y,z+fall.foot.z);
     addLandmarkEmitter(rec,'veil',F.veilPerS,x+fall.lip.x,fall.lip.y,z+fall.lip.z,x+fall.foot.x,fall.foot.y+6,z+fall.foot.z);
   },
-  glacier(built,landmark,ground,detail){
-    landmarkMesh(built,surfaceShape(glacierSurface(landmark,ground),true),landmarkMats.ice,false);
-    landmarkMesh(built,surfaceShape(glacierRubbleSurface(landmark,ground),true),landmarkMats.ground,false);
-    const bergs=layoutIcebergs(landmark);
-    if(!bergs.shell.length)return;
-    landmarkMesh(built,dockShape(bergs.shell),landmarkMats.ice,detail);
-    for(const solid of bergs.solids)registerDockSolids(built.group,{timber:[solid]},LANDMARK_STRUCK.glacier);
+  glacier(built,landmark,ground,detail,rec,ice){
+    const shape=Object.assign(new Shape(),ice.mesh);
+    landmarkMesh(built,shape,landmarkMats.ice,detail);
+    for(const solid of ice.solids)registerDockSolids(built.group,{timber:[solid]},LANDMARK_STRUCK.glacier);
   },
   hotspring(built,landmark,ground,detail,rec){
     const spring=hotSpringSurface(landmark,ground);
@@ -258,10 +255,10 @@ const LANDMARK_BUILDERS={
  * detail: false for the far level of detail; rec: the chunk it belongs to (its mist and steam go when the chunk
  * does). Returns { group, origin: { x, z } }: place the group at origin (y = 0) in the world.
  */
-function buildLandmark(landmark,groundAt,detail,rec){
+function buildLandmark(landmark,groundAt,detail,rec,ice){
   const built={group:group(null,'landmark'),origin:{x:landmark.x,z:landmark.z}};
   built.group.metadata={far:!detail};
   const ground=(x,z)=>groundAt(landmark.x+x,landmark.z+z);
-  LANDMARK_BUILDERS[landmark.kind](built,landmark,ground,detail,rec);
+  LANDMARK_BUILDERS[landmark.kind](built,landmark,ground,detail,rec,ice);
   return built;
 }

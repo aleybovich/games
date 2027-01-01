@@ -4,7 +4,7 @@
 /* ---- terrain material: per-pixel splatting of procedural textures ---- */
 const TERR_PARS=`
 uniform sampler2D tGrass,tForest,tRock,tSand,tPebble,tSnow,tCanopy;
-varying vec3 vSplat;float terrainRoughness=1.0;
+varying vec4 vSplat;float terrainRoughness=1.0;
 vec4 tex2(sampler2D t,vec2 p,float s){vec4 a=texture2D(t,p*s);vec4 b=texture2D(t,p*s*0.231+0.37);return mix(a,b,0.4);}
 vec4 triRock(vec3 P,vec3 N,float s){vec3 w=pow(abs(N),vec3(4.0));w/=dot(w,vec3(1.0));
   return texture2D(tRock,P.zy*s)*w.x+texture2D(tRock,P.xz*s)*w.y+texture2D(tRock,P.xy*s)*w.z;}
@@ -38,6 +38,17 @@ float wRo=clamp(smoothstep(0.34,0.62,slope+(mac2-0.5)*0.18+(mC.r-0.5)*0.10+(mB.r
 float rbw=mix(0.15,0.38,far);float rb=smoothstep(0.5-rbw,0.5+rbw,wRo+(cRo.a-c.a)*0.35*(1.0-far*0.7));c=mix(c,cRo,rb);
 float wSn=smoothstep(455.0,540.0,hh+(mac-0.5)*130.0+(mB.b-0.5)*80.0+(mC.g-0.5)*30.0)*(1.0-smoothstep(0.40,0.66,slope+(mC.b-0.5)*0.12));
 float sb=smoothstep(0.3,0.7,wSn+(cSn.a-0.5)*0.4);c=mix(c,cSn,sb);
+// Glacier deposits share the ground's normals, depth, lighting and texture filtering.
+if(vSplat.b+vSplat.a>0.0){
+  float grain=(mC.a-0.5)*0.68+(cPe.a-0.5)*0.57+(mB.b-0.5)*0.67;
+  float debris=smoothstep(0.2,0.79,vSplat.a+grain)*smoothstep(0.0,0.18,vSplat.a)*smoothstep(-0.5,1.8,hh);
+  c=mix(c,mix(cRo,cPe,0.38)*vec4(0.69,0.66,0.61,1.0),debris);
+  float drift=vSplat.b+(mB.a-0.5)*0.94+(mC.b-0.5)*0.69+(cSn.a-0.5)*0.44;
+  drift-=smoothstep(0.19,0.53,slope)*(0.77-0.58*smoothstep(0.88,1.0,vSplat.b));
+  float firn=smoothstep(0.31,0.62,drift)*smoothstep(0.015,0.29,vSplat.b);
+  sb=max(sb,firn);
+  c=mix(c,cSn*vec4(1.01,1.01,1.02,1.0),firn);
+}
 float wet=1.0-smoothstep(-0.2,0.9+sn*0.3,hh);c.rgb*=mix(1.0,0.48,wet);
 float uw=clamp(-hh/10.0,0.0,1.0);c.rgb=mix(c.rgb,c.rgb*vec3(0.30,0.52,0.52),uw);
 c.rgb*=mix(1.0,0.80,wFor*(1.0-rb)*(1.0-canF));
@@ -57,6 +68,6 @@ terrainMat.metallicF0Factor=0.45;
 addSurfaceShader(terrainMat,{
   name:'Terrain',defines:{TERRAIN:true},attributes:['splat'],
   textures:{tGrass:()=>TT.grass,tForest:()=>TT.forest,tRock:()=>TT.rock,tSand:()=>TT.sand,tPebble:()=>TT.pebble,tSnow:()=>TT.snow,tCanopy:()=>TT.canopy},
-  vertex:{DEFINITIONS:'attribute vec4 splat;varying vec3 vSplat;\n',MAIN_END:'vSplat=splat.rgb;\n'},
+  vertex:{DEFINITIONS:'attribute vec4 splat;varying vec4 vSplat;\n',MAIN_END:'vSplat=splat;\n'},
   fragment:{DEFINITIONS:TERR_PARS,BEFORE_LIGHTS:TERR_MAP,UPDATE_METALLICROUGHNESS:'metallicRoughness.g=terrainRoughness;\n'},
 });

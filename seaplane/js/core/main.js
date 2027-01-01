@@ -244,6 +244,6 @@ resize();resetPlane(START.x,START.z,START.heading);updateFlapsUI();
   const stepB=()=>{integrateArrivedChunks(CHUNK_ARRIVALS.bootBudgetMs);const r=updateChunks(st.pos);const done=r.total-r.missing;$('loadbar').style.width=(done/r.total*100)+'%';
     if((r.missing>0||chunkArrivalsWaiting()>0)&&performance.now()-t0<60000){setTimeout(stepB,120);return;}
     sendHeightMap();
-    bootPicture(performance.now(),()=>{$('loading').hidden=true;openMenu(false);requestAnimationFrame(t=>{last=t;frame(t);});});};
+    bootPicture(performance.now(),()=>{keepLightTable();$('loading').hidden=true;openMenu(false);requestAnimationFrame(t=>{last=t;frame(t);});});};
   stepB();
 })();

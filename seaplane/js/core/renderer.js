@@ -62,7 +62,9 @@ class ViewCamera extends BABYLON.Camera{
     return out.set(x*m[0]+y*m[4]+z*m[8],x*m[1]+y*m[5]+z*m[9],x*m[2]+y*m[6]+z*m[10]);
   }
   // Where a world point is on the screen: x and y -1..1, z 1 when it is behind the camera (a Vec3), else 0.
+  // As the camera stands now: the transformation matrix alone would be the last drawn frame's.
   project(p,out){
+    this.getViewMatrix(true);
     const m=this.getTransformationMatrix().m,w=p.x*m[3]+p.y*m[7]+p.z*m[11]+m[15];
     return out.set((p.x*m[0]+p.y*m[4]+p.z*m[8]+m[12])/w,(p.x*m[1]+p.y*m[5]+p.z*m[9]+m[13])/w,w>0?0:1);
   }
