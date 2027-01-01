@@ -13,6 +13,10 @@ const canvas=document.getElementById('gl');
      the nearest visible distance farther out (camera.minZ below) to keep far shores steady. */
 const engine=new BABYLON.Engine(canvas,false,{antialias:false,alpha:false,depth:false,stencil:false,powerPreference:'high-performance',
   useNDCHalfZRange:true,useLargeWorldRendering:true,useExactSrgbConversions:true,audioEngine:false,doNotHandleTouchAction:true},false);
+/* Babylon.js turns uniform buffers off by the browser's name (every Chrome on a Mac, some on phones). The world's sky, light
+   and haze travel in one (env-uniforms.js) and there is no other way for them, so they are on wherever WebGL 2 is. Before
+   the scene is made: it and its materials look at this once. */
+engine.disableUniformBuffers=false;
 BABYLON.Effect.PersistentMode=true; // a shader program stays when the last thing drawn with it goes: it will be wanted again
 const DEPTH={reversed:engine.isNDCHalfZRange};
 engine.useReverseDepthBuffer=DEPTH.reversed;

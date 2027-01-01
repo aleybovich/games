@@ -42,6 +42,7 @@ const TOUCH_STORAGE = { 'ff.ctl': '"stick"' };
  *              (only when the key is not there yet, so reloads keep what the game saved)
  *   touch      emulate a touch device (default false)
  *   scale      device pixels per CSS pixel (deviceScaleFactor, default 1); 3 is a modern phone
+ *   userAgent  the browser the page thinks it runs in (Babylon.js turns features off by it, tests/e2e/mac-chrome.test.js)
  *   boot       wait for the menu and freeze the sim (default true)
  *   serviceWorkers  'block' (default) or 'allow'
  *   launchArgs  extra command-line switches for the browser (a fake camera for the import, ARCHITECTURE 4.27)
@@ -73,6 +74,7 @@ export class Game {
       deviceScaleFactor: this.options.scale || 1,
       serviceWorkers: this.options.serviceWorkers || 'block',
       permissions: this.options.permissions || [],
+      ...(this.options.userAgent ? { userAgent: this.options.userAgent } : {}),
     });
     await installRoutes(this.context, this.net);
     const storage = { ...DEFAULT_STORAGE, ...(this.options.touch ? TOUCH_STORAGE : {}), ...(this.options.storage || {}) };
