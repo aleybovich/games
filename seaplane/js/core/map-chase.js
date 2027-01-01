@@ -77,6 +77,13 @@ function drawMapAircraftMark(g,x,y,onRim,angle,u,a,isChased,badge){
   else if(isChased)drawMapChaseMark(g,x,y,onRim,angle,u);
   else if(onRim)drawMapAircraftTick(g,x,y,angle,u,a.color);
 }
+// How far (CSS px) the nearest aircraft's mark is from (clientX, clientY), or Infinity with none within reach.
+function mapAircraftTapPx(clientX,clientY){
+  const r=MAP.cv.getBoundingClientRect(),x=clientX-r.left,y=clientY-r.top;
+  const i=mapAircraftHit(CHASE.spots,CHASE.n,MAP_SPOT_STRIDE,x,y,MAP_CHASE_CFG.hitRadiusPx);
+  if(i<0||CHASE.ids[i]==null)return Infinity;
+  return Math.hypot(CHASE.spots[i*MAP_SPOT_STRIDE]-x,CHASE.spots[i*MAP_SPOT_STRIDE+1]-y);
+}
 /* A tap on the map at (clientX, clientY): the aircraft whose mark is nearest within reach is chased; a tap on the one
    chased drops it. -> true when the tap picked or dropped one. */
 function tapMapAircraft(clientX,clientY){

@@ -22,7 +22,8 @@ seaplane/
   css/<feature>.css        one file per feature (empty stubs today), already linked
   js/api/                  the public API, window.SeaplaneSim
     events.js services.js store.js env.js aircraft.js map-layers.js map-target.js map-aircraft.js   pure parts
-                           (unit-tested in Node; map-aircraft.js: the other aircraft on the map and the chase, 4.9)
+                           (unit-tested in Node; map-aircraft.js: the other aircraft on the map and the chase;
+                           map-places.js: the places on the map the pilot can tap, 4.9)
     airframes.js engine-sound.js   the aircraft types as numbers (float points, dock and strike points, where people
                            get on, camera distances, the engine sound's kind), the twin turboprop's sound and a stopped engine's
                            wind-down as heard, pure (4.5)
@@ -104,6 +105,7 @@ seaplane/
     map-chase-model.js     the chase of another aircraft, pure (unit-tested): where a mark is on the map or its rim,
                            which mark a tap picks, the words of its lines and of its end; map-chase.js draws the rim
                            ticks and the ring, takes the tap, and shows the lines and the blue marker (4.9)
+    map-places.js          a tap on a dock on the map: its ring, its lines and their button ("Navigate here", 4.9)
     map-shortcut-model.js  the buttons of the pilot's other aircraft in the map's title bar, pure (unit-tested):
                            where they stand, what a tap does, the icon, the words; map-shortcuts.js builds them and
                            makes the map's camera track the aircraft (4.9)
@@ -1572,9 +1574,11 @@ sim.map.aircraftOutline(model) -> { points: [[x, y]], size }  the shape an aircr
                                                               'seaeagle' (1.3 times the size, its two engines ahead
                                                               of the wing). The traffic's and the company's layers
                                                               draw these (js/api/map-layers.js, plain data)
-sim.map.setTarget({ x, z, y?, label? }, owner = 'feature')   where the pilot is flying to now (world m; y 0: on the water)
+sim.map.setTarget({ x, z, y?, label?, kind? }, owner = 'feature')   where the pilot is flying to now (world m; y 0: on
+                                                              the water); kind 'picked': a place the pilot picked on
+                                                              the map, the same marks in green
 sim.map.clearTarget(owner = 'feature')
-sim.map.target() -> { x, y, z, label, owner } | null          the target shown (a copy)
+sim.map.target() -> { x, y, z, label, owner, kind? } | null   the target shown (a copy)
 sim.map.setMark({ x, z, y?, label?, kind? } | null)           the second mark: one more place beside the target, in
                                                               its own colour (kind 'alert': red, people who need
                                                               help; 'help': pale blue, help on its way). It never
@@ -1595,6 +1599,9 @@ sim.map.followAircraft() -> record | null                     the one chased as 
                                                               gone or a wreck (the HUD calls it, 15 times a second)
 sim.map.aircraftLost(id, reason) -> true when a chase ended   the feature tells that its aircraft `id` is gone for
                                                               good ('wrecked' | 'moored' | 'left' | 'gone')
+sim.map.addPlaces({ list(), offer(place) }) -> remove()       places on the map the pilot can tap (*Places*, below)
+sim.map.readPlaces() -> [place]; sim.map.pickPlace(id | null) -> true when it is picked now
+sim.map.pickedPlace() -> place | null; sim.map.placeOffer()   the place picked, and what can be done with it now
 sim.map.chaseRewindState                                      the chase as rewind state (the core registers it:
                                                               js/api/tasks.js); nothing a feature calls
 ```
@@ -1807,7 +1814,7 @@ bar (with the panel's frame and the chase's lines), or a resize grip.
   dragged back from anywhere by the map itself.
 - Less than the slop is a **tap**: the model's output `tap` with `ax, ay` (client px), `area` (`'map'`, `'bar'`,
   `'grip'`) and `onButton`; `tapNav(o)` in `nav-map-input.js` is the one place taps arrive (a tap on a button is its
-  click; a tap on the map picks an aircraft, *The other aircraft and the chase*; a double tap on the title bar, below).
+  click; a tap on the map picks an aircraft or a dock, *The other aircraft and the chase*, *Places*; a double tap on the title bar, below).
 - **Two fingers pan and zoom together**, the Google Maps way, with no choosing between a pinch and a pan and in any
   order: every move pans the map by the move of the fingers' midpoint and zooms it by the change of their distance,
   about the midpoint, so the place under the fingers stays under them (the caller pans first, then zooms about the
@@ -1937,6 +1944,23 @@ more. It followed again by itself after 12 s, so that a pilot who panned away an
 again; that also took the map away from a pilot who was reading it, and the edge arrow toward the aircraft and the
 button are there for the first. The owner wants a view that stays where it was put, as with the camera (PLAN 62). A pinch about the middle of a following map only zooms and keeps following, as long as its
 midpoint stays in the pan's dead zone. A `reset` (task start, debug reset) follows again at once.
+
+**Places the pilot can tap** (`js/api/map-places.js`, pure; `js/core/map-places.js`; PLAN row 73). A feature gives a
+source: `list()` returns the places that can be tapped now (`{ id, name, x, z }` and any fields of its own; read on a
+tap only) and `offer(place)` what can be done with the one picked: `{ label, run(place), closesMap? }` a button, `{
+note }` a few words in its place, or null when the place is gone. The one source is the work game's docks (4.18).
+- **A tap** (`tapNavMap`) within 22 px of a place picks it; of a place and an aircraft's mark the nearer wins (an
+  aircraft at the same distance). The place picked already, open water or an aircraft's mark lets it go. Picking is only
+  a look: nothing changes until the button is pressed.
+- **It shows** a green ring on the map and its lines under it (`#nav-pl`): the name, "1.8 km · 067°", the button or the
+  note, and an x. They are part of the panel's frame like the chase's lines, which are away meanwhile (`.nav.pl`): one
+  set of lines at a time. On a low screen they are two rows (the name and distance, the button and the x), so the panel
+  still ends over the flaps.
+- **The button** runs the offer and closes the lines; with `closesMap` a large map goes back to its own size, so that the
+  mark in the view shows. Event `map:place` `{ id, place }` (`id` null: none). The pick ends with the flight and is not
+  saved.
+- **The colour**: `--picked` `#4dff6e` in `css/base.css`, `MAP_TARGET_COLORS.picked` in `nav-map.js`. Tests:
+  `tests/unit/api-map-places.test.js`, `career-course.test.js`; `tests/e2e/navigate-here.test.js`.
 
 **The pilot's other aircraft: buttons in the title bar** (`js/core/map-shortcut-model.js`, pure;
 `js/core/map-shortcuts.js`; the camera's part in `map-view-model.js`; PLAN row 71; the owner, on an iPhone held
@@ -3112,7 +3136,12 @@ companyDocks()       -> the docks a captain may fly to: home and the cabins foun
   outpost pier (no board), a job handed back or lost away from a dock, and a resume away from a dock all leave the
   pilot with a marker to fly to. None at a dock's berth (BOARD is there: the start at home, a delivery, a tow, a
   repair) or within `BERTH_RADIUS_M` of the dock (a resume at a berth before it counts as arrived); a job taken
-  replaces it. `work-task.js` sets the target only when its key (the job and its stage, or the dock) changes.
+  replaces it. **The dock the pilot picked** on the map with "Navigate here" (`work.course`: `course-model.js`, pure;
+  `course-wiring.js` gives the map its docks: home, the cabins found, those of the loaded chunks) comes before the
+  nearest one and is green (kind `picked`), also while the aircraft sits at another dock; the objective then names it
+  ("1.8 km E · follow the green mark."). It can be set with no job aboard only, and ends at its own dock's berth
+  (`arriveAt`), when a job is taken (`acceptJob`) and when the pilot stops it. It is part of the journey: saved, and
+  taken back with a rewind. `career.course()` -> `{ id, name, x, z }` or null. `work-task.js` sets the target only when its key (the job and its stage, or the dock) changes.
   While people or freight go between the aircraft and a dock a float lies against (`passengers.busy()`,
   `cargo.busy()`: boarding, getting out, loading, unloading) there is none: the pilot is where they should be; it
   comes back when they are done, or as soon as the aircraft drifts off the dock. Within `OBJECTIVE_HERE_M` (50 m)
@@ -5235,7 +5264,7 @@ immediately before the `crash`.
 Events of the features so far: `wind:changed` (4.12), `aircraft:engine`, `aircraft:fuel-low`,
 `aircraft:loaded`, `aircraft:unloaded`, `aircraft:refuelled` (4.13), `landing:graded`,
 `flightlog:entry` (4.14), `debrief:ready` (4.17), `cabin:discovered`, `career:call`, `rescue:done` (4.18),
-`map:mark`, `map:chase` (4.9), `aircraft:trouble` (4.13),
+`map:mark`, `map:chase`, `map:place` (4.9), `aircraft:trouble` (4.13),
 `job:accepted`, `job:done`, `job:lost`, `career:money`, `career:bought` (4.18), `company:assigned`,
 `company:delivered`, `company:released`, `company:lost` (4.18.4), `traffic:crash` (4.26: a traffic aircraft is a wreck),
 `traffic:route` (4.26: `{ table }` when the route table is loaded, or `{ from, to,

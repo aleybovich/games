@@ -28,7 +28,7 @@ import { loadAboardKg, markTaken } from './passengers-model.js';
 import { isAtJobEnd, isDoneByItself, rescueJob, skillScore } from './skill-model.js';
 import {
   acceptJob, arriveAt, beginWork, crashOutcome, deliverJob, earn, loseJob, noteCrash, noteLanding, noteRewind, pay, restoreWork,
-  spend, towOutcome,
+  setCourse, spend, towOutcome,
 } from './work-model.js';
 import { createWorldRewind } from './world-rewind-model.js';
 
@@ -414,6 +414,13 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     return copy(work.job);
   }
 
+  /** The dock to fly to with no job aboard, picked on the map (course-wiring.js), or null: none. Saved. -> whether it is set. */
+  function flyTo(dock) {
+    if (!working() || !setCourse(work, dock)) return false;
+    saveHere();
+    return true;
+  }
+
   /**
    * Can the job in the slot be unloaded here: every step of a skill job done, and at its destination's berth
    * (`dock`: the one the aircraft sits at, or null) or stopped at the berth of an outpost pier?
@@ -592,6 +599,7 @@ export function createJourney(sim, state, save, docks, discovery, level, skills)
     nextPostInS,
     postedJobs,
     accept,
+    flyTo,
     passengersIn,
     atJobEnd,
     deliver,

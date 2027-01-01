@@ -1,6 +1,6 @@
 'use strict';
 /* Builds window.SeaplaneSim, the single entry point of the public API, from the pure
-   parts (events, services, store, env, aircraft, map layers, the map's aircraft). Loaded before the core:
+   parts (events, services, store, env, aircraft, map layers, the map's aircraft and places). Loaded before the core:
    the core emits events and reads sim.env / sim.aircraft from its first line on.
    The UI extension points (js/api/ui.js) and the core-backed parts (tasks, world,
    debug) attach themselves to the same object later in the load order. */
@@ -51,6 +51,13 @@
     if (mapAircraft.rewound() === 'restored') window.SeaplaneSim.ui.toast(null);
   });
 
+  /* The places on the map the pilot can tap (js/api/map-places.js): the work game's docks; 'map:place' tells when one
+     is picked or let go. */
+  const mapPlaces = api.createMapPlaces(function (change) {
+    events.emit('map:place', change);
+  });
+  events.on('task:end', mapPlaces.clear);
+
   window.SeaplaneSim = {
     on: events.on,
     off: events.off,
@@ -80,6 +87,11 @@
       chasedId: mapAircraft.chasedId,
       followAircraft: mapAircraft.follow,
       chaseRewindState: mapAircraft.rewindState,
+      addPlaces: mapPlaces.add,
+      readPlaces: mapPlaces.read,
+      pickPlace: mapPlaces.pick,
+      pickedPlace: mapPlaces.picked,
+      placeOffer: mapPlaces.offer,
     },
     // filled in by js/features/index.js once every feature has been installed
     features: { ready: false, loaded: [], failed: [] },

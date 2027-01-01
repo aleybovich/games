@@ -2,7 +2,7 @@
 // last dock, where the aircraft is, and what happens on accepting, delivering and crashing. Pure.
 // Saved inside the career object as `work` (sites-model.js keeps it):
 // { v, started, seed, money, fuelKg, fuelDueKg, job, lastDock, where, crashPending, lastSlip, jobsDone, earnedUsd, streak, hangar,
-//   outlook, legs, legOpen, quietLegs, event, call, trouble, company }
+//   outlook, legs, legOpen, quietLegs, event, call, trouble, company, course }
 //   job:       the accepted job (job-model.js, skill-model.js, its weather bonus outlook-model.js) plus
 //              { grade, rewound, landingScore }, or null
 //   fuelDueKg: fuel put in at berths since the last pay slip (it is charged there)
@@ -16,7 +16,9 @@
 //   call:      a distress call offered or taken in flight (events-model.js), or null
 //   trouble:   the aircraft's trouble (a rough engine, a fuel leak: the aircraft service's record), or null
 //   company:   Coast Air, its captains and their jobs on played time, the cards they took (company-model.js)
+//   course:    the dock the pilot picked on the map to fly to with no job aboard (course-model.js), or null
 import { START_MONEY_USD, WORK_VERSION } from './config.js';
+import { courseAt, restoreCourse } from './course-model.js';
 import { convertOldCompany, createCompany, isOldCompany, oldPilots, restoreCompany } from './company-model.js';
 import { createHangar, restoreHangar } from './hangar-model.js';
 import { EVENT_QUIET_START_LEGS } from './config.js';
@@ -51,6 +53,7 @@ export function createWork() {
     call: null,
     trouble: null,
     company: createCompany(),
+    course: null,
     rewoundIds: [],
   };
 }
@@ -137,6 +140,7 @@ export function restoreWork(saved) {
     call: restoreCall(saved.call),
     trouble: isPlainObject(saved.trouble) ? saved.trouble : null,
     company,
+    course: saved.job ? null : restoreCourse(saved.course),
     rewoundIds: restoreRewoundIds(saved.rewoundIds),
   });
 }
@@ -155,17 +159,32 @@ export function beginWork(work, seed, dock) {
   return true;
 }
 
-/** The aircraft has reached a dock's berth, where `fuelKg` was put in: the journey goes on from here after a crash. */
+/**
+ * The aircraft has reached a dock's berth, where `fuelKg` was put in: the journey goes on from here after a crash, and
+ * a course to this dock is flown.
+ */
 export function arriveAt(work, dock, fuelKg) {
   work.lastDock = restoreDock(dock);
+  if (courseAt(work.course, dock)) work.course = null;
   if (fuelKg > 0) work.fuelDueKg += fuelKg;
 }
 
-/** Takes a job off a board into the one slot. Returns false (and changes nothing) while another job is in it. */
+/**
+ * Takes a job off a board into the one slot; the job says where to fly now, so a course ends. Returns false (and
+ * changes nothing) while another job is in it.
+ */
 export function acceptJob(work, job) {
   if (work.job || !job) return false;
   // a job flown with a rewind that went back to before it was taken keeps that mark when it is taken again
   work.job = Object.assign({}, job, { grade: null, rewound: work.rewoundIds.indexOf(job.id) >= 0 });
+  work.course = null;
+  return true;
+}
+
+/** The pilot picks the dock to fly to (null: none any more). Returns false (and changes nothing) with a job aboard. */
+export function setCourse(work, dock) {
+  if (work.job && dock) return false;
+  work.course = restoreCourse(dock);
   return true;
 }
 

@@ -15,7 +15,7 @@ const ctx={
   setFlaps(n){st.flaps=clamp(Math.round(n)||0,0,2);st.flapPos=st.flaps;updateFlapsUI();},
   setTrim(v){trimState.position=clampTrimPosition(v);},
   objective(t,s,prog){showObjective(t,s,prog);},
-  // where to fly: a point { x, y, z } (y 0: on the water) and an optional label, or null; the map and HUD show it (sim.map.setTarget)
+  // where to fly: a point { x, y, z, kind? } (y 0: on the water; kind 'picked': the green mark) and an optional label, or null; the map and HUD show it (sim.map.setTarget)
   target(v,label){setTaskTarget(v,label);},
   action(label,fn){SIM.ui.action(label,fn,'task');},
   toast(m){showToast(m);},
@@ -25,10 +25,10 @@ const ctx={
 };
 // The task's navigation target is the 'task' target of sim.map (js/api/map-target.js); targetPos follows whatever
 // target is shown (the task's or a feature's) for the HUD's bearing and 3D marker.
-const TASK_TARGET={x:0,y:0,z:0,label:''},SHOWN_TARGET=new Vec3();
+const TASK_TARGET={x:0,y:0,z:0,label:'',kind:''},SHOWN_TARGET=new Vec3();
 function setTaskTarget(v,label){
   if(!v){SIM.map.clearTarget('task');return;}
-  TASK_TARGET.x=v.x;TASK_TARGET.y=v.y||0;TASK_TARGET.z=v.z;TASK_TARGET.label=label||'';
+  TASK_TARGET.x=v.x;TASK_TARGET.y=v.y||0;TASK_TARGET.z=v.z;TASK_TARGET.label=label||'';TASK_TARGET.kind=v.kind||'';
   SIM.map.setTarget(TASK_TARGET,'task');
 }
 SIM.on('map:target',t=>{targetPos=t?SHOWN_TARGET.set(t.x,t.y,t.z):null;});

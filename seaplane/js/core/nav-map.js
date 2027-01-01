@@ -17,7 +17,12 @@ const MAP_TILE_MARGIN=1.2;             // tiles are fetched this far beyond the 
 const MAP_LEVEL_MAX_PX=600;            // the detail level is chosen as if the canvas' shorter side were at most this many pixels
 const MAP_SMOOTH_HIGH_MAX_PX=350e3;     // a canvas with more pixels than this smooths its tiles the plain way: half the drawing time of a large map
 const MAP_CANVAS_MAX_PX=2.4e6;         // the canvas holds at most this many pixels: a larger map is drawn less fine (never under 1 per CSS px)
-const MAP_TARGET_COLOR='#fde74c',MAP_TARGET_LINE='rgba(253,231,76,0.8)';
+// the navigation target's colours by its kind: yellow, where the task sends the pilot; green (css/base.css --picked), a
+// place the pilot picked on the map
+const MAP_TARGET_COLOR='#fde74c';
+const MAP_TARGET_COLORS={'':{solid:MAP_TARGET_COLOR,line:'rgba(253,231,76,0.8)',fill:'rgba(253,231,76,0.35)',label:'#fff6c2'},
+  picked:{solid:'#4dff6e',line:'rgba(77,255,110,0.85)',fill:'rgba(77,255,110,0.35)',label:'#d9ffe0'}};
+function mapTargetColors(){const t=MAP.target;return MAP_TARGET_COLORS[t&&t.kind||''];}
 const MAP_FONT_FAMILY='"Barlow Condensed","Arial Narrow",sans-serif';
 // the zoom saved by earlier versions: an index into these radii
 const MAP_OLD_ZOOMS=[800,1600,3200,6400];
@@ -189,15 +194,18 @@ function navBarWidth(){
 function navMin(chrome){return mapPanelMin(chrome.w,chrome.h,navBarWidth(),MAP_PANEL_CFG);}
 function navBox(out){const r=NAV_PANEL.getBoundingClientRect();out.l=r.left;out.t=r.top;out.r=r.right;out.b=r.bottom;return out;}
 const navViewKey=()=>innerWidth+'x'+innerHeight+(MAP.big?'L':'');
-/* The chase's lines under the map (js/core/map-chase.js) and the row of the other aircraft's buttons over it
+/* The chase's lines under the map (js/core/map-chase.js) or a picked place's (js/core/map-places.js), and the row of
+   the other aircraft's buttons over it
    (js/core/map-shortcuts.js, when the title bar has no room for them) are part of the panel's frame: the panel is
    taller by them. Not on a low screen (a phone held sideways, the style sheet's max-height: 430px): there the panel
    must not grow down over the flaps, so the map, at its default size or the pilot's own, gives them their height:
    this many CSS px (0 when neither shows or the screen is higher). */
-const NAV_LOW_SCREEN=matchMedia('(max-height:430px)'),NAV_ROW=$('nav-ch');
+const NAV_LOW_SCREEN=matchMedia('(max-height:430px)'),NAV_ROWS=[$('nav-ch'),$('nav-pl')];
 function navRowCut(){
   if(!NAV_LOW_SCREEN.matches)return 0;
-  const lines=NAV_ROW.hidden?0:NAV_ROW.offsetHeight+(parseFloat(getComputedStyle(NAV_PANEL).rowGap)||0);
+  const gap=parseFloat(getComputedStyle(NAV_PANEL).rowGap)||0;
+  let lines=0;
+  for(let i=0;i<NAV_ROWS.length;i++){const h=NAV_ROWS[i].offsetHeight;if(h)lines+=h+gap;} // (0 px: not shown)
   return lines+navShortcutRowHeight();
 }
 // The map itself w x h CSS px; without them, as large as the style sheet makes it (the default).
@@ -469,14 +477,15 @@ function drawMapCourse(g,x0,y0,x1,y1,u){
   MAP_DASH_COURSE[0]=5*u;MAP_DASH_COURSE[1]=3.5*u;
   g.lineCap='round';g.setLineDash(MAP_DASH_COURSE);
   g.strokeStyle='rgba(8,14,18,0.55)';g.lineWidth=3.6*u;g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.stroke();
-  g.strokeStyle=MAP_TARGET_LINE;g.lineWidth=2*u;g.stroke();g.setLineDash(MAP_NO_DASH);
+  g.strokeStyle=mapTargetColors().line;g.lineWidth=2*u;g.stroke();g.setLineDash(MAP_NO_DASH);
 }
 // Hollow (no fill) while the target is behind terrain (js/core/target-sight.js).
 function drawMapTargetDiamond(g,q,u){
+  const C=mapTargetColors();
   g.save();g.translate(q[0],q[1]);g.rotate(Math.PI/4);
-  g.fillStyle='rgba(253,231,76,0.35)';g.strokeStyle='rgba(8,14,18,0.8)';g.lineWidth=4*u;g.beginPath();g.rect(-4.5*u,-4.5*u,9*u,9*u);g.stroke();
-  g.strokeStyle=MAP_TARGET_COLOR;g.lineWidth=2*u;if(!targetHidden())g.fill();g.stroke();g.restore();
-  g.fillStyle=MAP_TARGET_COLOR;g.beginPath();g.arc(q[0],q[1],1.6*u,0,6.2832);g.fill();
+  g.fillStyle=C.fill;g.strokeStyle='rgba(8,14,18,0.8)';g.lineWidth=4*u;g.beginPath();g.rect(-4.5*u,-4.5*u,9*u,9*u);g.stroke();
+  g.strokeStyle=C.solid;g.lineWidth=2*u;if(!targetHidden())g.fill();g.stroke();g.restore();
+  g.fillStyle=C.solid;g.beginPath();g.arc(q[0],q[1],1.6*u,0,6.2832);g.fill();
 }
 // An arrow on the rim, mg canvas px in, toward q (a projected point off the map): where the line from the aircraft
 // leaves the map, else (the aircraft off the map too) on the line from the map's centre.
@@ -491,7 +500,7 @@ function drawMapTarget(g,u){
   const W=mapView.width,H=mapView.height,mg=10*u,ax=mapView.planeX,ay=mapView.planeY,q=mapView.project(t.x,t.z,MAP_Q2);
   if(clipMapSegmentBox(ax,ay,q[0],q[1],mg,mg,W-mg,H-mg,MAP_SEG))drawMapCourse(g,MAP_SEG[0],MAP_SEG[1],MAP_SEG[2],MAP_SEG[3],u);
   if(mapView.inside(q,mg))drawMapTargetDiamond(g,q,u);
-  else drawMapRimArrow(g,q,mg,5.5*u,MAP_TARGET_COLOR);
+  else drawMapRimArrow(g,q,mg,5.5*u,mapTargetColors().solid);
 }
 // The second mark (sim.map.setMark, the HUD's MARK2) off the map: an arrow on the rim in its colour, a little inside
 // the target's so that both show when they lie the same way. On the map its feature draws it (a ring, 4.9).
@@ -518,11 +527,11 @@ function drawMapTargetInfo(g,t,u){
   const hidden=targetHidden(),glyphW=hidden?MAP_SIGHT_GLYPH.w*u+5*u:0;
   const w=Math.min(maxW,Math.max(MAP_INFO.labelW,MAP_INFO.lineW+glyphW)+2*pad+10*u),h=lines*lh+pad*1.2,x=4*u,y=H-4*u-h;
   g.fillStyle='rgba(8,14,18,0.72)';g.beginPath();g.rect(x,y,w,h);g.fill();
-  g.fillStyle=MAP_TARGET_COLOR;g.fillRect(x,y,2.5*u,h);
+  const C=mapTargetColors();g.fillStyle=C.solid;g.fillRect(x,y,2.5*u,h);
   g.font=mapFonts(u).info;g.textAlign='left';g.textBaseline='middle';
   g.save();g.beginPath();g.rect(x,y,w-2*u,h);g.clip();
   let ty=y+pad*0.6+lh/2;
-  if(t.label){g.fillStyle='#fff6c2';g.fillText(t.label,x+pad+3*u,ty);ty+=lh;}
+  if(t.label){g.fillStyle=C.label;g.fillText(t.label,x+pad+3*u,ty);ty+=lh;}
   g.fillStyle='#ffffff';g.fillText(MAP_INFO.line,x+pad+3*u,ty);
   if(hidden)drawMapSightGlyph(g,x+pad+3*u+MAP_INFO.lineW+5*u,ty,u);
   g.restore();
@@ -531,7 +540,7 @@ function drawMapTargetInfo(g,t,u){
 const MAP_SIGHT_GLYPH={w:12,h:8,peaks:[[0,1],[0.34,0.22],[0.5,0.52],[0.68,0],[1,1]]};
 function drawMapSightGlyph(g,x,y,u){
   const G=MAP_SIGHT_GLYPH,w=G.w*u,h=G.h*u,top=y-h/2;
-  g.fillStyle=MAP_TARGET_COLOR;g.beginPath();
+  g.fillStyle=mapTargetColors().solid;g.beginPath();
   for(let i=0;i<G.peaks.length;i++){const p=G.peaks[i];if(i)g.lineTo(x+p[0]*w,top+p[1]*h);else g.moveTo(x+p[0]*w,top+p[1]*h);}
   g.closePath();g.fill();
 }
@@ -584,6 +593,7 @@ function drawMap(){
   drawMapMarks(g,u);
   drawMapCompass(g,u); // under the features' layers: a compass letter never covers an aircraft's name
   SIM.map.drawLayers(g,mapView);
+  drawMapPickedPlace(g,u); // the place picked by a tap: a ring (js/core/map-places.js)
   drawMapChase(g,u); // over the features' aircraft: the rim ticks and the chase's ring (js/core/map-chase.js)
   drawMapTarget(g,u);
   if(MAP.target)drawMapTargetInfo(g,MAP.target,u); // over the compass letters: a turned map puts one in that corner

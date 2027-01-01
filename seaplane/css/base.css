@@ -16,6 +16,9 @@
   --chase: #3d8bff;    /* blue = the aircraft the pilot chases (its marker, its ring on the map): a full blue, deeper
                           than the cyan of the pilot's own values and the pale blue of help on its way */
   --chase-text: #dbe9ff;
+  --picked: #4dff6e;   /* green = a place the pilot picked on the map (the navigation target in green, the picked
+                          dock's ring and button): a bright one, which stands off the forest */
+  --picked-text: #d9ffe0;
   --sel: #6fe0ff;      /* cyan = selected / pilot-set values */
   --caution: #ffb23e;  /* amber = caution */
   --warn: #ff4b4b;
@@ -169,6 +172,8 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .marker.chase:not(.edge)::after{box-shadow:0 0 0 1px rgba(255,255,255,.85)}
 .marker.chase.edge{filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff)}
 .marker.chase .k{background:var(--nav-plate);border-radius:3px;padding:2px 4px}
+/* ... and in green when it leads to a place the pilot picked on the map (kind 'picked') */
+.marker.picked{--nav:var(--picked);--nav-text:var(--picked-text)}
 .marker .d{width:14px;height:14px;border:2px solid var(--nav);transform:rotate(45deg);background:rgba(253,231,76,.15)}
 .marker .k{font:600 calc(13px + var(--tx))/1 var(--f-num);color:var(--nav-text);text-shadow:var(--nav-halo);white-space:nowrap;font-variant-numeric:tabular-nums}
 .marker.edge .d{border:0;width:18px;height:24px;background:var(--nav);clip-path:polygon(50% 0,100% 100%,50% 72%,0 100%);transform:rotate(var(--a,0deg))}
@@ -259,7 +264,17 @@ canvas#gl{position:fixed;left:0;top:0;width:100vw;height:100%;height:100dvh;disp
 .nav-ch button:active{background:rgba(61,139,255,.35)}
 .nav-ch button:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 .nav-ch button svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
-@media (pointer:coarse){.nav-h button{width:30px;height:28px}.nav-ch button{width:30px;height:28px}
+/* a dock picked by a tap on the map (js/core/map-places.js): its lines in the same row, in green, with its button under
+   them; while they show the chase's lines are away */
+.nav.pl #nav-ch{display:none}
+.nav-pl{border-left-color:var(--picked)}
+.nav-pl .t b{color:var(--picked-text)}
+.nav-pl .t .s{white-space:normal;flex:0 0 100%;font-weight:600;color:var(--ink-dim)}
+.nav-pl .t .a{flex:0 0 100%;max-width:340px;box-sizing:border-box;height:28px;margin-top:3px;padding:0 6px;border-color:var(--picked);background:rgba(77,255,110,.16);color:var(--picked-text);font:700 calc(13px + var(--tx))/1 var(--f-num);letter-spacing:.04em}
+.nav-pl .t .a:hover{background:rgba(77,255,110,.28)}
+.nav-pl .t .a:active{background:rgba(77,255,110,.45)}
+.nav-pl .t .a:focus-visible{outline-color:var(--picked)}
+@media (pointer:coarse){.nav-h button{width:30px;height:28px}.nav-ch button{width:30px;height:28px}.nav-pl .t .a{width:auto;height:36px}
   /* a finger: a button of another aircraft is 28 px high like the bar's, and takes a touch 40 px high (the panel's
      edge above the bar and the gap under it; in its row, 30 px and the gaps above and under it) */
   .nav-sc .nav-sb{width:auto;min-width:36px;height:28px;padding:0 7px 0 5px}
@@ -419,6 +434,15 @@ kbd{font:600 calc(12px + var(--tx))/1 var(--f-num);border:1px solid var(--line);
   .nav{--ms:clamp(110px,calc(100vh - 240px),150px)}
   /* (with a chase's lines under it the map is smaller by their height, so the panel still ends over the flaps:
      navRowCut, js/core/nav-map.js) */
+  /* (a picked dock's lines are two here: its name and how far, then the button with the x beside it) */
+  .nav-pl{flex-wrap:wrap;gap:3px 6px;align-items:center}
+  .nav-pl .t{display:contents}
+  .nav-pl .t b,.nav-pl .t span{font:700 calc(11px + var(--tx))/1.15 var(--f-num);font-variant-numeric:tabular-nums}
+  .nav-pl .t b{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nav-pl .t span{flex:none;color:#fff}
+  .nav-pl .t span.s{flex:1 1 calc(100% - 40px);min-width:0;order:1}
+  .nav-pl .t .a{flex:1 1 calc(100% - 40px);min-width:0;height:32px;margin:0;padding:0 2px;order:1;font-size:calc(12px + var(--tx));letter-spacing:0;white-space:nowrap}
+  .nav-pl>button{order:2;margin-left:auto}
   /* a phone held sideways: the lever and the engine switch under it take the height the lever alone had, clear of the
      panels in the left slot above */
   .btn.eng{height:38px}

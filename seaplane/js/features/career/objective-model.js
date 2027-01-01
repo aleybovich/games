@@ -2,6 +2,7 @@
 import { BERTH_RADIUS_M, OBJECTIVE_HERE_M, OBJECTIVE_NEAR_M } from './config.js';
 import { km, money } from './format-model.js';
 import { cargoText, jobTitle } from './job-model.js';
+import { courseTarget } from './course-model.js';
 import { compassPoint } from './query-model.js';
 import { runText } from './rescue-model.js';
 import { nextStop } from './skill-model.js';
@@ -93,8 +94,17 @@ function jobObjective(facts) {
   return { title, text: bearingText(facts.x, facts.z, job.dest) + ' · ' + cargoText(job) };
 }
 
+/** The dock the pilot picked on the map: the way there, and close to it how to come in. */
+function courseObjective(facts) {
+  const { x, z, course } = facts;
+  const near = Math.hypot(course.x - x, course.z - z) < OBJECTIVE_NEAR_M;
+  if (near) return { title: course.name, text: atSite(x, z, course, 'land and taxi up to the berth.') };
+  return { title: course.name, text: bearingText(x, z, course) + ' · follow the green mark.' };
+}
+
 function idleObjective(facts) {
   if (facts.dock) return { title: facts.dock.name, text: 'Press BOARD for the jobs posted here.' };
+  if (facts.course) return courseObjective(facts);
   const near = facts.nearestDock;
   if (!near) return { title: WORK_TITLE, text: 'Fly to a dock and taxi up to its berth for work.' };
   return { title: WORK_TITLE, text: 'Work is posted at docks: ' + near.name + ', ' + bearingText(facts.x, facts.z, near) + '.' };
@@ -102,7 +112,7 @@ function idleObjective(facts) {
 
 /**
  * facts: { x, z (the aircraft), job (or null), dock: the site whose berth the aircraft sits at (or
- * null), nearestDock: { name, x, z } the nearest dock known (or null); for a special job also atEnd (it can be
+ * null), course: the dock the pilot picked on the map (or null), nearestDock: { name, x, z } the nearest dock known (or null); for a special job also atEnd (it can be
  * unloaded here), comfort ({ score, hint } of a scenic job's sightseers, or null), bomber ({ scooping, tank, cue,
  * last } of a water bomber job, or null) and people (what a rescue's survivors or a job's passengers ask for now,
  * or ''); notice: words
@@ -115,14 +125,17 @@ export function objectiveFor(facts) {
 }
 
 /**
- * The dock the idle objective sends the pilot to, as the navigation target: { id, x, y, z, label (its name) }, the
- * yellow marker of the HUD and the map. null with a job aboard (its stop is the target), at a dock's berth (BOARD is
+ * The dock the idle objective sends the pilot to, as the navigation target: { id, x, y, z, label (its name) }: the one
+ * the pilot picked on the map (kind 'picked', the green marker: courseTarget; also at another dock's berth), else the
+ * nearest, the yellow marker of the HUD and the map. null with a job aboard (its stop is the target), at a dock's berth (BOARD is
  * there), within BERTH_RADIUS_M of the dock (there already: a resume at a berth, before it counts as arrived) or with
  * no dock known. facts: as objectiveFor's ({ x, z, job, dock, nearestDock }).
  */
 export function dockTargetFor(facts) {
   const near = facts.nearestDock;
-  if (facts.job || facts.dock || !near) return null;
+  if (facts.job) return null;
+  if (facts.course) return courseTarget(facts);
+  if (facts.dock || !near) return null;
   if (Math.hypot(near.x - facts.x, near.z - facts.z) <= BERTH_RADIUS_M) return null;
   return { id: near.id, x: near.x, y: 0, z: near.z, label: near.name };
 }

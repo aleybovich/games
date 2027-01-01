@@ -191,6 +191,13 @@ export function createDiscovery(sim, state, save) {
     return record ? describeKnown(record) : null;
   }
 
+  /** The cabins the nav map shows, found or not: [record] (read them, do not change them). */
+  function onMap() {
+    const list = [...known.values()];
+    for (const record of loaded.values()) if (!known.has(record.id)) list.push(record);
+    return list;
+  }
+
   for (const record of sim.world.cabins()) loaded.set(record.id, record);
   sim.on('chunk:add', onChunkAdd);
   sim.on('chunk:remove', onChunkRemove);
@@ -213,6 +220,8 @@ export function createDiscovery(sim, state, save) {
     berthed,
     /** The same without a copy, for the work loop's per-frame check (not in the service). */
     berthedRecord,
+    /** The records of the cabins on the nav map, for the pilot's pick there (not in the service). */
+    onMap,
     /** Resolves (to the number of cabins) once the cabins found in earlier sessions are listed. */
     whenLoaded: () => loading,
   };

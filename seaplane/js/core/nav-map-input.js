@@ -115,12 +115,13 @@ function tapNavBar(){
   NAV_INPUT.lastHeaderTap=0;resetNavPanel();
 }
 /* A tap (a press let go within the tap slop) that was not on a button, by where it was (o.area, at o.ax, o.ay client
-   px): 'map' the map itself: on an aircraft's mark it picks that aircraft, or drops it (js/core/map-chase.js);
+   px): 'map' the map itself: on an aircraft's mark it picks that aircraft, or drops it (js/core/map-chase.js), on a
+   dock's it shows that dock's lines (js/core/map-places.js);
    'bar' the title bar (the panel's frame and the chase's lines are 'bar' too: they move the panel, and a tap on them
    does nothing); 'grip' a resize grip (nothing). */
 function tapNav(o){
   if(o.onButton)return;
-  if(o.area==='map'){tapMapAircraft(o.ax,o.ay);return;}
+  if(o.area==='map'){tapNavMap(o.ax,o.ay);return;}
   if(o.area==='bar'&&isOnNavHeader(o.ax,o.ay))tapNavBar();
 }
 function captureNavPointers(){

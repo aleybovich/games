@@ -5,7 +5,7 @@
 // 'cabin:discovered', 'job:accepted', 'job:done', 'job:lost', 'career:money', 'career:bought', 'career:call',
 // 'rescue:done', 'company:assigned', 'company:released', 'company:delivered' and 'company:lost'
 // (docs/ARCHITECTURE.md 4.18). Wiring only: discovery-wiring.js, dock-wiring.js, skill-wiring.js, rescue-wiring.js,
-// events-wiring.js, mechanic-wiring.js, cargo-wiring.js, transfer-note-wiring.js, journey-wiring.js, company-wiring.js,
+// course-wiring.js, events-wiring.js, mechanic-wiring.js, cargo-wiring.js, transfer-note-wiring.js, journey-wiring.js, company-wiring.js,
 // work-ui-wiring.js and work-task.js wire the models and views. The people
 // (sightseers, survivors, the mechanic, the dock hands) are the missions feature's, through its 'missions' service.
 import { LEVEL_DEFAULT, LEVELS, LEVEL_SETTING_ID, LEVEL_SETTING_LABEL, STORE_KEY, WORK_TASK_ID } from './config.js';
@@ -15,6 +15,7 @@ import { discoveredCount, restoreSites, serializeSites } from './sites-model.js'
 import { createDiscovery } from './discovery-wiring.js';
 import { installDockSocks } from './dock-sock-wiring.js';
 import { createCargo } from './cargo-wiring.js';
+import { installCourse } from './course-wiring.js';
 import { createCompany } from './company-wiring.js';
 import { createDocks } from './dock-wiring.js';
 import { createEvents } from './events-wiring.js';
@@ -66,6 +67,7 @@ function workService(journey, docks, levelId, company) {
     earn: journey.earn,
     spend: journey.spend,
     job: () => copy(work.job),
+    course: () => copy(work.course),
     dock: () => (journey.working() ? copy(docks.current()) : null),
     board,
     accept: journey.accept,
@@ -124,6 +126,7 @@ export function install(sim) {
   const task = createWorkTask(sim, { journey, docks, ui, skills, rescue, events, mechanic, passengers, cargo, notes });
   actions.tow = task.tow;
   sim.registerTask(task.def);
+  installCourse(sim, journey, docks, discovery);
   installDockSocks(sim);
   installWorkTotals(sim, journey.work, () => discoveredCount(state));
   sim.provide('career', Object.assign(discoveryService(discovery), workService(journey, docks, level.id, company)));

@@ -74,3 +74,14 @@ test('the target is copied: changing the object passed in later changes nothing'
   point.x = 99;
   assert.equal(store.current().x, 1);
 });
+
+test('a target can be of the kind the pilot picked on the map; another kind is the plain one', () => {
+  const { store, changes } = recorder();
+  store.set({ x: 1, z: 1, label: 'Heron Arm' }, 'task');
+  assert.equal('kind' in store.copy(), false);
+  store.set({ x: 1, z: 1, label: 'Heron Arm', kind: 'picked' }, 'task');
+  assert.equal(store.copy().kind, 'picked');
+  assert.equal(changes.length, 2, 'the same place in another colour is a change');
+  store.set({ x: 1, z: 1, label: 'Heron Arm', kind: 'nonsense' }, 'task');
+  assert.equal('kind' in store.copy(), false);
+});

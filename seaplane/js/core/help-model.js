@@ -91,6 +91,7 @@ function helpScreen(w){
       keys:{term:'Map, mouse',text:'Drag to move the panel, a side or a lower corner to resize it. The wheel zooms. Right-drag or Shift + drag pans. ◎ follows the aircraft again.'},
       stick:{term:'Map, fingers',text:'One finger moves the panel, a lower corner resizes it. Two fingers pan and zoom. ◎ follows the aircraft again.'},
     }),
+    {term:'Navigate here',text:'No job aboard? '+w.tap+' a dock on the map, then {Navigate here}: a green mark leads you there. '+w.tap+' the dock again to stop.'},
     {term:'Chase',text:w.tap+' another aircraft on the map: a blue marker follows it. '+w.tap+' it again to stop.'},
     {term:'Your captains',text:'The aircraft buttons at the top of the map: '+w.tap+' one and the map goes to that captain and follows it. '+w.tap+' it again, or ◎, to come back.'},
     {term:'Messages',text:'Short lines at the top. '+w.tap+' one to close it.'},

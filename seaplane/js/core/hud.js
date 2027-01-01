@@ -21,6 +21,8 @@ function showTargetSight(hidden,edge){
   const hint=hidden&&!edge&&TARGET_SIGHT.clearFt!=null?'clear above '+TARGET_SIGHT.clearFt.toLocaleString('en-US')+' ft':'';
   if(hint!==targetHint){targetHint=hint;H.mks.textContent=hint;H.mks.hidden=!hint;}
 }
+// A place the pilot picked on the map (kind 'picked') has the same marker in green (css/base.css --picked).
+SIM.on('map:target',t=>{H.mk.classList.toggle('picked',!!t&&t.kind==='picked');});
 /* The HUD markers of places in the world, the target marker and the second mark, are placed by
    js/core/marker-place-model.js: a pin on the target, or an arrow at the screen's edge pointing the way to it, never
    faded and never on the HUD's boxes (the instruments, the objective panel, the nav map, a button, the Reset view
@@ -135,5 +137,6 @@ function updateHUD(dt){
   } else {H.mk.hidden=true;clearTargetSight();}
   updateMark2();
   updateChase(); // the aircraft chased: its marker and its lines under the map (js/core/map-chase.js)
+  updatePlaceRow(); // the place picked on the map: its lines under the map (js/core/map-places.js)
   if(MAP.on){if(MAP.vk!==navViewKey())placeNav();drawMap();}
 }

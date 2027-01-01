@@ -4,9 +4,9 @@
 // a freight job's load going on and off (cargo-wiring.js), the flight's events (events-wiring.js) and the mechanic
 // (mechanic-wiring.js), shows the Complete note while one of those is under way at a dock (transfer-note-wiring.js),
 // and keeps the action button (UNLOAD / DROP / REPAIR / CALL MECHANIC / BOARD), the objective,
-// the target (the job's next stop; while a load waits on its dock, that dock; with no job, the dock the objective
-// sends the pilot to), the second mark and the chip up to date. Wiring only: the journey is journey-wiring.js, the
-// screens work-ui-wiring.js.
+// the target (the job's next stop; while a load waits on its dock, that dock; with no job, the dock the pilot picked on
+// the map, in green, else the dock the objective sends the pilot to), the second mark and the chip up to date.
+// Wiring only: the journey is journey-wiring.js, the screens work-ui-wiring.js.
 import { WORK_TASK_ID } from './config.js';
 import { flownAirframe } from './hangar-model.js';
 import { chipText, dockTargetFor, objectiveFor } from './objective-model.js';
@@ -33,7 +33,7 @@ export function createWorkTask(sim, parts) {
   /** The running task's context, to put the aircraft somewhere after a tow. */
   let live = null;
   /** What the HUD shows now, so it is written only when it changes. */
-  const shown = { dockId: null, jobId: null, action: null, objective: '', progress: null, targetKey: undefined, sinceHudS: 0 };
+  const shown = { dockId: null, jobId: null, courseId: null, action: null, objective: '', progress: null, targetKey: undefined, sinceHudS: 0 };
   /** With no job aboard: the dock the objective names, as the target (dockTargetFor), worked out with the objective. */
   let dockTarget = null;
 
@@ -156,7 +156,7 @@ export function createWorkTask(sim, parts) {
   function targetKey(job, loadStop) {
     if (loadStop) return 'load/' + loadStop.x + '/' + loadStop.z;
     if (job) return 'job/' + job.id + '/' + stageOf(job);
-    return dockTarget ? 'dock/' + dockTarget.id : '';
+    return dockTarget ? (dockTarget.kind || 'dock') + '/' + dockTarget.id : '';
   }
 
   /**
@@ -199,6 +199,7 @@ export function createWorkTask(sim, parts) {
       z: plane.pos.z,
       job: work.job,
       dock,
+      course: work.course,
       nearestDock: work.job ? null : docks.nearest(plane.pos.x, plane.pos.z),
       atEnd: journey.atJobEnd(dock),
       comfort: skills.comfort(),
@@ -253,11 +254,13 @@ export function createWorkTask(sim, parts) {
     showTarget(ctx);
   }
 
-  /** The objective and chip every HUD_EVERY_S, and at once when a job is taken or ends (with the target after them). */
+  /** The objective and chip every HUD_EVERY_S, and at once when a job or a course begins or ends (with the target after them). */
   function showHud(ctx, dock, dt) {
     const jobId = work.job ? work.job.id : null;
-    if (jobId !== shown.jobId) refreshSoon();
+    const courseId = work.course ? work.course.id : null;
+    if (jobId !== shown.jobId || courseId !== shown.courseId) refreshSoon();
     shown.jobId = jobId;
+    shown.courseId = courseId;
     shown.sinceHudS += dt;
     if (shown.sinceHudS < HUD_EVERY_S) return;
     shown.sinceHudS = 0;
